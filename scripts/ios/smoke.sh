@@ -20,7 +20,7 @@ ruby -rxcodeproj - "$work" "$bundle" "$example" <<'RUBY'
 work, bundle, example = ARGV
 Dir.chdir(work)
 project = Xcodeproj::Project.new('Smoke.xcodeproj')
-target = project.new_target(:ui_test_bundle, 'SmokeTests', :ios, '16.0')
+target = project.new_target(:ui_test_bundle, 'SmokeTests', :ios, '16.4')
 target.add_file_references([project.main_group.new_file('SmokeTests.swift')])
 target.build_configurations.each do |config|
   config.build_settings.merge!(
@@ -44,5 +44,5 @@ RUBY
 result="$PWD/target/ios/$example.xcresult"
 if [[ -e $result ]]; then mv "$result" "$work/previous.xcresult"; fi
 nice -n 10 xcodebuild test -project "$work/Smoke.xcodeproj" -scheme SmokeTests \
-  -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -jobs 1 \
+  -destination "platform=iOS Simulator,id=$udid" -destination-timeout 180 -parallel-testing-enabled NO -jobs 1 \
   -derivedDataPath "$work/build" -resultBundlePath "$result"

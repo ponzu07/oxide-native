@@ -9,19 +9,20 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ios-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   simulator:
     runs-on: macos-26
     timeout-minutes: 35
+    concurrency:
+      group: ios-${{ github.ref }}-${{ matrix.example }}-${{ matrix.mode }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
         example: [counter, todo]
+        mode: [release, expo-go]
     env:
+      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
       RUSTUP_TOOLCHAIN: 1.99.1
       CARGO_BUILD_JOBS: 2
       EXPO_NO_TELEMETRY: 1
@@ -36,8 +37,8 @@ jobs:
           package-manager-cache: false
       - name: Install dependencies
         run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios,wasm32-unknown-unknown
           npm ci
           ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
       - name: Build the app and run UI tests
-        run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }}
+        run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} ${{ matrix.mode }}

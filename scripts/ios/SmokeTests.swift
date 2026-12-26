@@ -5,8 +5,15 @@ final class SmokeTests: XCTestCase {
     func testExample() throws {
         continueAfterFailure = false
         let env = ProcessInfo.processInfo.environment
-        let app = XCUIApplication(bundleIdentifier: try XCTUnwrap(env["OXIDE_BUNDLE_ID"]))
-        app.launch()
+        let bundle = try XCTUnwrap(env["OXIDE_BUNDLE_ID"])
+        let app = XCUIApplication(bundleIdentifier: bundle)
+        let expoGo = bundle == "host.exp.Exponent"
+        if expoGo {
+            // Expo CLIで開いた画面を使う。通常起動するとExpo Goのホーム画面に戻る。
+            app.activate()
+        } else {
+            app.launch()
+        }
 
         @discardableResult
         func find(_ label: String) -> XCUIElement {
@@ -39,7 +46,12 @@ final class SmokeTests: XCTestCase {
             find("314159")
 
             app.terminate()
-            app.launch()
+            if expoGo {
+                let url = "exp://127.0.0.1:8081?__expo_disable_fab=1&__expo_disable_auto_launch=1&__expo_disable_onboarding=1"
+                app.open(try XCTUnwrap(URL(string: url)))
+            } else {
+                app.launch()
+            }
             find("314159")
             find("✓")
             find("削除").tap()

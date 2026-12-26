@@ -146,6 +146,21 @@ test('iOSではタッチとVoiceOverを重複させず、Androidの波紋を呼�
   ]);
 });
 
+test('iOSの同時タッチで別のボタンの指が先頭にあっても、押した指を追跡する', () => {
+  const {render, frames, fabric, events} = sample('ios');
+  render(initial);
+  const [sub, add] = frames[0].children[0].children[1].children;
+  const left = {target: sub.tag, identifier: 0, pageX: 20, pageY: 80};
+  const right = {target: add.tag, identifier: 1, pageX: 90, pageY: 80};
+  const changedTouches = [left, right];
+  for (const button of [add, sub]) {
+    fabric.emit(button.handle, 'topTouchStart', {...left, target: button.tag, changedTouches});
+  }
+  fabric.emit(sub.handle, 'topTouchEnd', left);
+  fabric.emit(add.handle, 'topTouchEnd', right);
+  assert.deepEqual(events, [[5, 0, 90, 80], [5, 2, 90, 80]]);
+});
+
 function string(value) {
   const points = Array.from(value, (char) => char.codePointAt(0));
   return [points.length, ...points];

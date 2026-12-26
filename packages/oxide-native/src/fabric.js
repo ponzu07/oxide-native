@@ -29,7 +29,7 @@ function readStyle(input, extended) {
   return {padding, gap, layout, label, align};
 }
 
-function createRenderer(dispatch, fabric, platform = 'android') {
+function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, platform = 'android') {
   if (!fabric) throw new Error('Fabric is unavailable. Run the app on Android or iOS.');
 
   const ios = platform === 'ios';
@@ -50,7 +50,7 @@ function createRenderer(dispatch, fabric, platform = 'android') {
     }
     if (!tree.buttons.has(target)) return;
     const {id, node} = target;
-    // キーボードや読み上げ操作ではタッチの代わりにクリックだけが届く。
+    // キーボードや読み上げ操作では、タッチを伴わない通知を1回のタップにする。
     const activate = ios
       ? type === 'topAccessibilityTap'
       : type === 'topClick' && !('pointerType' in event);
@@ -61,21 +61,24 @@ function createRenderer(dispatch, fabric, platform = 'android') {
     }
     const phase = phases[type];
     if (phase === undefined) return;
+    // iOSの同時タッチは別のボタンに触れた指もまとめて届く。
+    const touch = ios && event.changedTouches?.length > 1
+      ? event.changedTouches.find(t => t.target === event.target && (pointer === null || pointer === t.identifier))
+      : event;
+    if (!touch) return;
     if (phase === 0) {
       if (pointer !== null) return;
-      pointer = event.identifier;
-    } else if (pointer !== event.identifier) {
+      pointer = touch.identifier;
+    } else if (pointer !== touch.identifier) {
       return;
     }
 
     if (phase >= 2) pointer = null;
-    if (!ios && phase < 2) {
-      fabric.dispatchCommand(node, 'hotspotUpdate', [event.locationX, event.locationY]);
-      if (phase === 0) fabric.dispatchCommand(node, 'setPressed', [true]);
-    } else if (!ios) {
-      fabric.dispatchCommand(node, 'setPressed', [false]);
+    if (!ios) {
+      if (phase < 2) fabric.dispatchCommand(node, 'hotspotUpdate', [touch.locationX, touch.locationY]);
+      if (phase !== 1) fabric.dispatchCommand(node, 'setPressed', [phase === 0]);
     }
-    dispatch(id, phase, event.pageX, event.pageY);
+    dispatch(id, phase, touch.pageX, touch.pageY);
   }
 
   function setValue(item, text) {
