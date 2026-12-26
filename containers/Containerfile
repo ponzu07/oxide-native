@@ -1,0 +1,23 @@
+FROM ghcr.io/cirruslabs/android-sdk:tools@sha256:18bd8d8dc76eb0d24c70410fd224ce5aec40fa409f011268c5b32261cd390684
+ENV PATH=/root/.cargo/bin:/opt/jdk/bin:$PATH \
+    JAVA_HOME=/opt/jdk \
+    JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=2 \
+    CARGO_BUILD_JOBS=1 RAYON_NUM_THREADS=1 BINARYEN_CORES=1 \
+    CMAKE_BUILD_PARALLEL_LEVEL=1 EXPO_NO_TELEMETRY=1
+
+RUN curl -fSL --retry 3 https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz -o /tmp/node.tar.xz && \
+    echo '382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae  /tmp/node.tar.xz' | sha256sum -c && \
+    tar -xJf /tmp/node.tar.xz --strip-components=1 -C /usr/local && rm /tmp/node.tar.xz
+
+RUN curl -fSL --retry 3 https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init -o /tmp/rustup-init && \
+    echo 'dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13  /tmp/rustup-init' | sha256sum -c && \
+    chmod +x /tmp/rustup-init && \
+    /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.99.1 \
+        --component rustfmt,clippy --target wasm32-unknown-unknown,aarch64-linux-android,x86_64-linux-android && \
+    rm /tmp/rustup-init
+
+RUN curl -fSL --retry 3 'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz' -o /tmp/jdk.tar.gz && \
+    echo '0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4  /tmp/jdk.tar.gz' | sha256sum -c && \
+    mkdir /opt/jdk && tar -xzf /tmp/jdk.tar.gz --strip-components=1 -C /opt/jdk && rm /tmp/jdk.tar.gz
+
+WORKDIR /work

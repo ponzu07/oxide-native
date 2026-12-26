@@ -98,31 +98,7 @@ oxide_native::app!(State, update, view);
 
 ## 準備
 
-Fedoraでの手順。ダウンロードは約3.5GB。まだ実行していないので、違う所があれば直す。
-
-```sh
-# すべてリポジトリの中で実行する。版はmise.tomlに固定される
-mise use rust@1.99.1 node@26 java@temurin-17
-rustup target add wasm32-unknown-unknown aarch64-linux-android x86_64-linux-android
-
-# この2行は~/.bashrcにも書いておく
-export ANDROID_HOME=$HOME/Android/Sdk
-export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
-
-# Android SDK
-mkdir -p $ANDROID_HOME/cmdline-tools
-curl -fL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip
-unzip /tmp/cmdline-tools.zip -d $ANDROID_HOME/cmdline-tools
-mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
-sdkmanager --licenses
-sdkmanager platform-tools emulator 'ndk;27.1.12297006' 'system-images;android-36;google_apis;x86_64'
-
-# エミュレータ
-avdmanager create avd -n oxide -k 'system-images;android-36;google_apis;x86_64' -d pixel_7
-emulator -avd oxide
-```
-
-残りのAndroidの部品は、ライセンスに同意してあれば最初のビルドで自動で入る。
+FedoraではPodmanで開発環境を作る。[起動手順](../README.md#run-the-counter)を参照。
 
 ## 作る順番
 

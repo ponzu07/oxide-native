@@ -1,0 +1,15 @@
+{
+  "name": "oxide-native-workspace",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "examples/*"
+  ],
+  "scripts": {
+    "start": "npm start -w examples/counter --",
+    "build:js": "npm run build:js -w examples/counter",
+    "android": "npm run android -w examples/counter",
+    "test": "cargo test --workspace && npm run build:js && node --test --test-concurrency=1 packages/oxide-native/test/*.test.js examples/counter/test/*.test.js",
+    "bench": "npm run bench -w examples/counter"
+  }
+}

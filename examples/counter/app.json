@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Oxide Counter",
+    "slug": "oxide-counter",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "android": {
+      "package": "dev.oxidenative.counter"
+    },
+    "plugins": ["oxide-native"]
+  }
+}

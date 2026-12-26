@@ -1,0 +1,22 @@
+{
+  "name": "oxide-native",
+  "version": "0.1.0",
+  "description": "Rust views on Android through React Native Fabric",
+  "license": "MIT OR Apache-2.0",
+  "main": "src/index.js",
+  "bin": {
+    "oxide-native": "scripts/cli.js"
+  },
+  "dependencies": {
+    "binaryen": "134.0.0"
+  },
+  "peerDependencies": {
+    "expo": "^58.0.0",
+    "react-native": "0.88.x"
+  },
+  "codegenConfig": {
+    "name": "OxideNativeSpec",
+    "type": "modules",
+    "jsSrcsDir": "android/specs"
+  }
+}
