@@ -29,7 +29,7 @@ fn view(s: &State) -> View<Msg> {
 
 どちらも共通のJavaScriptから画面の変更をFabricに伝えます。レイアウトはYogaが担当します。
 
-**実験的なプロジェクトです。** Expo SDK 58とReact Native 0.88.2を使い、Fabricの内部APIに依存しています。公開済みの0.1.1はAndroid向けです。iOSでは[リポジトリのソース](#iosで動かす)を使います。テスト環境はAndroid 16エミュレーターとiOSシミュレーターです。実機は未確認です。
+**実験的なプロジェクトです。** Expo SDK 58とReact Native 0.88.2を使い、Fabricの内部APIに依存しています。テスト環境はAndroid 16エミュレーターとiOSシミュレーターです。実機は未確認です。
 
 ## iOSで動かす
 
@@ -49,19 +49,21 @@ npm start -- --ios
 
 ## Expoアプリに導入する
 
-Androidでは[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
+AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.1.1
-rustup target add wasm32-unknown-unknown aarch64-linux-android x86_64-linux-android
+npm install --save-exact oxide-native@0.2.0
+rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.1.1
+cargo add oxide-native@=0.2.0
 cargo add serde --features derive
 ```
 
 1. `Cargo.toml`の`[lib]`に`crate-type = ["cdylib", "staticlib"]`を設定します。カウンターを試すには、[サンプルのlib.rsとtests.rs](examples/counter/src)をアプリの`src/`にコピーします。
 2. [app.json](examples/counter/app.json)の`expo.plugins`に`"oxide-native"`を追加します。`package.json`の`main`を`index.js`にし、[カウンターの起動処理](examples/counter/index.js)と同じ方法でRustアプリを登録します。
-3. `npx oxide-native build`で`generated/app.mjs`を生成できます。`npx oxide-native start --android`ならビルドしてExpo Goで起動します。
+3. `npx oxide-native start --ios`または`npx oxide-native start --android`でビルドしてExpo Goを起動します。`generated/app.mjs`の生成だけなら`npx oxide-native build`を実行します。
+
+リリース版を作る場合は、Macで[iOS用のターゲット](#iosで動かす)を追加します。Androidでは`rustup target add aarch64-linux-android x86_64-linux-android`を実行します。ネイティブプロジェクトを生成済みの場合は、`npx expo prebuild --platform ios`または`npx expo prebuild --platform android`を再実行してプラグインを反映します。
 
 [RustのAPIリファレンス](https://docs.rs/oxide-native/) | [コンテナでサンプルを動かす手順](#カウンターを動かす)
 

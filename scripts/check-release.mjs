@@ -25,6 +25,7 @@ assert.equal(tarball.version, crate.version);
 const files = tarball.files.map(file => file.path);
 for (const path of [
   npmPackage.main, npmPackage.bin['oxide-native'], 'app.plugin.js', 'react-native.config.js',
+  'src/converted.js', 'src/fabric.js', 'src/session.js',
   'scripts/android.js', 'scripts/cargo.js', 'android/CMakeLists.txt', 'android/OxideNative.cpp',
   'android/OxideNative.h', 'android/specs/NativeOxide.ts', 'README.md',
   'scripts/ios.js', 'ios/OxideNativeProvider.mm', 'OxideNative.podspec',

@@ -9,7 +9,7 @@
 ```sh
 npm ci
 npm run check
-npm run check:release -- v0.1.1
+npm run check:release -- v0.2.0
 ```
 
 GitHubでリポジトリを公開したら、[共有画像](assets/social-preview.jpg)を[Social preview](https://github.com/ponzu07/oxide-native/settings)に設定します。
@@ -35,8 +35,8 @@ npm publish --workspace packages/oxide-native --access public --ignore-scripts
 テストが通ったタグを指定して[Publish](../.github/workflows/publish.yml)を実行します。片方だけ失敗した場合は、失敗した配布先だけを再実行します。
 
 ```sh
-gh workflow run publish.yml --ref v0.1.1 -f registry=crates.io
-gh workflow run publish.yml --ref v0.1.1 -f registry=npm
+gh workflow run publish.yml --ref v0.2.0 -f registry=crates.io
+gh workflow run publish.yml --ref v0.2.0 -f registry=npm
 ```
 
 配布先に`dry-run`を選ぶと検証だけを実行できます。

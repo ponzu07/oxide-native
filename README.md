@@ -27,7 +27,7 @@ fn view(s: &State) -> View<Msg> {
 - **In Expo Go**, the CLI compiles Rust to WebAssembly and converts it to JavaScript with Binaryen. Hot reload restores state when the new code can read it.
 - **In a release build**, a C++ TurboModule calls the compiled Rust library. Both builds use the same JavaScript bridge to send changes to Fabric. Yoga handles layout.
 
-**Experimental.** This project uses internal Fabric APIs in React Native 0.88.2 with Expo SDK 58. The published 0.1.1 packages support Android. For iOS, [use the source checkout](#run-on-ios). Testing covers an Android 16 emulator and the iOS Simulator. Physical devices are untested.
+**Experimental.** This project uses internal Fabric APIs in React Native 0.88.2 with Expo SDK 58. Testing covers an Android 16 emulator and the iOS Simulator. Physical devices are untested.
 
 ## Run on iOS
 
@@ -47,19 +47,21 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 
 ## Install in an Expo app
 
-For Android, use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native). For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
+Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.1.1
-rustup target add wasm32-unknown-unknown aarch64-linux-android x86_64-linux-android
+npm install --save-exact oxide-native@0.2.0
+rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.1.1
+cargo add oxide-native@=0.2.0
 cargo add serde --features derive
 ```
 
 1. Set `crate-type = ["cdylib", "staticlib"]` under `[lib]` in `Cargo.toml`. To try the counter, copy [lib.rs and tests.rs](examples/counter/src) into the app's `src/` directory.
 2. Add `"oxide-native"` to `expo.plugins` in [app.json](examples/counter/app.json). Set `main` in `package.json` to `index.js` and use the [counter entry point](examples/counter/index.js) to register your Rust app.
-3. Run `npx oxide-native build` to generate `generated/app.mjs`, or `npx oxide-native start --android` to build and launch Expo Go.
+3. Run `npx oxide-native start --ios` or `npx oxide-native start --android` to build and launch Expo Go. To generate only `generated/app.mjs`, run `npx oxide-native build`.
+
+For release builds, install the [iOS targets](#run-on-ios) on a Mac or run `rustup target add aarch64-linux-android x86_64-linux-android` for Android. If the native project already exists, rerun `npx expo prebuild --platform ios` or `npx expo prebuild --platform android` to apply the plugin.
 
 [Rust API reference](https://docs.rs/oxide-native/) | [Container setup and complete example](#run-the-counter)
 
