@@ -1,6 +1,18 @@
-# oxide-native
+# ![oxide-native - Build Android UIs in Rust](docs/assets/header.webp)
 
-Write an Android UI in Rust. Fabric creates the native views and Yoga lays them out. Rust owns the state, handles taps and sends only the changed text when the counter updates. There is no React component tree for the app.
+**English** | [日本語](README.ja.md)
+
+Define views and handle input in Rust. Save a file to update a running app in **Expo Go**, then build the same Rust source into an **Android APK**. React Native Fabric creates the native views. The app needs no React components.
+
+[Run the counter](#run-the-counter) | [Try the ToDo app](#run-the-todo-app) | [Watch both demos (25s MP4)](docs/assets/demo.mp4?raw=true) | [Contribute](CONTRIBUTING.md)
+
+[![Three taps set the count to 3. Changing the Rust font size from 48 to 96 enlarges the number without resetting it.](docs/assets/hot-reload.gif)](docs/assets/demo.mp4?raw=true)
+
+*Recorded on an Android 16 emulator. The demo skips build time.*
+
+## How it works
+
+The [counter](examples/counter/src/lib.rs) is a complete example. Its view is a Rust function.
 
 ```rust
 fn view(s: &State) -> View<Msg> {
@@ -12,15 +24,18 @@ fn view(s: &State) -> View<Msg> {
 }
 ```
 
-The [counter](examples/counter/src/lib.rs) shows the full app. The [ToDo example](examples/todo/src/lib.rs) adds single-line text input, a scrollable list and local storage. Both use internal Fabric APIs in React Native 0.88.2 with Expo SDK 58.
+- **In Expo Go**, the CLI compiles Rust to WebAssembly and converts it to JavaScript with Binaryen. Hot reload restores state when the new code can read it.
+- **In a release APK**, a C++ TurboModule calls the compiled Rust library. Both builds use the same JavaScript bridge to send changes to Fabric. Yoga handles layout.
 
-Tested on Fedora 45 with Podman, KVM and an Android 16 x86_64 emulator in both Expo Go 58.0.7 and a release APK. The arm64 build has not been run on hardware. Windows and macOS are untested.
+**Experimental, Android only.** This project uses internal Fabric APIs in React Native 0.88.2 with Expo SDK 58. Both examples ran on Fedora 45 with Podman, KVM and an Android 16 x86_64 emulator in Expo Go 58.0.7 and as release APKs. Arm64 hardware, Windows and macOS are untested.
 
 ## Run the counter
 
-On x86_64 Linux with Podman and KVM, run the following from the repository root. The SDK, emulator and build tools stay in the container and its volumes.
+Use the full checkout so the Rust and JavaScript packages match. On x86_64 Linux with Podman and KVM, start a container from the repository root. The SDK, emulator and build tools stay in the container and its volumes. [Run the tests without KVM](CONTRIBUTING.md#run-the-checks) if you only need the toolchain.
 
 ```sh
+git clone https://github.com/ponzu07/oxide-native.git
+cd oxide-native
 podman build -t localhost/oxide-native-dev containers
 podman run --rm --init -it --name oxide-native-dev --cpus=3 --device=/dev/kvm \
   --security-opt label=disable -v "$PWD:/work" -v "$PWD/.git:/work/.git:ro" \
@@ -36,45 +51,38 @@ npm ci
 sdkmanager emulator 'system-images;android-36;google_apis;x86_64' \
   'ndk;27.1.12297006' 'platforms;android-37.0' 'build-tools;37.0.0' 'cmake;3.22.1'
 node containers/emulator.mjs
-npm start -- --localhost --android --max-workers 1
+export EXPO_NO_DEV_MENU=1
+npm start -- --localhost --android --port 8081 --max-workers 1
 ```
 
-Expo Go runs the Rust code converted to JavaScript via WebAssembly and Binaryen. Edit the font size in [the view](examples/counter/src/lib.rs). Saving rebuilds the app and keeps the number if the state still deserializes.
-
-From another terminal, run the tap and drag test on a freshly opened counter at zero. The last two commands tap **+** on the bundled emulator profile and capture the result.
+After Metro finishes bundling, run these commands in another terminal to tap **+** and capture the screen.
 
 ```sh
-podman exec oxide-native-dev nice -n 10 node examples/counter/test/android.mjs
-podman exec oxide-native-dev adb shell input tap 320 643
-podman exec oxide-native-dev adb exec-out screencap -p > counter.png
+podman exec oxide-native-dev adb -e shell input tap 320 660
+podman exec oxide-native-dev adb -e exec-out screencap -p > counter.png
 ```
+
+Change `48.0` to `96.0` in [the Rust view](examples/counter/src/lib.rs) and save. After the rebuild, repeat the screenshot command. The number grows and the count stays at 1.
 
 ## Run the ToDo app
 
-Use the [same container and emulator](#run-the-counter). Stop Metro with Ctrl+C if the counter is running, then start the ToDo app in the container.
+[View the Android screenshot](docs/assets/tasks.png) | [Read the Rust app](examples/todo/src/lib.rs) | [See how SQLite is connected](examples/todo/index.js)
+
+In the [same container](#run-the-counter), stop Metro with Ctrl+C, then run the second example.
 
 ```sh
-npm run todo -- --localhost --android --max-workers 1
+npm run todo -- --localhost --android --port 8081 --max-workers 1
 ```
 
-Add a task, edit its title, mark it complete or filter the list. You can undo the last deletion. [The Rust app](examples/todo/src/lib.rs) selects the task titles and completion flags for storage. [The JS entry point](examples/todo/index.js) saves them locally using Expo SQLite. Hot reload also keeps the draft, filter and last deleted task. Those reset on restart.
+The Japanese-language example supports text input, scrolling, editing, completion filters and undoing the last deletion. Task titles and completion status survive restarts. Hot reload also preserves the draft, filter and last deleted task.
 
-To exercise the full flow, open the app on the emulator with an empty input and the default filter. Run this command from another terminal. It adds a temporary task and restarts the app twice to check that edits and deletions persist.
-
-```sh
-podman exec oxide-native-dev nice -n 10 node examples/todo/test/android.mjs
-```
+See the [emulator tests](CONTRIBUTING.md#exercise-the-android-apps) to try both examples from the terminal.
 
 ## Release build
 
-Stop Metro with Ctrl+C. Run `npm run android` for the counter or `npm run android:todo` for ToDo in the container. The Android build links Rust for arm64 and x86_64. A C++ TurboModule calls Rust directly. The JS bridge still drives Fabric. The local release APK uses the example's debug signing key.
+Stop Metro with Ctrl+C. Run `npm run android` for the counter or `npm run android:todo` for ToDo in the container. Both APKs include arm64 and x86_64 libraries and use the example's debug signing key.
 
 If you already generated an Android project with an older version of the plugin, run `npx expo prebuild --platform android --no-clean --no-install` from that example's directory before rebuilding.
-
-## Checks
-
-- `npm test` runs the Rust tests, converts both examples and tests the JS bridge and storage.
-- `npm run bench` measures the converted size and the time from a tap to the text change in Node. This excludes Fabric and display time.
 
 ## Prior work
 

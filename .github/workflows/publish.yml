@@ -1,0 +1,56 @@
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      registry:
+        description: Registry to publish to
+        type: choice
+        required: true
+        default: dry-run
+        options: [dry-run, crates.io, npm]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/checks.yml
+
+  publish:
+    needs: verify
+    if: github.ref_type == 'tag' && inputs.registry != 'dry-run'
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: inputs.registry == 'npm'
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Publish to npm
+        if: inputs.registry == 'npm'
+        working-directory: packages/oxide-native
+        run: npm publish --access public --ignore-scripts
+      - name: Install Rust
+        if: inputs.registry == 'crates.io'
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1
+        if: inputs.registry == 'crates.io'
+        id: crates
+      - name: Publish to crates.io
+        if: inputs.registry == 'crates.io'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
+        run: cargo +1.99.1 publish --locked --package oxide-native --registry crates-io

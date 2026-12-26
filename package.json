@@ -6,6 +6,8 @@
     "examples/*"
   ],
   "scripts": {
+    "check": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && npm test",
+    "check:release": "node scripts/check-release.mjs",
     "start": "npm start -w examples/counter --",
     "build:js": "npm run build:js -w examples/counter",
     "android": "npm run android -w examples/counter",
@@ -13,5 +15,10 @@
     "bench": "npm run bench -w examples/counter",
     "todo": "npm start -w examples/todo --",
     "android:todo": "npm run android -w examples/todo"
+  },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "11.0.27"
+    }
   }
 }

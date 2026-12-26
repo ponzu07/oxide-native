@@ -1,0 +1,42 @@
+# oxide-nativeの公開手順
+
+タグをプッシュするとテストと配布内容の検証だけが走ります。npmとcrates.ioへの公開は手動です。
+
+## 公開前の確認
+
+両パッケージのバージョンとロックファイルを更新します。公開するタグのクリーンな作業ツリーで[開発コンテナ](../README.ja.md#カウンターを動かす)を起動し、リポジトリ直下で実行します。タグ名は対象のバージョンに合わせてください。
+
+```sh
+npm ci
+npm run check
+npm run check:release -- v0.1.0
+```
+
+GitHubでリポジトリを公開したら、[共有画像](assets/social-preview.jpg)を[Social preview](https://github.com/ponzu07/oxide-native/settings)に設定します。
+
+## 初回の配布
+
+以下のコマンドはパッケージを一般公開します。公開を決めてから、使い捨ての開発コンテナで配布先ごとに実行します。認証情報はリポジトリに保存しません。
+
+```sh
+cargo login --registry crates-io
+cargo publish --locked --package oxide-native --registry crates-io
+```
+
+```sh
+npm login --registry=https://registry.npmjs.org/
+npm publish --workspace packages/oxide-native --access public --ignore-scripts
+```
+
+初回の配布後に[npm](https://docs.npmjs.com/trusted-publishers/)と[crates.io](https://crates.io/docs/trusted-publishing)の両方でTrusted Publishingを設定します。GitHubの所有者は`ponzu07`、リポジトリは`oxide-native`、ワークフローは`publish.yml`、環境は`release`です。npmでは`npm publish`を許可します。
+
+## 次回以降の配布
+
+テストが通ったタグを指定して[Publish](../.github/workflows/publish.yml)を実行します。片方だけ失敗した場合は、失敗した配布先だけを再実行します。
+
+```sh
+gh workflow run publish.yml --ref v0.1.1 -f registry=crates.io
+gh workflow run publish.yml --ref v0.1.1 -f registry=npm
+```
+
+配布先に`dry-run`を選ぶと検証だけを実行できます。
