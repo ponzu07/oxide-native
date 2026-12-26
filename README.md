@@ -31,7 +31,7 @@ fn view(s: &State) -> View<Msg> {
 
 ## Run on iOS
 
-On an Apple Silicon Mac with Xcode, an iPhone simulator, CocoaPods, Node.js and rustup, run the following commands. The example apps target iOS 16.4 or later.
+Install Xcode, an iPhone simulator, CocoaPods, Node.js and rustup on your Mac. The examples target iOS 16.4 or later. On Intel Macs, replace `aarch64-apple-ios-sim` with `x86_64-apple-ios` below.
 
 ```sh
 git clone https://github.com/ponzu07/oxide-native.git

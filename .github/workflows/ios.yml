@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   simulator:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 45
     concurrency:
       group: ios-${{ github.ref }}-${{ matrix.example }}
@@ -37,7 +37,7 @@ jobs:
       - name: Install dependencies
         id: dependencies
         run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios,wasm32-unknown-unknown
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-apple-ios,aarch64-apple-ios,wasm32-unknown-unknown
           npm ci
           ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
       - name: Test in Expo Go

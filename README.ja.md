@@ -33,7 +33,7 @@ fn view(s: &State) -> View<Msg> {
 
 ## iOSで動かす
 
-Apple Silicon搭載のMacにXcode、iPhoneシミュレーター、CocoaPods、Node.js、rustupを用意します。サンプルの対象はiOS 16.4以降です。
+MacにXcode、iPhoneシミュレーター、CocoaPods、Node.js、rustupを用意します。サンプルの対象はiOS 16.4以降です。Intel Macでは下記の`aarch64-apple-ios-sim`を`x86_64-apple-ios`に置き換えます。
 
 ```sh
 git clone https://github.com/ponzu07/oxide-native.git
