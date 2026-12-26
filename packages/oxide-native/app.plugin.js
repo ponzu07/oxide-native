@@ -1,4 +1,5 @@
-const { AndroidConfig, withAndroidStyles, withAppBuildGradle } = require('expo/config-plugins');
+const { AndroidConfig, withAndroidStyles, withAppBuildGradle, withXcodeProject } = require('expo/config-plugins');
+const { configureProject } = require('./scripts/ios');
 
 const withArchitectures = AndroidConfig.BuildProperties.createBuildGradlePropsConfigPlugin(
   [{ propName: 'reactNativeArchitectures', propValueGetter: () => 'arm64-v8a,x86_64' }],
@@ -26,9 +27,14 @@ tasks.withType(com.facebook.react.tasks.BundleHermesCTask).configureEach {
 }
 `;
 
-module.exports = (config) => withAppBuildGradle(withSystemBars(withArchitectures(config)), (mod) => {
+const withRustAndroid = (config) => withAppBuildGradle(withSystemBars(withArchitectures(config)), (mod) => {
   if (!mod.modResults.contents.includes('def oxideNativeDir =')) {
     mod.modResults.contents += bundleInputs;
   }
+  return mod;
+});
+
+module.exports = (config) => withXcodeProject(withRustAndroid(config), (mod) => {
+  configureProject(mod.modResults);
   return mod;
 });

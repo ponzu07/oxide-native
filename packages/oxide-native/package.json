@@ -20,6 +20,8 @@
     "android/OxideNative.cpp",
     "android/OxideNative.h",
     "android/specs",
+    "ios/OxideNativeProvider.mm",
+    "OxideNative.podspec",
     "app.plugin.js",
     "react-native.config.js",
     "scripts",
@@ -41,6 +43,13 @@
   "codegenConfig": {
     "name": "OxideNativeSpec",
     "type": "modules",
-    "jsSrcsDir": "android/specs"
+    "jsSrcsDir": "android/specs",
+    "ios": {
+      "modules": {
+        "OxideNativeCxx": {
+          "className": "OxideNativeProvider"
+        }
+      }
+    }
   }
 }

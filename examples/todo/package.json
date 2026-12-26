@@ -6,6 +6,7 @@
   "scripts": {
     "start": "oxide-native start",
     "build:js": "oxide-native build",
+    "ios": "expo run:ios --configuration Release --no-bundler",
     "android": "expo run:android --variant release --no-bundler"
   },
   "dependencies": {

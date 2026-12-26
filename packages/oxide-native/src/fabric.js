@@ -1,6 +1,6 @@
 'use strict';
 
-// AndroidのFabricには偶数を使い、開発用の画面が使う小さい番号を避ける。
+// Fabricの偶数タグを使い、開発用の画面が使う小さい番号を避ける。
 let nextTag = 1000000;
 
 const phases = {topTouchStart: 0, topTouchMove: 1, topTouchEnd: 2, topTouchCancel: 3};
@@ -29,16 +29,17 @@ function readStyle(input, extended) {
   return {padding, gap, layout, label, align};
 }
 
-function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager) {
-  if (!fabric) throw new Error('Fabric is unavailable. Run the app on Android.');
+function createRenderer(dispatch, fabric, platform = 'android') {
+  if (!fabric) throw new Error('Fabric is unavailable. Run the app on Android or iOS.');
 
+  const ios = platform === 'ios';
   let tree;
   let pointer = null;
   let maxHeight = null;
 
   function onEvent(target, type, event) {
     if (target && tree.inputs.get(target.id) === target) {
-      if (type === 'topTouchEnd') {
+      if (!ios && type === 'topTouchEnd') {
         fabric.dispatchCommand(target.node, 'focus', []);
       } else if (type === 'topChange' && event.eventCount > target.eventCount) {
         target.eventCount = event.eventCount;
@@ -50,7 +51,10 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager) {
     if (!tree.buttons.has(target)) return;
     const {id, node} = target;
     // キーボードや読み上げ操作ではタッチの代わりにクリックだけが届く。
-    if (type === 'topClick' && !('pointerType' in event) && pointer === null) {
+    const activate = ios
+      ? type === 'topAccessibilityTap'
+      : type === 'topClick' && !('pointerType' in event);
+    if (activate && pointer === null) {
       dispatch(id, 0, 0, 0);
       dispatch(id, 2, 0, 0);
       return;
@@ -64,18 +68,18 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager) {
       return;
     }
 
-    if (phase < 2) {
+    if (phase >= 2) pointer = null;
+    if (!ios && phase < 2) {
       fabric.dispatchCommand(node, 'hotspotUpdate', [event.locationX, event.locationY]);
       if (phase === 0) fabric.dispatchCommand(node, 'setPressed', [true]);
-    } else {
-      pointer = null;
+    } else if (!ios) {
       fabric.dispatchCommand(node, 'setPressed', [false]);
     }
     dispatch(id, phase, event.pageX, event.pageY);
   }
 
   function setValue(item, text) {
-    // 変換中の文字をAndroidに書き戻すと、変換やカーソル位置が失われる。
+    // 変換中の文字を書き戻すと、変換やカーソル位置が失われる。
     if (item.value === text) return false;
     item.value = text;
     const props = {text, mostRecentEventCount: item.eventCount};
@@ -160,11 +164,12 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager) {
             flexGrow: 1,
             flexShrink: 1,
             overflow: 'scroll',
+            ...(ios && {keyboardDismissMode: 'on-drag'}),
             ...layout,
           }, kind, undefined, input.number());
         }
         // Androidのスクロール領域は、すべての行を包む子ビューを1つ必要とする。
-        const group = add(parent, 'RCTView', {
+        const group = add(parent, scroll && ios ? 'RCTScrollContentView' : 'RCTView', {
           ...(scroll ? {collapsable: false} : layout),
           flexDirection: kind === 2 ? 'row' : 'column',
           alignItems: alignments[align],
@@ -178,12 +183,13 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager) {
       if (kind === 5) {
         const value = input.string();
         const placeholder = input.string();
-        const field = add(parent, 'AndroidTextInput', {
+        const field = add(parent, ios ? 'RCTSinglelineTextInputView' : 'AndroidTextInput', {
           placeholder,
           placeholderTextColor: 0xff69798b | 0,
-          underlineColorAndroid: 0,
+          ...(ios
+            ? {accessibilityLabel: placeholder, autoCapitalize: 'none'}
+            : {underlineColorAndroid: 0, focusable: true}),
           accessible: true,
-          focusable: true,
           editable: true,
           numberOfLines: 1,
           multiline: false,
@@ -207,7 +213,6 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager) {
           accessible: true,
           accessibilityRole: 'button',
           accessibilityLabel: text,
-          focusable: true,
           pointerEvents: 'box-only',
           minWidth: extended ? 44 : 64,
           minHeight: 48,
@@ -215,17 +220,21 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager) {
           borderRadius: 24,
           overflow: 'hidden',
           backgroundColor: 0xff1759be | 0,
-          nativeForegroundAndroid: {
-            type: 'RippleAndroid',
-            color: 0x40000000 | ((label.color ?? -1) & 0xffffff),
-            borderless: false,
-          },
+          ...(ios ? {onAccessibilityTap: true} : {
+            focusable: true,
+            nativeForegroundAndroid: {
+              type: 'RippleAndroid',
+              color: 0x40000000 | ((label.color ?? -1) & 0xffffff),
+              borderless: false,
+            },
+          }),
           ...layout,
         });
         parent.id = id;
         buttons.add(parent);
       }
       const paragraph = add(parent, 'RCTText', {
+        ...(ios && {accessible: !button}),
         padding: button ? 0 : padding,
         color: button ? -1 : 0xff192637 | 0,
         textAlign: align === 1 ? 'left' : 'center',

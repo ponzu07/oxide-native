@@ -1,0 +1,43 @@
+name: iOS
+
+on:
+  push:
+    branches: [main, feat/ios]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        example: [counter, todo]
+    env:
+      RUSTUP_TOOLCHAIN: 1.99.1
+      CARGO_BUILD_JOBS: 2
+      EXPO_NO_TELEMETRY: 1
+      COCOAPODS_DISABLE_STATS: true
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Install dependencies
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios
+          npm ci
+          ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
+      - name: Build the app and run UI tests
+        run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }}

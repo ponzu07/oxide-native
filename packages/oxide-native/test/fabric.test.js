@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {createRenderer} = require('../src/fabric');
 
-function sample() {
+function sample(platform) {
   const frames = [];
   const events = [];
   const commands = [];
@@ -37,7 +37,7 @@ function sample() {
       commands.push([node, command, args]);
     },
   };
-  const {render, fitKeyboard} = createRenderer((...args) => events.push(args), fabric);
+  const {render, fitKeyboard} = createRenderer((...args) => events.push(args), fabric, platform);
   return {
     frames, events, commands, clones, fabric,
     render: changes => render(11, changes),
@@ -120,6 +120,32 @@ test('画面を作り直すと古いボタンの操作を無視する', () => {
   assert.deepEqual(events, [[4, 0, 0, 0], [4, 2, 0, 0]]);
 });
 
+test('iOSではタッチとVoiceOverを重複させず、Androidの波紋を呼ばない', () => {
+  const {render, frames, fabric, events, commands} = sample('ios');
+  render(initial);
+  const [count, row] = frames[0].children[0].children;
+  assert.equal(count.props.accessible, true);
+  const add = row.children[1];
+  assert.equal(add.props.accessibilityRole, 'button');
+  assert.equal(add.props.accessibilityLabel, '+');
+  assert.equal(add.props.onAccessibilityTap, true);
+  assert.equal(add.children[0].props.accessible, false);
+  assert.ok(!('nativeForegroundAndroid' in add.props));
+
+  const touch = {identifier: 0, pageX: 45, pageY: 80};
+  fabric.emit(add.handle, 'topTouchStart', touch);
+  fabric.emit(add.handle, 'topTouchCancel', touch);
+  fabric.emit(add.handle, 'topTouchStart', touch);
+  fabric.emit(add.handle, 'topTouchEnd', touch);
+  fabric.emit(add.handle, 'topClick', {pointerType: 'touch'});
+  fabric.emit(add.handle, 'topAccessibilityTap', {});
+  assert.deepEqual(commands, []);
+  assert.deepEqual(events, [
+    [5, 0, 45, 80], [5, 3, 45, 80], [5, 0, 45, 80], [5, 2, 45, 80],
+    [5, 0, 0, 0], [5, 2, 0, 0],
+  ]);
+});
+
 function string(value) {
   const points = Array.from(value, (char) => char.codePointAt(0));
   return [points.length, ...points];
@@ -157,6 +183,33 @@ test('入力中は変換結果を書き戻さず、クリアするときだけ�
   render([3, 2, 0]);
   assert.deepEqual(commands[1].slice(1), ['setTextAndSelection', [8, '', 0, 0]]);
   assert.equal(frames[1].children[0].children[0].tag, field.tag);
+});
+
+test('iOSの入力中も同じ欄を保ち、一覧のスクロールでキーボードを閉じられる', () => {
+  const {render, frames, fabric, events, commands, fitKeyboard} = sample('ios');
+  render(list());
+  const [field, scroll] = frames[0].children[0].children;
+  assert.equal(field.name, 'RCTSinglelineTextInputView');
+  assert.equal(field.props.accessible, true);
+  assert.equal(field.props.accessibilityLabel, '追加');
+  assert.ok(!('underlineColorAndroid' in field.props));
+  assert.equal(scroll.name, 'RCTScrollView');
+  assert.equal(scroll.props.keyboardDismissMode, 'on-drag');
+  assert.equal(scroll.children[0].name, 'RCTScrollContentView');
+  fabric.emit(field.handle, 'topTouchEnd', {});
+  fitKeyboard(500);
+  fabric.emit(field.handle, 'topChange', {text: '買い物', eventCount: 3});
+  render(list('買い物'));
+  assert.deepEqual(events, [[2, 4, '買い物']]);
+  assert.deepEqual(commands, []);
+  render(list('', '追加', ['買い物']));
+  assert.deepEqual(commands[0].slice(1), ['setTextAndSelection', [3, '', 0, 0]]);
+  const last = frames.at(-1);
+  assert.equal(last.props.maxHeight, 500);
+  assert.equal(last.children[0].children[0].tag, field.tag);
+  assert.equal(last.children[0].children[1].tag, scroll.tag);
+  fitKeyboard(null);
+  assert.equal(frames.at(-1).props.maxHeight, null);
 });
 
 test('行の追加や編集時に入力欄とスクロール領域のビューを維持する', () => {

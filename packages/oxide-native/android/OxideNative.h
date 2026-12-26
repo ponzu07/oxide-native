@@ -1,6 +1,10 @@
 #pragma once
 
+#if __has_include(<ReactCodegen/OxideNativeSpecJSI.h>)
+#include <ReactCodegen/OxideNativeSpecJSI.h>
+#else
 #include <OxideNativeSpecJSI.h>
+#endif
 #include <string>
 #include <vector>
 

@@ -4,6 +4,9 @@
     "slug": "oxide-counter",
     "version": "0.1.0",
     "orientation": "portrait",
+    "ios": {
+      "bundleIdentifier": "dev.oxidenative.counter"
+    },
     "android": {
       "package": "dev.oxidenative.counter"
     },

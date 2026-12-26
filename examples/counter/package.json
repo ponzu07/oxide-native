@@ -7,6 +7,7 @@
     "start": "oxide-native start",
     "build:js": "oxide-native build",
     "bench": "npm run build:js && node bench.js",
+    "ios": "expo run:ios --configuration Release --no-bundler",
     "android": "expo run:android --variant release --no-bundler"
   },
   "dependencies": {

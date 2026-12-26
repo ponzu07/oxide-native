@@ -27,6 +27,7 @@ for (const path of [
   npmPackage.main, npmPackage.bin['oxide-native'], 'app.plugin.js', 'react-native.config.js',
   'scripts/android.js', 'scripts/cargo.js', 'android/CMakeLists.txt', 'android/OxideNative.cpp',
   'android/OxideNative.h', 'android/specs/NativeOxide.ts', 'README.md',
+  'scripts/ios.js', 'ios/OxideNativeProvider.mm', 'OxideNative.podspec',
 ]) assert.ok(files.includes(path), `npmの配布物に${path}がありません`);
 
 const cargoArgs = ['--locked', '--package', crate.name, '--allow-dirty'];
