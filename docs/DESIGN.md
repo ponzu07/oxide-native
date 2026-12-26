@@ -12,6 +12,10 @@ Rustで画面とロジックを書き、React NativeのFabricとExpoを使って
 
 Rustで書いてOS標準のUIを出すOSSは[uxide](https://github.com/k18k/uxide)や[Bern](https://github.com/AimesSoft/Bern)などがあるが、FabricとExpo Goに乗るものは2026-12-25時点で見つかっていない。他との違いはここになる。
 
+## ToDoアプリ
+
+カウンターの次は[ToDoアプリ](../examples/todo/src/lib.rs)で入力、一覧、編集、完了、削除と再起動後の復元を確かめる。端末に保存するのはタスク名と完了状態だけ。開発中の再読み込みでは下書きや絞り込みも引き継ぐ。[起動手順](../README.md#run-the-todo-app)を参照。
+
 ## 仕組み
 
 ```
@@ -39,6 +43,7 @@ Fabric、Yoga、AndroidのView
 crates/oxide-native      Rustの本体
 packages/oxide-native    JSの中継、ビルド用のスクリプト、C++の層
 examples/counter         カウンターアプリ
+examples/todo            ToDoアプリ
 ```
 
 ## アプリの書き方

@@ -1,0 +1,18 @@
+{
+  "name": "oxide-todo",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "start": "oxide-native start",
+    "build:js": "oxide-native build",
+    "android": "expo run:android --variant release --no-bundler"
+  },
+  "dependencies": {
+    "expo": "~58.1.5",
+    "expo-sqlite": "~58.0.20",
+    "oxide-native": "*",
+    "react": "19.3.0",
+    "react-native": "0.88.2"
+  }
+}

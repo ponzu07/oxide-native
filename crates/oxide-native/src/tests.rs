@@ -2,9 +2,10 @@ use crate::{prelude::*, runtime};
 
 #[test]
 fn unchanged_screen_replaces_the_message_without_rendering() {
-    let mut app = runtime(
+    let mut app = runtime::<_, _, ()>(
         |state: &mut u32, msg| *state = msg,
         |state| button("Next", state + 1),
+        None,
     );
     app.start();
     for _ in 0..2 {
@@ -14,6 +15,8 @@ fn unchanged_screen_replaces_the_message_without_rendering() {
     }
     app.save();
     assert_eq!(app.state(), b"2");
+    assert_eq!(app.store(), 0);
+    assert!(app.state().is_empty());
 }
 
 #[test]
@@ -57,14 +60,110 @@ fn structural_changes_replace_pending_text_patches() {
 }
 
 #[test]
-fn incompatible_snapshot_uses_initial_state() {
-    let mut app = runtime(|state: &mut u32, ()| *state += 1, |s| text(*s));
+fn incompatible_snapshot_reports_failure() {
+    let mut app = runtime::<_, _, ()>(|state: &mut u32, ()| *state += 1, |s| text(*s), None);
     app.start();
-    let initial = app.output().to_vec();
     app.input(2).copy_from_slice(b"{}");
-    app.restore(2);
-    assert_eq!(app.output(), initial);
+    assert_eq!(app.restore(2), 0);
+    assert!(app.output().is_empty());
     app.input(2).copy_from_slice(b"10");
-    app.restore(1);
+    assert_eq!(app.restore(1), 0);
+    assert!(app.output().is_empty());
+}
+
+#[test]
+fn scroll_and_input_include_styles_only_when_requested() {
+    let view = scroll([
+        input("a", "b", |s| s)
+            .align_start()
+            .color(0xffff_ffff)
+            .background(0)
+            .radius(8.)
+            .strike()
+            .bold(),
+        text("c"),
+    ])
+    .scroll_key(7)
+    .grow()
+    .stretch();
+    let mut output = Vec::new();
+    view.encode(None, &mut output);
+    #[rustfmt::skip]
+    let expected = [
+        1.,
+        16., 1., 0., 0., 16., 1., 2., -1., -1., -1., 0., 0., 7., 2.,
+        15., 2., 0., 0., 16., 0., 1., 4294967295., 0., 8., 1., 1., 1., 97., 1., 98.,
+        3., 3., 0., 0., 16., 1., 99.,
+    ];
+    assert_eq!(output, expected);
+}
+
+#[test]
+fn native_edits_are_not_echoed_but_a_reset_clears_the_field() {
+    let mut app = runtime::<String, String, ()>(
+        |value, msg| *value = msg,
+        |value| {
+            col([
+                input(value, "", |s| s),
+                text(value),
+                button("Clear", String::new()),
+            ])
+        },
+        None,
+    );
+    app.start();
+    let value = "日🦀";
+    let len = value.len() as u32;
+    app.input(len).copy_from_slice(value.as_bytes());
+    assert_eq!(app.change(2, len), 5);
+    assert_eq!(
+        app.output(),
+        [2., 3., 2., '日' as u32 as f64, '🦀' as u32 as f64]
+    );
+    app.event(4, 0, 0., 0.);
+    app.event(4, 2, 0., 0.);
+    assert_eq!(app.output(), [3., 2., 0., 2., 3., 0.]);
+}
+
+#[test]
+fn rejected_input_restores_the_previous_value() {
+    let mut app = runtime::<String, String, ()>(|_, _| {}, |value| input(value, "", |s| s), None);
+    app.start();
+    app.input(1)[0] = b'a';
+    assert_eq!(app.change(0, 1), 0);
+    assert_eq!(app.change(1, 2), 0);
+    assert_eq!(app.change(1, 1), 3);
+    assert_eq!(app.output(), [3., 1., 0.]);
+    app.input(1)[0] = 0xff;
+    assert_eq!(app.change(1, 1), 0);
+    assert!(app.output().is_empty());
+}
+
+#[test]
+fn only_hot_reload_preserves_the_draft() {
+    type State = (Vec<u32>, String);
+    let mut app = runtime::<State, String, Vec<u32>>(
+        |state, msg| state.1 = msg,
+        |s| input(&s.1, "", |s| s),
+        Some((|s| &s.0, |items| (items, String::new()))),
+    );
+    app.input(3).copy_from_slice(b"[1]");
+    assert_ne!(app.load(3), 0);
+    let initial = app.output().to_vec();
+    app.input(5).copy_from_slice(b"draft");
+    app.change(1, 5);
+    let snapshot = app.save();
+    assert_eq!(app.state(), br#"[[1],"draft"]"#);
+    app.restore(snapshot);
+    assert_ne!(app.output(), initial);
+
+    let stored = app.store();
+    assert_eq!(app.state(), b"[1]");
+    app.load(stored);
     assert_eq!(app.output(), initial);
+    app.input(2).copy_from_slice(b"{}");
+    assert_eq!(app.load(2), 0);
+    assert!(app.output().is_empty());
+    app.store();
+    assert_eq!(app.state(), b"[1]");
 }

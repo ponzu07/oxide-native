@@ -37,8 +37,12 @@ function sample() {
       commands.push([node, command, args]);
     },
   };
-  const {render} = createRenderer((...args) => events.push(args), fabric);
-  return {frames, events, commands, clones, fabric, render: (changes) => render(11, changes)};
+  const {render, fitKeyboard} = createRenderer((...args) => events.push(args), fabric);
+  return {
+    frames, events, commands, clones, fabric,
+    render: changes => render(11, changes),
+    fitKeyboard: height => fitKeyboard(11, height),
+  };
 }
 
 const initial = new Float64Array([
@@ -114,4 +118,123 @@ test('画面を作り直すと古いボタンの操作を無視する', () => {
     fabric.emit(frame.children[0].children[1].children[0].handle, 'topClick', {});
   }
   assert.deepEqual(events, [[4, 0, 0, 0], [4, 2, 0, 0]]);
+});
+
+function string(value) {
+  const points = Array.from(value, (char) => char.codePointAt(0));
+  return [points.length, ...points];
+}
+
+function list(value = '', placeholder = '追加', rows = [], key = 0) {
+  return new Float64Array([
+    1,
+    11, 1, 16, 12, 16, 1, 2, -1, 0xfff6f6f6, -1, 0, 0, 2,
+      15, 2, 8, 0, 18, 0, 0, 0xff121314, 0xffffffff, 12, 0, 0,
+        ...string(value), ...string(placeholder),
+      16, 3, 4, 8, 16, 1, 2, -1, -1, -1, 0, 0, key, rows.length,
+        ...rows.flatMap((row, i) => [
+          13, i + 4, 0, 0, 16, 0, 1, 0xff606060, -1, -1, 1, 1, ...string(row),
+        ]),
+  ]);
+}
+
+test('入力中は変換結果を書き戻さず、クリアするときだけ最新の編集番号を使う', () => {
+  const {render, frames, fabric, commands, events} = sample();
+  render(list());
+  const [field] = frames[0].children[0].children;
+  assert.equal(field.name, 'AndroidTextInput');
+  assert.equal(field.props.multiline, false);
+  assert.equal(field.props.color, 0xff121314 | 0);
+  assert.equal(field.props.backgroundColor, -1);
+  assert.equal(field.props.borderRadius, 12);
+  fabric.emit(field.handle, 'topTouchEnd', {});
+  fabric.emit(field.handle, 'topChange', {text: '日本語', eventCount: 8});
+  fabric.emit(field.handle, 'topChange', {text: '日本', eventCount: 6});
+  assert.deepEqual(events, [[2, 4, '日本語']]);
+  render([3, 2, ...string('日本語')]);
+  assert.deepEqual(commands, [[field, 'focus', []]]);
+  assert.equal(frames.length, 1);
+  render([3, 2, 0]);
+  assert.deepEqual(commands[1].slice(1), ['setTextAndSelection', [8, '', 0, 0]]);
+  assert.equal(frames[1].children[0].children[0].tag, field.tag);
+});
+
+test('行の追加や編集時に入力欄とスクロール領域のビューを維持する', () => {
+  const {render, frames, fabric, commands} = sample();
+  render(list('入力済み', '追加', ['買い物']));
+  const column = frames[0].children[0];
+  const [field, scroll] = column.children;
+  assert.equal(column.props.flex, 1);
+  assert.equal(column.props.alignItems, 'stretch');
+  assert.equal(field.props.text, '入力済み');
+  assert.equal(scroll.name, 'RCTScrollView');
+  assert.equal(scroll.children.length, 1);
+  const [content] = scroll.children;
+  assert.equal(content.props.collapsable, false);
+  assert.equal(content.props.gap, 8);
+  const [label] = content.children;
+  assert.equal(label.props.textAlign, 'left');
+  assert.equal(label.props.fontWeight, 'bold');
+  assert.equal(label.props.textDecorationLine, 'line-through');
+
+  fabric.emit(field.handle, 'topChange', {text: '編集中', eventCount: 2});
+  render(list('編集中', '追加', ['買い物', '本']));
+  assert.equal(commands.length, 0);
+  render(list('本📖', '編集', ['買い物', '本']));
+  const [nextField, nextScroll] = frames[2].children[0].children;
+  assert.equal(nextField.handle, field.handle);
+  assert.equal(nextField.tag, field.tag);
+  assert.equal(nextField.props.placeholder, '編集');
+  assert.equal(nextField.props.text, '本📖');
+  assert.deepEqual(commands[0].slice(1), ['setTextAndSelection', [2, '本📖', 3, 3]]);
+  assert.equal(nextScroll.tag, scroll.tag);
+  assert.equal(nextScroll.children[0].tag, content.tag);
+  assert.equal(nextScroll.children[0].children.length, 2);
+  render(list('本📖', '編集', ['本', '買い物'], 1));
+  const [sameField, resetScroll] = frames[3].children[0].children;
+  assert.equal(sameField.tag, field.tag);
+  assert.notEqual(resetScroll.tag, scroll.tag);
+});
+
+test('キーボードを閉じるまでは一覧の再描画後も高さの上限を維持する', () => {
+  const {render, frames, fitKeyboard} = sample();
+  render(list());
+  fitKeyboard(600);
+  fitKeyboard(600);
+  render(list('', '追加', ['買い物']));
+  fitKeyboard(null);
+  assert.deepEqual(frames.map(n => n.props.maxHeight), [null, 600, 600, null]);
+  const fields = frames.map(n => n.children[0].children[0]);
+  assert.ok(fields.every(n => n.tag === fields[0].tag));
+});
+
+test('入力値と文言の変更を同じ画面に反映し、取り除いた入力欄は操作できない', () => {
+  const {render, frames, fabric, events} = sample();
+  render(list('A', '追加', ['A']));
+  render([3, 2, ...string('B'), 2, 4, ...string('C')]);
+  assert.equal(frames.length, 2);
+  const [field, scroll] = frames[1].children[0].children;
+  assert.equal(field.props.text, 'B');
+  assert.equal(scroll.children[0].children[0].children[0].props.text, 'C');
+  render(initial);
+  fabric.emit(field.handle, 'topChange', {text: 'D', eventCount: 1});
+  assert.deepEqual(events, []);
+});
+
+test('案内文の挿入後も同じ入力欄から新しい番号で通知する', () => {
+  const {render, frames, fabric, events} = sample();
+  render(list());
+  const [field, scroll] = frames[0].children[0].children;
+  render([
+    1,
+    1, 1, 16, 12, 16, 3,
+      3, 2, 0, 0, 16, ...string('入力してください'),
+      5, 3, 8, 0, 18, 0, ...string('追加'),
+      6, 4, 4, 8, 16, 0, 0,
+  ]);
+  const [, nextField, nextScroll] = frames[1].children[0].children;
+  assert.equal(nextField.tag, field.tag);
+  assert.equal(nextScroll.tag, scroll.tag);
+  fabric.emit(field.handle, 'topChange', {text: '買い物', eventCount: 1});
+  assert.deepEqual(events, [[3, 4, '買い物']]);
 });

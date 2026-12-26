@@ -5,14 +5,48 @@ let nextTag = 1000000;
 
 const phases = {topTouchStart: 0, topTouchMove: 1, topTouchEnd: 2, topTouchCancel: 3};
 const center = {alignItems: 'center', justifyContent: 'center'};
+const alignments = ['center', 'flex-start', 'stretch'];
+
+function readStyle(input, extended) {
+  const padding = input.number();
+  const gap = input.number();
+  const fontSize = input.number();
+  const grow = extended && input.number();
+  const align = extended ? input.number() : 0;
+  const color = extended ? input.number() : -1;
+  const background = extended ? input.number() : -1;
+  const radius = extended ? input.number() : -1;
+  const strike = extended && input.number();
+  const bold = extended && input.number();
+  const layout = {};
+  const label = {fontSize};
+  if (grow) layout.flex = 1;
+  if (background !== -1) layout.backgroundColor = background | 0;
+  if (radius !== -1) layout.borderRadius = radius;
+  if (color !== -1) label.color = color | 0;
+  if (strike) label.textDecorationLine = 'line-through';
+  if (bold) label.fontWeight = 'bold';
+  return {padding, gap, layout, label, align};
+}
 
 function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager) {
   if (!fabric) throw new Error('Fabric is unavailable. Run the app on Android.');
 
   let tree;
   let pointer = null;
+  let maxHeight = null;
 
   function onEvent(target, type, event) {
+    if (target && tree.inputs.get(target.id) === target) {
+      if (type === 'topTouchEnd') {
+        fabric.dispatchCommand(target.node, 'focus', []);
+      } else if (type === 'topChange' && event.eventCount > target.eventCount) {
+        target.eventCount = event.eventCount;
+        target.value = event.text;
+        dispatch(target.id, 4, event.text);
+      }
+      return;
+    }
     if (!tree.buttons.has(target)) return;
     const {id, node} = target;
     // キーボードや読み上げ操作ではタッチの代わりにクリックだけが届く。
@@ -40,37 +74,128 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager) {
     dispatch(id, phase, event.pageX, event.pageY);
   }
 
+  function setValue(item, text) {
+    // 変換中の文字をAndroidに書き戻すと、変換やカーソル位置が失われる。
+    if (item.value === text) return false;
+    item.value = text;
+    const props = {text, mostRecentEventCount: item.eventCount};
+    item.node = fabric.cloneNodeWithNewProps(item.node, props);
+    fabric.dispatchCommand(item.node, 'setTextAndSelection', [
+      item.eventCount, text, text.length, text.length,
+    ]);
+    return true;
+  }
+
   function build(rootTag, input) {
     const texts = new Map();
     const buttons = new Set();
+    const inputs = new Map();
 
-    function add(parent, name, props) {
-      // Fabric側はイベントの宛先を弱参照で持つ。表示中はJS側で保持する。
-      const item = {parent, children: []};
-      item.node = fabric.createNode(nextTag, name, rootTag, props, item);
-      nextTag += 2;
-      if (parent) {
-        parent.children.push(item);
-        fabric.appendChild(parent.node, item.node);
+    function previousChild(parent, kind, key) {
+      if (!parent) return tree?.root;
+      // エラー文などが挿入されても入力欄とスクロール領域を同じ親の中で順に再利用する。
+      if (kind === 5 || kind === 6) {
+        return parent.previous?.find((item) => item.kind === kind && item.key === key && !item.previous);
       }
+      return parent.previous?.[parent.children.length];
+    }
+
+    function add(parent, name, props, kind, value, key) {
+      const previous = previousChild(parent, kind, key);
+      let item;
+      if (kind && previous?.kind === kind) {
+        item = previous;
+        item.previous = item.children;
+        item.children = [];
+        const diff = {};
+        for (const key in props) {
+          if (props[key] !== item.props[key]) diff[key] = props[key];
+        }
+        for (const key in item.props) {
+          if (!(key in props)) diff[key] = null;
+        }
+        if (Object.keys(diff).length) item.node = fabric.cloneNodeWithNewProps(item.node, diff);
+        if (kind === 5) setValue(item, value);
+      } else {
+        // Fabric側はイベントの宛先を弱参照で持つ。表示中はJS側で保持する。
+        item = {kind, key, parent, children: []};
+        let initial = props;
+        if (kind === 5) {
+          item.value = value;
+          item.eventCount = 0;
+          initial = {...props, text: value, mostRecentEventCount: 0};
+        }
+        item.node = fabric.createNode(nextTag, name, rootTag, initial, item);
+        nextTag += 2;
+      }
+      item.props = props;
+      if (parent) parent.children.push(item);
       return item;
     }
 
+    function assemble(item) {
+      const children = item.children.map(assemble);
+      if (item.previous) {
+        if (children.length || item.previous.length) {
+          item.node = fabric.cloneNodeWithNewChildren(item.node, children);
+        }
+        delete item.previous;
+      } else {
+        for (const child of children) fabric.appendChild(item.node, child);
+      }
+      return item.node;
+    }
+
     function readView(parent) {
-      const kind = input.number();
+      const code = input.number();
+      const extended = code >= 10;
+      const kind = extended ? code - 10 : code;
       const id = input.number();
-      const padding = input.number();
-      const gap = input.number();
-      const fontSize = input.number();
-      if (kind === 1 || kind === 2) {
+      const {padding, gap, layout, label, align} = readStyle(input, extended);
+      if (parent === root && (layout.flex || kind === 6)) layout.alignSelf = 'stretch';
+      if (kind === 1 || kind === 2 || kind === 6) {
+        const scroll = kind === 6;
+        if (scroll) {
+          parent = add(parent, 'RCTScrollView', {
+            flexGrow: 1,
+            flexShrink: 1,
+            overflow: 'scroll',
+            ...layout,
+          }, kind, undefined, input.number());
+        }
+        // Androidのスクロール領域は、すべての行を包む子ビューを1つ必要とする。
         const group = add(parent, 'RCTView', {
-          flexDirection: kind === 1 ? 'column' : 'row',
-          alignItems: 'center',
+          ...(scroll ? {collapsable: false} : layout),
+          flexDirection: kind === 2 ? 'row' : 'column',
+          alignItems: alignments[align],
           gap,
           padding,
-        });
+        }, scroll ? 'content' : kind);
         const count = input.number();
         for (let i = 0; i < count; i++) readView(group);
+        return;
+      }
+      if (kind === 5) {
+        const value = input.string();
+        const placeholder = input.string();
+        const field = add(parent, 'AndroidTextInput', {
+          placeholder,
+          placeholderTextColor: 0xff69798b | 0,
+          underlineColorAndroid: 0,
+          accessible: true,
+          focusable: true,
+          editable: true,
+          numberOfLines: 1,
+          multiline: false,
+          onChange: true,
+          minHeight: 48,
+          padding,
+          color: 0xff192637 | 0,
+          ...layout,
+          ...label,
+        }, kind, value);
+        field.id = id;
+        inputs.set(id, field);
         return;
       }
       if (kind !== 3 && kind !== 4) throw new Error('Unknown oxide-native view');
@@ -84,39 +209,51 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager) {
           accessibilityLabel: text,
           focusable: true,
           pointerEvents: 'box-only',
-          minWidth: 64,
+          minWidth: extended ? 44 : 64,
           minHeight: 48,
           padding,
           borderRadius: 24,
           overflow: 'hidden',
           backgroundColor: 0xff1759be | 0,
-          nativeForegroundAndroid: {type: 'RippleAndroid', color: 0x40ffffff, borderless: false},
+          nativeForegroundAndroid: {
+            type: 'RippleAndroid',
+            color: 0x40000000 | ((label.color ?? -1) & 0xffffff),
+            borderless: false,
+          },
+          ...layout,
         });
         parent.id = id;
         buttons.add(parent);
       }
-      const label = add(parent, 'RCTText', {
-        fontSize,
+      const paragraph = add(parent, 'RCTText', {
         padding: button ? 0 : padding,
         color: button ? -1 : 0xff192637 | 0,
-        textAlign: 'center',
+        textAlign: align === 1 ? 'left' : 'center',
+        ...(!button && layout),
+        ...label,
       });
-      const raw = add(label, 'RCTRawText', {text});
+      const raw = add(paragraph, 'RCTRawText', {text});
       if (!button) texts.set(id, raw);
     }
 
-    const root = add(null, 'RCTView', {...center, flex: 1, backgroundColor: -1});
+    const root = add(null, 'RCTSafeAreaView', {
+      ...center, flex: 1, backgroundColor: -1, maxHeight,
+    }, 'root');
     readView(root);
-    return {root, texts, buttons};
+    assemble(root);
+    return {root, texts, buttons, inputs};
   }
 
   function update(input) {
     const parents = new Set();
     while (input.more()) {
-      if (input.number() !== 2) throw new Error('Unknown oxide-native operation');
-      const item = tree.texts.get(input.number());
+      const op = input.number();
+      if (op !== 2 && op !== 3) throw new Error('Unknown oxide-native operation');
+      const item = (op === 2 ? tree.texts : tree.inputs).get(input.number());
       if (!item) throw new Error('Unknown oxide-native text');
-      item.node = fabric.cloneNodeWithNewProps(item.node, {text: input.string()});
+      const text = input.string();
+      if (op === 2) item.node = fabric.cloneNodeWithNewProps(item.node, {text});
+      else if (!setValue(item, text)) continue;
       for (let p = item.parent; p && !parents.has(p); p = p.parent) parents.add(p);
     }
 
@@ -127,7 +264,9 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager) {
       }
       return item.node;
     }
+    if (!parents.size) return false;
     clone(tree.root);
+    return true;
   }
 
   function render(rootTag, changes) {
@@ -138,12 +277,18 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager) {
       tree = build(rootTag, input);
       pointer = null;
       fabric.registerEventHandler(onEvent);
-    } else {
-      update(input);
-    }
+    } else if (!update(input)) return;
     fabric.completeRoot(rootTag, [tree.root.node]);
   }
-  return {render};
+  function fitKeyboard(rootTag, height) {
+    if (!tree || height === maxHeight) return;
+    maxHeight = height;
+    const {root} = tree;
+    root.props = {...root.props, maxHeight: height};
+    root.node = fabric.cloneNodeWithNewProps(root.node, {maxHeight});
+    fabric.completeRoot(rootTag, [root.node]);
+  }
+  return {render, fitKeyboard};
 }
 
 function reader(changes) {

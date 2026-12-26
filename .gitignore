@@ -2,9 +2,9 @@ target/
 node_modules/
 .expo/
 *.log
-/examples/counter/android/
-/examples/counter/ios/
-/examples/counter/dist/
-/examples/counter/generated/
+/examples/*/android/
+/examples/*/ios/
+/examples/*/dist/
+/examples/*/generated/
 /packages/oxide-native/android/build/
 /packages/oxide-native/android/.cxx/

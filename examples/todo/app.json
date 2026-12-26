@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Oxide Tasks",
+    "slug": "oxide-todo",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "android": {
+      "package": "dev.oxidenative.todo",
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "plugins": ["oxide-native"]
+  }
+}

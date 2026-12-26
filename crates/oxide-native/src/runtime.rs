@@ -24,16 +24,22 @@ impl Press {
 pub trait Runtime {
     fn start(&mut self) -> u32;
     fn event(&mut self, id: u32, phase: u32, x: f64, y: f64) -> u32;
+    fn change(&mut self, id: u32, len: u32) -> u32;
     fn output(&self) -> &[f64];
     fn save(&mut self) -> u32;
+    fn store(&mut self) -> u32;
     fn state(&self) -> &[u8];
     fn input(&mut self, len: u32) -> &mut [u8];
     fn restore(&mut self, len: u32) -> u32;
+    fn load(&mut self, len: u32) -> u32;
 }
 
-struct App<S, M> {
+type Storage<S, D> = (fn(&S) -> &D, fn(D) -> S);
+
+struct App<S, M, D> {
     update: fn(&mut S, M),
     view: fn(&S) -> View<M>,
+    storage: Option<Storage<S, D>>,
     state: S,
     screen: Option<View<M>>,
     press: Option<Press>,
@@ -41,14 +47,20 @@ struct App<S, M> {
     snapshot: Vec<u8>,
 }
 
-pub fn runtime<S, M>(update: fn(&mut S, M), view: fn(&S) -> View<M>) -> Box<dyn Runtime>
+pub fn runtime<S, M, D>(
+    update: fn(&mut S, M),
+    view: fn(&S) -> View<M>,
+    storage: Option<Storage<S, D>>,
+) -> Box<dyn Runtime>
 where
     S: Default + Serialize + DeserializeOwned + 'static,
     M: Clone + 'static,
+    D: Serialize + DeserializeOwned + 'static,
 {
     Box::new(App {
         update,
         view,
+        storage,
         state: S::default(),
         screen: None,
         press: None,
@@ -57,7 +69,7 @@ where
     })
 }
 
-impl<S, M> App<S, M> {
+impl<S, M, D> App<S, M, D> {
     fn render(&mut self) -> u32 {
         let next = (self.view)(&self.state);
         next.encode(self.screen.as_ref(), &mut self.output);
@@ -73,10 +85,11 @@ impl<S, M> App<S, M> {
     }
 }
 
-impl<S, M> Runtime for App<S, M>
+impl<S, M, D> Runtime for App<S, M, D>
 where
     S: Default + Serialize + DeserializeOwned,
     M: Clone,
+    D: Serialize + DeserializeOwned,
 {
     fn start(&mut self) -> u32 {
         self.mount(S::default())
@@ -103,12 +116,41 @@ where
         0
     }
 
+    fn change(&mut self, id: u32, len: u32) -> u32 {
+        self.output.clear();
+        if len as usize != self.snapshot.len() {
+            return 0;
+        }
+        let Ok(value) = std::str::from_utf8(&self.snapshot) else {
+            return 0;
+        };
+        let Some(msg) = self
+            .screen
+            .as_mut()
+            .and_then(|screen| screen.change(id, value))
+        else {
+            return 0;
+        };
+        self.press = None;
+        (self.update)(&mut self.state, msg);
+        self.render()
+    }
+
     fn output(&self) -> &[f64] {
         &self.output
     }
 
     fn save(&mut self) -> u32 {
         self.snapshot = serde_json::to_vec(&self.state).unwrap_or_default();
+        self.snapshot.len() as u32
+    }
+
+    fn store(&mut self) -> u32 {
+        let Some((persist, _)) = self.storage else {
+            self.snapshot.clear();
+            return 0;
+        };
+        self.snapshot = serde_json::to_vec(persist(&self.state)).unwrap_or_default();
         self.snapshot.len() as u32
     }
 
@@ -123,12 +165,28 @@ where
     }
 
     fn restore(&mut self, len: u32) -> u32 {
-        // コードの変更で保存した状態を読めなくなった場合は初期状態に戻す。
-        let state = if len as usize == self.snapshot.len() {
-            serde_json::from_slice(&self.snapshot).unwrap_or_default()
-        } else {
-            S::default()
+        // 再読み込みに失敗したら、中継側が端末の保存内容から起動し直す。
+        self.output.clear();
+        if len as usize != self.snapshot.len() {
+            return 0;
+        }
+        match serde_json::from_slice(&self.snapshot) {
+            Ok(state) => self.mount(state),
+            Err(_) => 0,
+        }
+    }
+
+    fn load(&mut self, len: u32) -> u32 {
+        self.output.clear();
+        let Some((_, restore)) = self.storage else {
+            return 0;
         };
-        self.mount(state)
+        if len as usize != self.snapshot.len() {
+            return 0;
+        }
+        match serde_json::from_slice(&self.snapshot) {
+            Ok(data) => self.mount(restore(data)),
+            Err(_) => 0,
+        }
     }
 }

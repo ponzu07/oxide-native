@@ -9,7 +9,9 @@
     "start": "npm start -w examples/counter --",
     "build:js": "npm run build:js -w examples/counter",
     "android": "npm run android -w examples/counter",
-    "test": "cargo test --workspace && npm run build:js && node --test --test-concurrency=1 packages/oxide-native/test/*.test.js examples/counter/test/*.test.js",
-    "bench": "npm run bench -w examples/counter"
+    "test": "cargo test --workspace && npm run build:js --workspaces --if-present && node --test --test-concurrency=1 packages/oxide-native/test/*.test.js examples/*/test/*.test.js",
+    "bench": "npm run bench -w examples/counter",
+    "todo": "npm start -w examples/todo --",
+    "android:todo": "npm run android -w examples/todo"
   }
 }
