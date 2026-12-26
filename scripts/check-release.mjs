@@ -16,9 +16,12 @@ assert.deepEqual(crate.publish, ['crates-io']);
 assert.equal(npmPackage.publishConfig.registry, 'https://registry.npmjs.org/');
 assert.equal(npmPackage.publishConfig.access, 'public');
 
+// 公開済みの版も再検証できるように、npmでは配布物を作る段階まで確認する。
 const [tarball] = JSON.parse(execFileSync('npm', [
   'pack', '--workspace', 'packages/oxide-native', '--dry-run', '--json', '--ignore-scripts',
 ]));
+assert.equal(tarball.name, crate.name);
+assert.equal(tarball.version, crate.version);
 const files = tarball.files.map(file => file.path);
 for (const path of [
   npmPackage.main, npmPackage.bin['oxide-native'], 'app.plugin.js', 'react-native.config.js',
@@ -36,7 +39,4 @@ for (const name of ['LICENSE-MIT', 'LICENSE-APACHE']) {
 }
 
 execFileSync('cargo', ['publish', '--dry-run', '--registry', 'crates-io', ...cargoArgs], {stdio: 'inherit'});
-execFileSync('npm', [
-  'publish', '--workspace', 'packages/oxide-native', '--dry-run', '--ignore-scripts',
-], {stdio: 'inherit'});
 console.log(`${tag}の配布内容を確認しました。公開はしていません。`);

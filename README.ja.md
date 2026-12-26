@@ -4,7 +4,7 @@
 
 oxide-nativeでは、Androidの画面と入力処理をRustで書けます。コードを保存するとExpo Goで動作中のアプリに変更が反映されます。同じRustコードからリリース用のAPKも作れます。画面の描画にはReact NativeのFabricを使い、Reactコンポーネントを書く必要はありません。
 
-[カウンターを動かす](#カウンターを動かす) | [ToDoアプリを動かす](#todoアプリを動かす) | [両アプリのデモを見る(25秒、MP4)](docs/assets/demo.mp4?raw=true) | [開発に参加する](CONTRIBUTING.md)
+[導入する](#expoアプリに導入する) | [カウンターを動かす](#カウンターを動かす) | [ToDoアプリを動かす](#todoアプリを動かす) | [両アプリのデモを見る(25秒、MP4)](docs/assets/demo.mp4?raw=true) | [開発に参加する](CONTRIBUTING.md)
 
 [![3回タップしてカウントを3にした後、Rustで文字サイズを48から96に変更すると、3のまま数字が大きくなります。](docs/assets/hot-reload.gif)](docs/assets/demo.mp4?raw=true)
 
@@ -30,6 +30,24 @@ fn view(s: &State) -> View<Msg> {
 どちらも共通のJavaScriptから画面の変更をFabricに伝えます。レイアウトはYogaが担当します。
 
 **Android向けの実験的なプロジェクトです。** Expo SDK 58とReact Native 0.88.2を使い、Fabricの内部APIに依存しています。Fedora 45上のPodmanとKVMでAndroid 16のx86_64エミュレーターを起動し、両サンプルをExpo Go 58.0.7とリリース版で確認しました。arm64実機、Windows、macOSは未確認です。
+
+## Expoアプリに導入する
+
+[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
+
+```sh
+npm install --save-exact oxide-native@0.1.1
+rustup target add wasm32-unknown-unknown aarch64-linux-android x86_64-linux-android
+cargo init --lib --edition 2024
+cargo add oxide-native@=0.1.1
+cargo add serde --features derive
+```
+
+1. `Cargo.toml`の`[lib]`に`crate-type = ["cdylib", "staticlib"]`を設定します。カウンターを試すには、[サンプルのlib.rsとtests.rs](examples/counter/src)をアプリの`src/`にコピーします。
+2. [app.json](examples/counter/app.json)の`expo.plugins`に`"oxide-native"`を追加します。`package.json`の`main`を`index.js`にし、[カウンターの起動処理](examples/counter/index.js)と同じ方法でRustアプリを登録します。
+3. `npx oxide-native build`で`generated/app.mjs`を生成できます。`npx oxide-native start --android`ならビルドしてExpo Goで起動します。
+
+[RustのAPIリファレンス](https://docs.rs/oxide-native/) | [コンテナでサンプルを動かす手順](#カウンターを動かす)
 
 ## カウンターを動かす
 

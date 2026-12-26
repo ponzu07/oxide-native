@@ -1,6 +1,6 @@
 {
   "name": "oxide-native",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Rust views on Android through React Native Fabric",
   "license": "MIT OR Apache-2.0",
   "homepage": "https://github.com/ponzu07/oxide-native#readme",

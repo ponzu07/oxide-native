@@ -9,7 +9,7 @@
 ```sh
 npm ci
 npm run check
-npm run check:release -- v0.1.0
+npm run check:release -- v0.1.1
 ```
 
 GitHubでリポジトリを公開したら、[共有画像](assets/social-preview.jpg)を[Social preview](https://github.com/ponzu07/oxide-native/settings)に設定します。
@@ -28,7 +28,7 @@ npm login --registry=https://registry.npmjs.org/
 npm publish --workspace packages/oxide-native --access public --ignore-scripts
 ```
 
-初回の配布後に[npm](https://docs.npmjs.com/trusted-publishers/)と[crates.io](https://crates.io/docs/trusted-publishing)の両方でTrusted Publishingを設定します。GitHubの所有者は`ponzu07`、リポジトリは`oxide-native`、ワークフローは`publish.yml`、環境は`release`です。npmでは`npm publish`を許可します。
+初回の配布後に[npm](https://docs.npmjs.com/trusted-publishers/)と[crates.io](https://crates.io/docs/trusted-publishing)の両方でTrusted Publishingを設定します。GitHubの所有者は`ponzu07`、リポジトリは`oxide-native`、ワークフローは`publish.yml`、環境は`release`です。npmでは`npm publish`を許可し、設定から2日以内にGitHub Actionsで次のバージョンを公開します。
 
 ## 次回以降の配布
 
