@@ -39,7 +39,19 @@ final class SmokeTests: XCTestCase {
             find("タスクはまだありません")
             let field = app.textFields.firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
-            field.tap()
+
+            // Expo Goの起動直後は、入力欄が見えてもキーボードの準備が終わっていない。
+            func focusField() {
+                let focused = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
+                if focused.exists { return }
+                field.tap()
+                if !focused.waitForExistence(timeout: 10) {
+                    field.tap()
+                    XCTAssertTrue(focused.waitForExistence(timeout: 10), app.debugDescription)
+                }
+            }
+
+            focusField()
             var title = ""
             for digit in "314159" {
                 field.typeText(String(digit))
@@ -51,7 +63,7 @@ final class SmokeTests: XCTestCase {
             find("編集").tap()
             find("保存")
             XCTAssertEqual(field.value as? String, title)
-            field.tap()
+            focusField()
             field.typeText("2")
             title += "2"
             XCTAssertEqual(field.value as? String, title)
