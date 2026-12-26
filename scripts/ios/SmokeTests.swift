@@ -8,29 +8,34 @@ final class SmokeTests: XCTestCase {
         let bundle = try XCTUnwrap(env["OXIDE_BUNDLE_ID"])
         let app = XCUIApplication(bundleIdentifier: bundle)
         let expoGo = bundle == "host.exp.Exponent"
-        if expoGo {
-            // Expo CLIで開いた画面を使う。通常起動するとExpo Goのホーム画面に戻る。
-            app.activate()
-        } else {
-            app.launch()
+        func launch() throws {
+            if expoGo {
+                // ホーム画面を経由せず、テスト対象のMetroに接続する。
+                let url = "exp://127.0.0.1:8081?__expo_disable_fab=1&__expo_disable_auto_launch=1&__expo_disable_onboarding=1"
+                app.open(try XCTUnwrap(URL(string: url)))
+            } else {
+                app.launch()
+            }
         }
 
         @discardableResult
-        func find(_ label: String) -> XCUIElement {
+        func find(_ label: String, timeout: TimeInterval = 15) -> XCUIElement {
             let query = NSPredicate(format: "label == %@", label)
             let element = app.descendants(matching: .any).matching(query).firstMatch
-            XCTAssertTrue(element.waitForExistence(timeout: 15), "Missing \(label)\n\(app.debugDescription)")
+            XCTAssertTrue(element.waitForExistence(timeout: timeout), "Missing \(label)\n\(app.debugDescription)")
             return element
         }
 
+        try launch()
         switch try XCTUnwrap(env["OXIDE_EXAMPLE"]) {
         case "counter":
-            find("0")
+            find("0", timeout: 120)
             for (button, count) in [("+", "1"), ("-", "0"), ("-", "-1"), ("+", "0")] {
                 find(button).tap()
                 find(count)
             }
         case "todo":
+            find("マイタスク", timeout: 120)
             find("タスクはまだありません")
             let field = app.textFields.firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
@@ -46,12 +51,8 @@ final class SmokeTests: XCTestCase {
             find("314159")
 
             app.terminate()
-            if expoGo {
-                let url = "exp://127.0.0.1:8081?__expo_disable_fab=1&__expo_disable_auto_launch=1&__expo_disable_onboarding=1"
-                app.open(try XCTUnwrap(URL(string: url)))
-            } else {
-                app.launch()
-            }
+            try launch()
+            find("マイタスク", timeout: 120)
             find("314159")
             find("✓")
             find("削除").tap()

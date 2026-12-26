@@ -1,7 +1,7 @@
 {
   "name": "oxide-native",
   "version": "0.1.1",
-  "description": "Rust views on Android through React Native Fabric",
+  "description": "Rust views on Android and iOS through React Native Fabric",
   "license": "MIT OR Apache-2.0",
   "homepage": "https://github.com/ponzu07/oxide-native#readme",
   "bugs": "https://github.com/ponzu07/oxide-native/issues",
@@ -14,7 +14,7 @@
     "url": "git+https://github.com/ponzu07/oxide-native.git",
     "directory": "packages/oxide-native"
   },
-  "keywords": ["android", "expo", "fabric", "react-native", "rust"],
+  "keywords": ["android", "expo", "fabric", "ios", "react-native", "rust"],
   "files": [
     "android/CMakeLists.txt",
     "android/OxideNative.cpp",

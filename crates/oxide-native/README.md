@@ -1,6 +1,8 @@
 # oxide-native
 
-Define Android views and state transitions in Rust. The companion JavaScript package renders the views through React Native Fabric.
+Define views and state transitions in Rust. The companion JavaScript package renders the views through React Native Fabric on Android and iOS.
+
+For iOS, use the [source checkout](https://github.com/ponzu07/oxide-native#run-on-ios). The 0.1.1 release supports Android.
 
 Install matching versions of this crate and the [npm package](https://www.npmjs.com/package/oxide-native) in your Expo app.
 

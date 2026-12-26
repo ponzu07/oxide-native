@@ -2,9 +2,9 @@
 
 [English](README.md) | **日本語**
 
-oxide-nativeでは、Androidの画面と入力処理をRustで書けます。コードを保存するとExpo Goで動作中のアプリに変更が反映されます。同じRustコードからリリース用のAPKも作れます。画面の描画にはReact NativeのFabricを使い、Reactコンポーネントを書く必要はありません。
+oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます。コードを保存するとExpo Goで動作中のアプリに変更が反映されます。同じRustコードから両OS向けのリリース版も作れます。画面の描画にはReact NativeのFabricを使い、Reactコンポーネントを書く必要はありません。
 
-[導入する](#expoアプリに導入する) | [カウンターを動かす](#カウンターを動かす) | [ToDoアプリを動かす](#todoアプリを動かす) | [両アプリのデモを見る(25秒、MP4)](docs/assets/demo.mp4?raw=true) | [開発に参加する](CONTRIBUTING.md)
+[導入する](#expoアプリに導入する) | [iOS](#iosで動かす) | [Android](#カウンターを動かす) | [ToDo](#todoアプリを動かす) | [両アプリのデモを見る(25秒、MP4)](docs/assets/demo.mp4?raw=true) | [開発に参加する](CONTRIBUTING.md)
 
 [![3回タップしてカウントを3にした後、Rustで文字サイズを48から96に変更すると、3のまま数字が大きくなります。](docs/assets/hot-reload.gif)](docs/assets/demo.mp4?raw=true)
 
@@ -29,11 +29,27 @@ fn view(s: &State) -> View<Msg> {
 
 どちらも共通のJavaScriptから画面の変更をFabricに伝えます。レイアウトはYogaが担当します。
 
-**Android向けの実験的なプロジェクトです。** Expo SDK 58とReact Native 0.88.2を使い、Fabricの内部APIに依存しています。Fedora 45上のPodmanとKVMでAndroid 16のx86_64エミュレーターを起動し、両サンプルをExpo Go 58.0.7とリリース版で確認しました。arm64実機、Windows、macOSは未確認です。
+**実験的なプロジェクトです。** Expo SDK 58とReact Native 0.88.2を使い、Fabricの内部APIに依存しています。公開済みの0.1.1はAndroid向けです。iOSでは[リポジトリのソース](#iosで動かす)を使います。テスト環境はAndroid 16エミュレーターとiOSシミュレーターです。実機は未確認です。
+
+## iOSで動かす
+
+Apple Silicon搭載のMacにXcode、iPhoneシミュレーター、CocoaPods、Node.js、rustupを用意します。サンプルの対象はiOS 16.4以降です。
+
+```sh
+git clone https://github.com/ponzu07/oxide-native.git
+cd oxide-native
+npm ci
+rustup target add wasm32-unknown-unknown aarch64-apple-ios-sim aarch64-apple-ios
+npm start -- --ios
+```
+
+カウンターがExpo Goで開きます。Ctrl+CでMetroを止め、`npm run todo -- --ios`でToDoアプリに切り替えられます。シミュレーターでリリース版を試すには、`npm run ios`または`npm run ios:todo`を実行します。ExpoプラグインがXcodeにRustのビルド処理を追加し、CocoaPodsがネイティブモジュールを組み込みます。
+
+[iOSの検証結果](https://github.com/ponzu07/oxide-native/actions/workflows/ios.yml) | [UIテストの手順](CONTRIBUTING.md#exercise-the-ios-apps)
 
 ## Expoアプリに導入する
 
-[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
+Androidでは[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
 npm install --save-exact oxide-native@0.1.1

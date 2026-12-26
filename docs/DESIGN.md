@@ -2,7 +2,7 @@
 
 Rustで画面とロジックを書き、React NativeのFabricとExpoを使ってOS標準のUIとして表示するフレームワーク。描画、レイアウト、ビルドはReact NativeとExpoに任せ、状態管理と差分計算だけをRustで行う。Reactは動かさない。
 
-## 最初の公開で目指すこと
+## 初版の開発範囲
 
 早く公開して反応を見る。
 
@@ -25,7 +25,7 @@ Rustの本体     画面の組み立て、差分計算、押した判定
   ↓ 変更点
 JSの中継       変更点を読んでFabricを呼ぶ
   ↓
-Fabric、Yoga、AndroidのView
+Fabric、Yoga、AndroidまたはiOSのView
 ```
 
 | | 開発時 | 本番ビルド |

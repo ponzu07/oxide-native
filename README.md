@@ -2,9 +2,9 @@
 
 **English** | [日本語](README.ja.md)
 
-Define views and handle input in Rust. Save a file to update a running app in **Expo Go**, then build the same Rust source into an **Android APK**. React Native Fabric creates the native views. The app needs no React components.
+Define views and handle input in Rust. Save a file to update a running app in **Expo Go**, then build the same Rust source for **Android and iOS**. React Native Fabric creates the native views. The app needs no React components.
 
-[Install](#install-in-an-expo-app) | [Run the counter](#run-the-counter) | [Try the ToDo app](#run-the-todo-app) | [Watch both demos (25s MP4)](docs/assets/demo.mp4?raw=true) | [Contribute](CONTRIBUTING.md)
+[Install](#install-in-an-expo-app) | [iOS](#run-on-ios) | [Android](#run-the-counter) | [ToDo](#run-the-todo-app) | [Watch both demos (25s MP4)](docs/assets/demo.mp4?raw=true) | [Contribute](CONTRIBUTING.md)
 
 [![Three taps set the count to 3. Changing the Rust font size from 48 to 96 enlarges the number without resetting it.](docs/assets/hot-reload.gif)](docs/assets/demo.mp4?raw=true)
 
@@ -25,13 +25,29 @@ fn view(s: &State) -> View<Msg> {
 ```
 
 - **In Expo Go**, the CLI compiles Rust to WebAssembly and converts it to JavaScript with Binaryen. Hot reload restores state when the new code can read it.
-- **In a release APK**, a C++ TurboModule calls the compiled Rust library. Both builds use the same JavaScript bridge to send changes to Fabric. Yoga handles layout.
+- **In a release build**, a C++ TurboModule calls the compiled Rust library. Both builds use the same JavaScript bridge to send changes to Fabric. Yoga handles layout.
 
-**Experimental, Android only.** This project uses internal Fabric APIs in React Native 0.88.2 with Expo SDK 58. Both examples ran on Fedora 45 with Podman, KVM and an Android 16 x86_64 emulator in Expo Go 58.0.7 and as release APKs. Arm64 hardware, Windows and macOS are untested.
+**Experimental.** This project uses internal Fabric APIs in React Native 0.88.2 with Expo SDK 58. The published 0.1.1 packages support Android. For iOS, [use the source checkout](#run-on-ios). Testing covers an Android 16 emulator and the iOS Simulator. Physical devices are untested.
+
+## Run on iOS
+
+On an Apple Silicon Mac with Xcode, an iPhone simulator, CocoaPods, Node.js and rustup, run the following commands. The example apps target iOS 16.4 or later.
+
+```sh
+git clone https://github.com/ponzu07/oxide-native.git
+cd oxide-native
+npm ci
+rustup target add wasm32-unknown-unknown aarch64-apple-ios-sim aarch64-apple-ios
+npm start -- --ios
+```
+
+Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for ToDo. For a release build in the simulator, run `npm run ios` or `npm run ios:todo`. The Expo plugin adds the Rust build to Xcode, and CocoaPods links the native module.
+
+[iOS workflow](https://github.com/ponzu07/oxide-native/actions/workflows/ios.yml) | [Run the UI tests](CONTRIBUTING.md#exercise-the-ios-apps)
 
 ## Install in an Expo app
 
-Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native). For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
+For Android, use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native). For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
 npm install --save-exact oxide-native@0.1.1

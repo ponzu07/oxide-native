@@ -41,7 +41,7 @@ scheme.test_action.environment_variables = Xcodeproj::XCScheme::EnvironmentVaria
 scheme.save_as(project.path, 'SmokeTests', true)
 RUBY
 
-result="$PWD/target/ios/$example.xcresult"
+result="$PWD/target/ios/$example-$bundle.xcresult"
 if [[ -e $result ]]; then mv "$result" "$work/previous.xcresult"; fi
 nice -n 10 xcodebuild test -project "$work/Smoke.xcodeproj" -scheme SmokeTests \
   -destination "platform=iOS Simulator,id=$udid" -destination-timeout 180 -parallel-testing-enabled NO -jobs 1 \

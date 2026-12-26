@@ -32,9 +32,22 @@ For UI changes, try both Expo Go and the [release APK](README.md#release-build).
   podman exec oxide-native-dev nice -n 10 node examples/todo/test/android.mjs
   ```
 
+## Exercise the iOS apps
+
+After [setting up the simulator](README.md#run-on-ios), stop Metro. Use a fresh iPhone simulator with the Xcode command line tools, CocoaPods and the `xcodeproj` Ruby gem installed. From the repository root, run one test at a time.
+
+```sh
+bash scripts/test-ios.sh counter release
+bash scripts/test-ios.sh todo release
+bash scripts/test-ios.sh counter expo-go
+bash scripts/test-ios.sh todo expo-go
+```
+
+The tests start with an empty ToDo list. XCUITest checks the counter buttons and verifies that a completed task survives an app restart. Test results appear under `target/ios/`.
+
 ## Share a change
 
-For bugs, include reproduction steps, expected and actual behavior, Android version, CPU architecture and whether the issue affects Expo Go or the release APK. Remove personal data from logs and screenshots.
+For bugs, include reproduction steps, expected and actual behavior, OS version, CPU architecture and whether the issue affects Expo Go or a release build. Remove personal data from logs and screenshots.
 
 For pull requests, describe the user-visible change and how you verified it. Include a regression test for a bug fix or a short recording for a UI change.
 

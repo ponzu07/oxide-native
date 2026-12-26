@@ -1,6 +1,8 @@
 # oxide-native
 
-Run a Rust UI in Expo Go and build it into an Android APK. This package provides the CLI, the Fabric renderer and the Android bridge for the [Rust crate](https://github.com/ponzu07/oxide-native/tree/main/crates/oxide-native).
+Run a Rust UI in Expo Go and build it for Android or iOS. This package provides the CLI, the Fabric renderer and the native bridge for the [Rust crate](https://github.com/ponzu07/oxide-native/tree/main/crates/oxide-native).
+
+For iOS, use the [source checkout](https://github.com/ponzu07/oxide-native#run-on-ios). The 0.1.1 release supports Android.
 
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 

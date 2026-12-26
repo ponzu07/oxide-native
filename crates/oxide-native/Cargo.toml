@@ -3,13 +3,13 @@ name = "oxide-native"
 version = "0.1.1"
 edition.workspace = true
 license.workspace = true
-description = "Describe native Android views in Rust and update them through React Native Fabric"
+description = "Describe Android and iOS views in Rust and update them through React Native Fabric"
 repository = "https://github.com/ponzu07/oxide-native"
 homepage = "https://github.com/ponzu07/oxide-native"
 publish = ["crates-io"]
 categories = ["gui", "api-bindings"]
 readme = "README.md"
-keywords = ["android", "expo", "react-native", "fabric", "ui"]
+keywords = ["android", "ios", "expo", "react-native", "fabric"]
 include = ["src/**", "README.md", "LICENSE-MIT", "LICENSE-APACHE"]
 
 [dependencies]
