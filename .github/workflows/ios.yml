@@ -16,7 +16,7 @@ concurrency:
 jobs:
   simulator:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -42,7 +42,7 @@ jobs:
           npm ci
           ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
       - name: Test in Expo Go
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} expo-go
       - name: Build and test the release app
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}

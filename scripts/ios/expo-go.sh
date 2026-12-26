@@ -46,7 +46,6 @@ stop_metro() {
 }
 trap stop_metro EXIT
 
-# XCUITestでプロジェクトを開くとバンドルが始まる。
 SECONDS=0
 until curl -fs --max-time 3 http://127.0.0.1:8081/status | grep -q 'packager-status:running'; do
   if ! kill -0 "$server" 2>/dev/null || ((SECONDS >= 300)); then
@@ -56,4 +55,8 @@ until curl -fs --max-time 3 http://127.0.0.1:8081/status | grep -q 'packager-sta
   sleep 2
 done
 
+# 初回の変換にかかる時間を画面の起動待ちに含めない。
+url=$(curl -fsS --max-time 60 -H 'Expo-Platform: ios' -H 'Accept: application/expo+json' \
+  http://127.0.0.1:8081/ | node -p 'JSON.parse(require("node:fs").readFileSync(0)).launchAsset.url')
+curl -fsS --max-time 300 --output /dev/null -- "$url"
 bash scripts/ios/smoke.sh "$udid" "$bundle" "$example"

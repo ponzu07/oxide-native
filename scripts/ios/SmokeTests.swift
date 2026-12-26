@@ -40,25 +40,41 @@ final class SmokeTests: XCTestCase {
             let field = app.textFields.firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
             field.tap()
-            field.typeText("314159")
+            var title = ""
+            for digit in "314159" {
+                field.typeText(String(digit))
+                title.append(digit)
+                XCTAssertEqual(field.value as? String, title)
+            }
             find("追加").tap()
-            find("314159")
+            find(title)
+            find("編集").tap()
+            find("保存")
+            XCTAssertEqual(field.value as? String, title)
+            field.tap()
+            field.typeText("2")
+            title += "2"
+            XCTAssertEqual(field.value as? String, title)
+            find("保存").tap()
+            find(title)
             find("○").tap()
             find("✓")
             find("未完了").tap()
             find("未完了のタスクはありません")
             find("完了").tap()
-            find("314159")
+            find(title)
 
             app.terminate()
             try launch()
             find("マイタスク", timeout: 120)
-            find("314159")
+            find(title)
             find("✓")
             find("削除").tap()
             find("タスクはまだありません")
             find("元に戻す").tap()
-            find("314159")
+            find(title)
+            find("削除").tap()
+            find("タスクはまだありません")
         default:
             XCTFail("Unknown example")
         }
