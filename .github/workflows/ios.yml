@@ -9,13 +9,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   simulator:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 45
-    concurrency:
-      group: ios-${{ github.ref }}-${{ matrix.example }}
-      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
@@ -37,11 +38,13 @@ jobs:
       - name: Install dependencies
         id: dependencies
         run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-apple-ios,aarch64-apple-ios,wasm32-unknown-unknown
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios,wasm32-unknown-unknown
           npm ci
           ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
       - name: Test in Expo Go
+        timeout-minutes: 15
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} expo-go
       - name: Build and test the release app
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        timeout-minutes: 25
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} release
