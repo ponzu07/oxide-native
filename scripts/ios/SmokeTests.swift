@@ -92,21 +92,21 @@ final class SmokeTests: XCTestCase {
             let addCard = find("＋ カードを追加")
             XCTAssertTrue(addCard.wait(for: \.isHittable, toEqual: true, timeout: 15), app.debugDescription)
             addCard.tap()
-            let fields = [("店名またはカード名", "Bookshop"), ("会員番号", "000314159")]
-            func editorInputs(_ name: String) -> XCUIElementQuery {
-                name == "会員番号" ? app.textViews : app.textFields
-            }
-            func editorField(_ name: String) -> XCUIElement {
-                let field = editorInputs(name).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            let fields = [
+                (app.textFields, "店名またはカード名", "Bookshop"),
+                (app.textViews, "会員番号", "000314159"),
+            ]
+            func editorField(_ inputs: XCUIElementQuery, _ name: String) -> XCUIElement {
+                let field = inputs.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
                 XCTAssertTrue(field.waitForExistence(timeout: 15), app.debugDescription)
                 return field
             }
-            for (name, value) in fields {
-                let field = editorField(name)
+            for (inputs, name, value) in fields {
+                let field = editorField(inputs, name)
                 field.tap()
                 // 直前の入力欄にフォーカスが残っている間は次の文字を送らない。
                 let focus = NSPredicate(format: "label BEGINSWITH %@ AND hasKeyboardFocus == 1", name)
-                let focused = editorInputs(name).matching(focus).firstMatch
+                let focused = inputs.matching(focus).firstMatch
                 if !focused.waitForExistence(timeout: 10) {
                     field.tap()
                     XCTAssertTrue(focused.waitForExistence(timeout: 10))
@@ -115,15 +115,15 @@ final class SmokeTests: XCTestCase {
                 // キー送信が終わっても、入力欄にはまだ途中の文字列が見えることがある。
                 if field.value as? String != value {
                     let typed = NSPredicate(format: "label == %@ AND value == %@", name, value)
-                    let filled = editorInputs(name).matching(typed).firstMatch
+                    let filled = inputs.matching(typed).firstMatch
                     XCTAssertTrue(filled.waitForExistence(timeout: 5), app.debugDescription)
                 }
                 XCTAssertEqual(field.value as? String, value)
             }
             find("バーコード形式    なし  ›").tap()
             find("QRコード").tap()
-            for (name, value) in fields {
-                XCTAssertEqual(editorField(name).value as? String, value)
+            for (inputs, name, value) in fields {
+                XCTAssertEqual(editorField(inputs, name).value as? String, value)
             }
             find("保存").tap()
             find("000314159")
