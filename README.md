@@ -50,10 +50,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.1
+npm install --save-exact oxide-native@0.2.2
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.1
+cargo add oxide-native@=0.2.2
 cargo add serde --features derive
 ```
 
@@ -68,6 +68,16 @@ The CLI rebuilds when you save Rust code, `Cargo.toml` or files embedded with `i
 For release builds, install the [iOS targets](#run-on-ios) on a Mac or run `rustup target add aarch64-linux-android x86_64-linux-android` for Android. If the native project already exists, rerun `npx expo prebuild --platform ios --no-clean` or `npx expo prebuild --platform android --no-clean` to apply the plugin.
 
 [Rust API reference](https://docs.rs/oxide-native/) | [Container setup and complete example](#run-the-counter)
+
+### Membership numbers and product codes
+
+Use `identifier_input` for codes such as `0012-AB`. It keeps leading zeros and disables autocorrection. On iOS, the keyboard opens with numbers and punctuation. Return ends editing.
+
+```rust
+identifier_input(&s.number, "Member ID", "e.g. 0012-AB", Msg::Number)
+```
+
+Give each field a unique, stable label for screen readers and a separate hint for empty fields. Validate the format in your app.
 
 ## Run the counter
 

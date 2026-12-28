@@ -52,10 +52,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.1
+npm install --save-exact oxide-native@0.2.2
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.1
+cargo add oxide-native@=0.2.2
 cargo add serde --features derive
 ```
 
@@ -70,6 +70,16 @@ cargo add serde --features derive
 リリース版を作る場合は、Macで[iOS用のターゲット](#iosで動かす)を追加します。Androidでは`rustup target add aarch64-linux-android x86_64-linux-android`を実行します。ネイティブプロジェクトを生成済みの場合は、`npx expo prebuild --platform ios --no-clean`または`npx expo prebuild --platform android --no-clean`を再実行してプラグインを反映します。
 
 [RustのAPIリファレンス](https://docs.rs/oxide-native/) | [コンテナでサンプルを動かす手順](#カウンターを動かす)
+
+### 会員番号や商品コードの入力
+
+`identifier_input`は先頭の0や英字、記号を文字列のまま受け取り、自動修正を無効にします。iOSでは数字と記号のキーボードで始まり、改行キーで編集を終えます。
+
+```rust
+identifier_input(&s.number, "会員番号", "例 0012-AB", Msg::Number)
+```
+
+読み上げ名は欄ごとに異なる固定の名前にし、空欄に表示する入力例は別に指定します。書式はアプリ側で検証してください。
 
 ## カウンターを動かす
 

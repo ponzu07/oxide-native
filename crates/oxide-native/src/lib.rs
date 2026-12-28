@@ -30,7 +30,7 @@ pub use runtime::{Runtime, runtime};
 
 /// 画面の組み立てに使う関数と型。
 pub mod prelude {
-    pub use crate::view::{View, button, col, input, row, scroll, text};
+    pub use crate::view::{View, button, col, identifier_input, input, row, scroll, text};
 }
 
 /// JSとC++から呼ぶ関数を書き出す。

@@ -99,6 +99,43 @@ fn scroll_and_input_include_styles_only_when_requested() {
 }
 
 #[test]
+fn identifiers_preserve_the_value_and_separate_the_label_from_the_hint() {
+    let mut view = identifier_input("00A", "会🦀", "例", |s| s).bold();
+    let mut output = Vec::new();
+    view.encode(None, &mut output);
+    #[rustfmt::skip]
+    let expected = [
+        1., 17., 1., 0., 0., 16., 0., 0., -1., -1., -1., 0., 1.,
+        3., 48., 48., 65., 1., '例' as u32 as f64, 2., '会' as u32 as f64, '🦀' as u32 as f64,
+    ];
+    assert_eq!(output, expected);
+    for value in ["0", "000314159", "BK-000159", "０９ あ", ""] {
+        assert_eq!(view.change(1, value).as_deref(), Some(value));
+        let next = identifier_input(value, "会🦀", "例", |s| s).bold();
+        next.encode(Some(&view), &mut output);
+        assert!(output.is_empty());
+    }
+}
+
+#[test]
+fn changing_the_input_kind_label_or_hint_rebuilds_the_field() {
+    let old = identifier_input("01", "ID", "例", |s| s);
+    let mut output = Vec::new();
+    for next in [
+        input("01", "例", |s| s),
+        identifier_input("01", "SKU", "例", |s| s),
+        identifier_input("01", "ID", "見本", |s| s),
+    ] {
+        next.encode(Some(&old), &mut output);
+        assert_eq!(output[0], 1.);
+        old.encode(Some(&next), &mut output);
+        assert_eq!(&output[..2], &[1., 7.]);
+    }
+    identifier_input("02", "ID", "例", |s| s).encode(Some(&old), &mut output);
+    assert_eq!(output, [3., 1., 2., 48., 50.]);
+}
+
+#[test]
 fn native_edits_are_not_echoed_but_a_reset_clears_the_field() {
     let mut app = runtime::<String, String, ()>(
         |value, msg| *value = msg,

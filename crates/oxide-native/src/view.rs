@@ -15,6 +15,7 @@ enum Kind<M> {
     Input {
         value: String,
         placeholder: String,
+        identifier_label: Option<String>,
         changed: fn(String) -> M,
     },
 }
@@ -94,6 +95,32 @@ pub fn input<M>(
     View::new(Kind::Input {
         value: value.to_string(),
         placeholder: placeholder.to_string(),
+        identifier_label: None,
+        changed,
+    })
+}
+
+/// 会員番号や商品コードを先頭の0も含めて文字列で受け取る。
+/// 数字以外も入力できる。iOSでは数字と記号のキーボードで始まり、改行キーで編集を終える。
+///
+/// `label`は読み上げと入力欄の識別に使う。欄ごとに異なる固定の名前を指定し、
+/// 空欄に表示する入力例は`placeholder`に渡す。
+///
+/// ```
+/// use oxide_native::prelude::*;
+///
+/// let field = identifier_input("0012-AB", "会員番号", "例 0001-XY", |value| value);
+/// ```
+pub fn identifier_input<M>(
+    value: impl ToString,
+    label: impl ToString,
+    placeholder: impl ToString,
+    changed: fn(String) -> M,
+) -> View<M> {
+    View::new(Kind::Input {
+        value: value.to_string(),
+        placeholder: placeholder.to_string(),
+        identifier_label: Some(label.to_string()),
         changed,
     })
 }
@@ -238,8 +265,15 @@ impl<M> View<M> {
                 Kind::Row(_) => 2.0,
                 Kind::Text(_) => 3.0,
                 Kind::Button(..) => 4.0,
-                Kind::Input { .. } => 5.0,
+                Kind::Input {
+                    identifier_label: None,
+                    ..
+                } => 5.0,
                 Kind::Scroll(..) => 6.0,
+                Kind::Input {
+                    identifier_label: Some(_),
+                    ..
+                } => 7.0,
             };
             let style = &node.style;
             let extended = style.extra != ExtraStyle::default();
@@ -258,10 +292,16 @@ impl<M> View<M> {
                 Kind::Scroll(n, key) => out.extend([*key as f64, *n as f64]),
                 Kind::Text(value) | Kind::Button(value, _) => encode_string(value, out),
                 Kind::Input {
-                    value, placeholder, ..
+                    value,
+                    placeholder,
+                    identifier_label,
+                    ..
                 } => {
                     encode_string(value, out);
                     encode_string(placeholder, out);
+                    if let Some(label) = identifier_label {
+                        encode_string(label, out);
+                    }
                 }
             }
         }
@@ -285,14 +325,18 @@ impl<M> View<M> {
                 (Kind::Text(value), Kind::Text(_)) => (2.0, value),
                 (
                     Kind::Input {
-                        value, placeholder, ..
+                        value,
+                        placeholder,
+                        identifier_label,
+                        ..
                     },
                     Kind::Input {
                         value: old,
                         placeholder: hint,
+                        identifier_label: old_label,
                         ..
                     },
-                ) if placeholder == hint => {
+                ) if placeholder == hint && identifier_label == old_label => {
                     if value == old {
                         continue;
                     }

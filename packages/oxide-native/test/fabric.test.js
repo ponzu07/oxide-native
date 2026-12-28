@@ -310,11 +310,91 @@ test('案内文の挿入後も同じ入力欄から新しい番号で通知す�
 function form(...fields) {
   return [
     1, 1, 1, 0, 0, 16, fields.length,
-    ...fields.flatMap(([hint, value], i) => [5, i + 2, 0, 0, 16, ...string(value), ...string(hint)]),
+    ...fields.flatMap(([hint, value, label], i) => [
+      label === undefined ? 5 : 7, i + 2, 0, 0, 16, ...string(value), ...string(hint),
+      ...(label === undefined ? [] : string(label)),
+    ]),
   ];
 }
 
+test('iOSでは番号欄だけ数字と記号から始め、改行キーで編集を終える', () => {
+  const {render, frames} = sample('ios');
+  render([
+    1, 1, 1, 0, 0, 16, 2,
+      17, 2, 12, 0, 18, 0, 0, 0xff121314, -1, 12, 0, 1,
+        ...string('0012-A'), ...string('例 0001'), ...string('会員番号'),
+      5, 3, 0, 0, 16, ...string(''), ...string('会員番号'),
+  ]);
+  const [number, text] = frames[0].children[0].children;
+  assert.equal(number.name, 'RCTMultilineTextInputView');
+  assert.equal(number.props.text, '0012-A');
+  assert.equal(number.props.accessibilityLabel, '会員番号');
+  assert.equal(number.props.placeholder, '例 0001');
+  assert.equal(number.props.fontWeight, 'bold');
+  assert.equal(number.props.multiline, true);
+  assert.equal(number.props.numberOfLines, 1);
+  assert.equal(number.props.submitBehavior, 'blurAndSubmit');
+  assert.equal(number.props.keyboardType, 'numbers-and-punctuation');
+  for (const prop of ['autoCorrect', 'spellCheck', 'smartInsertDelete']) {
+    assert.equal(number.props[prop], false);
+    assert.ok(!(prop in text.props));
+  }
+  assert.equal(text.name, 'RCTSinglelineTextInputView');
+  assert.equal(text.props.multiline, false);
+  assert.ok(!('keyboardType' in text.props));
+});
+
+test('Androidの番号欄で英字や記号を入力でき、タップするとフォーカスする', () => {
+  const {render, frames, fabric, commands} = sample('android');
+  render(form(['ID', 'A-00', '注文番号']));
+  const [field] = frames[0].children[0].children;
+  assert.equal(field.name, 'AndroidTextInput');
+  assert.equal(field.props.text, 'A-00');
+  assert.equal(field.props.multiline, false);
+  assert.equal(field.props.autoCapitalize, 'none');
+  assert.equal(field.props.autoCorrect, false);
+  assert.ok(!('keyboardType' in field.props));
+  assert.ok(!('submitBehavior' in field.props));
+  fabric.emit(field.handle, 'topTouchEnd', {});
+  assert.deepEqual(commands, [[field, 'focus', []]]);
+});
+
 for (const platform of ['android', 'ios']) {
+  test(`${platform}で番号欄の並びや入力例が変わっても先頭の0と入力先を保つ`, () => {
+    const {render, frames, fabric, events, commands} = sample(platform);
+    render(form(['例', '', '注文番号'], ['例', '', '商品番号'], ['例', '']));
+    const [order, product, note] = frames[0].children[0].children;
+    const send = (text, eventCount) => fabric.emit(order.handle, 'topChange', {text, eventCount});
+    send('0', 1);
+    render(form(['例', ''], ['例', '', '商品番号'], ['見本', '0', '注文番号']));
+    const fields = frames.at(-1).children[0].children;
+    assert.deepEqual(fields.map(f => f.tag), [note.tag, product.tag, order.tag]);
+    assert.equal(fields[2].props.placeholder, '見本');
+    send('000314159', 9);
+    send('0003', 4);
+    render([3, 4, ...string('000314159')]);
+    assert.deepEqual(events, [[2, 4, '0'], [4, 4, '000314159']]);
+    assert.deepEqual(commands, []);
+    render([3, 4, ...string('BK-00')]);
+    assert.deepEqual(commands[0].slice(1), ['setTextAndSelection', [9, 'BK-00', 5, 5]]);
+  });
+
+  test(`${platform}で番号欄の切り替え前の通知を別の欄に渡さない`, () => {
+    const {render, frames, fabric, events} = sample(platform);
+    let previous;
+    for (const label of [undefined, '会員番号', '商品番号', undefined]) {
+      render(form(['番号', '0', label]));
+      const [current] = frames.at(-1).children[0].children;
+      if (previous) {
+        assert.notEqual(current.tag, previous.tag);
+        fabric.emit(previous.handle, 'topChange', {text: '古い', eventCount: 99});
+      }
+      fabric.emit(current.handle, 'topChange', {text: '00', eventCount: 1});
+      previous = current;
+    }
+    assert.deepEqual(events, Array(4).fill([2, 4, '00']));
+  });
+
   test(`${platform}で案内文が消えても、その下の行の入力を受け取り続ける`, () => {
     const {render, frames, fabric, events, commands} = sample(platform);
     const search = (notice, value) => [
