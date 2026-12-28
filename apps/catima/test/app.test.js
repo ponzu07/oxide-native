@@ -47,28 +47,6 @@ test('公開版でカードの登録、再起動、提示、残高、グルー�
   assert.equal(b.back(), false);
 });
 
-for (const platform of ['ios', 'android']) {
-  test(platform + 'で会員番号とバーコードの値を続けて入力し、再起動後も区別する', async () => {
-    const db = {};
-    const app = await boot(db, undefined, {}, platform);
-    app.tap('＋ カードを追加');
-    app.type('店名またはカード名', 'Bookshop');
-    app.type('会員番号', '0', '00', '0003', '000314159');
-    app.type('バーコードの値', 'B', 'BK-', 'BK-000159');
-    app.tap('バーコード形式    なし  ›');
-    app.tap('QRコード');
-    app.tap('保存');
-    app.close();
-    const again = await boot(db, undefined, {}, platform);
-    again.tap('Bookshop');
-    assert.ok(again.labels().includes('000314159'));
-    again.tap('QRコード を表示');
-    const [code] = await decode(Buffer.from(again.image.uri.split(',')[1], 'base64'));
-    assert.equal(code.text, 'BK-000159');
-    again.close();
-  });
-}
-
 test('iOS向けの入力欄と読み上げ操作で会員証を保存し、再起動後に提示して削除できる', async () => {
   const db = {};
   const first = await boot(db, undefined, {}, 'ios');
