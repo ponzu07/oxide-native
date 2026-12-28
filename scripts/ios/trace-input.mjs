@@ -68,7 +68,8 @@ const fill = test.slice(start, after).replace('XCTAssertEqual(field.value as? St
                 if actual != value { errors += 1 }`);
 writeFileSync(file, test.slice(0, start) + `
             var errors = 0
-            for round in 1...8 {
+            let rounds = 16
+            for round in 1...rounds {
                 print("OXIDE_ROUND", round)
 ${fill}
                 find("保存").tap()
@@ -80,7 +81,7 @@ ${fill}
                 find("削除").tap()
                 find("削除する").tap()
                 find("最初のカードを追加")
-                if round % 2 == 0 && round < 8 {
+                if round < rounds {
                     app.terminate()
                     try launch()
                 }
