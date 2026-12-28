@@ -89,7 +89,9 @@ final class SmokeTests: XCTestCase {
             find("タスクはまだありません")
         case "catima":
             find("最初のカードを追加", timeout: 120)
-            find("＋ カードを追加").tap()
+            let addCard = find("＋ カードを追加")
+            XCTAssertTrue(addCard.wait(for: \.isHittable, toEqual: true, timeout: 15), app.debugDescription)
+            addCard.tap()
             let fields = [("店名またはカード名", "Bookshop"), ("会員番号", "000314159")]
             func editorInputs(_ name: String) -> XCUIElementQuery {
                 name == "会員番号" ? app.textViews : app.textFields
@@ -111,9 +113,11 @@ final class SmokeTests: XCTestCase {
                 }
                 field.typeText(value)
                 // キー送信が終わっても、入力欄にはまだ途中の文字列が見えることがある。
-                let typed = NSPredicate(format: "label == %@ AND value == %@", name, value)
-                let filled = editorInputs(name).matching(typed).firstMatch
-                XCTAssertTrue(filled.waitForExistence(timeout: 5), app.debugDescription)
+                if field.value as? String != value {
+                    let typed = NSPredicate(format: "label == %@ AND value == %@", name, value)
+                    let filled = editorInputs(name).matching(typed).firstMatch
+                    XCTAssertTrue(filled.waitForExistence(timeout: 5), app.debugDescription)
+                }
                 XCTAssertEqual(field.value as? String, value)
             }
             find("バーコード形式    なし  ›").tap()

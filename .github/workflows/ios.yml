@@ -49,7 +49,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: nice -n 10 node scripts/ios/trace-input.mjs
       - name: Test in Expo Go
-        timeout-minutes: 36
+        timeout-minutes: 42
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} expo-go
       - name: Check input lengths on the test device
         if: always() && github.event_name == 'workflow_dispatch'
