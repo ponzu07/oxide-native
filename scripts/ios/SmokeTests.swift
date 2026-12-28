@@ -88,10 +88,14 @@ final class SmokeTests: XCTestCase {
             find("削除").tap()
             find("タスクはまだありません")
         case "catima":
+            // 初回起動と再起動の直後は、ラベルが見えてもまだタップできないことがある。
+            func tapAfterLaunch(_ label: String) {
+                let button = find(label, timeout: 120)
+                XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 30), app.debugDescription)
+                button.tap()
+            }
             find("最初のカードを追加", timeout: 120)
-            let addCard = find("＋ カードを追加")
-            XCTAssertTrue(addCard.wait(for: \.isHittable, toEqual: true, timeout: 15), app.debugDescription)
-            addCard.tap()
+            tapAfterLaunch("＋ カードを追加")
             let fields = [
                 (app.textFields, "店名またはカード名", "Bookshop"),
                 (app.textViews, "会員番号", "000314159"),
@@ -131,7 +135,7 @@ final class SmokeTests: XCTestCase {
             find("★")
             app.terminate()
             try launch()
-            find("★ Bookshop", timeout: 120).tap()
+            tapAfterLaunch("★ Bookshop")
             find("QRコード を表示").tap()
             find("提示用バーコード")
             find("000314159")
