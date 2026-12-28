@@ -26,10 +26,11 @@ function presentation(fabric) {
       ...props,
       placeholderTextColor: dark ? 0xffc5aeb0 | 0 : 0xff695c5c | 0,
       ...(Platform.OS === 'ios' && {keyboardAppearance: dark ? 'dark' : 'light'}),
-      // 先頭から数字を続けて打てるようにし、英字を含む番号にも対応する。
+      // iOSで数字を連続入力しても途中の文字が欠けないようにする。改行キーで編集を終える。
       ...(Platform.OS === 'ios' && code && {
+        multiline: true,
+        submitBehavior: 'blurAndSubmit',
         keyboardType: 'numbers-and-punctuation',
-        textContentType: 'none',
         autoCorrect: false,
         spellCheck: false,
         smartInsertDelete: false,
@@ -42,7 +43,9 @@ function presentation(fabric) {
         return fabric.createNode(tag, name, root, {...props, backgroundColor: 0}, handle);
       if (name !== 'AndroidTextInput' && name !== 'RCTSinglelineTextInputView')
         return fabric.createNode(tag, name, root, props, handle);
-      const node = fabric.createNode(tag, name, root, fieldProps(props), handle);
+      const field = fieldProps(props);
+      const view = field.multiline && Platform.OS === 'ios' ? 'RCTMultilineTextInputView' : name;
+      const node = fabric.createNode(tag, view, root, field, handle);
       inputs.add(node);
       return node;
     },

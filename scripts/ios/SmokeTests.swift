@@ -91,8 +91,11 @@ final class SmokeTests: XCTestCase {
             find("最初のカードを追加", timeout: 120)
             find("＋ カードを追加").tap()
             let fields = [("店名またはカード名", "Bookshop"), ("会員番号", "000314159")]
+            func editorInputs(_ name: String) -> XCUIElementQuery {
+                name == "会員番号" ? app.textViews : app.textFields
+            }
             func editorField(_ name: String) -> XCUIElement {
-                let field = app.textFields.matching(NSPredicate(format: "label == %@", name)).firstMatch
+                let field = editorInputs(name).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
                 XCTAssertTrue(field.waitForExistence(timeout: 15), app.debugDescription)
                 return field
             }
@@ -100,8 +103,8 @@ final class SmokeTests: XCTestCase {
                 let field = editorField(name)
                 field.tap()
                 // 直前の入力欄にフォーカスが残っている間は次の文字を送らない。
-                let focus = NSPredicate(format: "label == %@ AND hasKeyboardFocus == 1", name)
-                let focused = app.textFields.matching(focus).firstMatch
+                let focus = NSPredicate(format: "label BEGINSWITH %@ AND hasKeyboardFocus == 1", name)
+                let focused = editorInputs(name).matching(focus).firstMatch
                 if !focused.waitForExistence(timeout: 10) {
                     field.tap()
                     XCTAssertTrue(focused.waitForExistence(timeout: 10))
@@ -109,7 +112,7 @@ final class SmokeTests: XCTestCase {
                 field.typeText(value)
                 // キー送信が終わっても、入力欄にはまだ途中の文字列が見えることがある。
                 let typed = NSPredicate(format: "label == %@ AND value == %@", name, value)
-                let filled = app.textFields.matching(typed).firstMatch
+                let filled = editorInputs(name).matching(typed).firstMatch
                 XCTAssertTrue(filled.waitForExistence(timeout: 5), app.debugDescription)
                 XCTAssertEqual(field.value as? String, value)
             }
