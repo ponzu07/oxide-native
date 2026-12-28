@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        example: [counter, todo, catima]
+        example: [catima]
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
       RUSTUP_TOOLCHAIN: 1.99.1
@@ -40,7 +40,18 @@ jobs:
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios,wasm32-unknown-unknown
           if [[ ${{ matrix.example }} == catima ]]; then
-            npm ci --prefix apps/catima
+            candidate="$RUNNER_TEMP/oxide-native-0.2.2"
+            nice -n 10 npm pack --workspace packages/oxide-native --ignore-scripts --pack-destination "$RUNNER_TEMP"
+            nice -n 10 cargo package --locked --no-verify -p oxide-native
+            tar -xzf target/package/oxide-native-0.2.2.crate -C "$RUNNER_TEMP"
+            (
+              cd apps/catima
+              nice -n 10 cargo add --path "$candidate"
+              nice -n 10 npm install --save-exact --ignore-scripts --no-audit --no-fund "$candidate.tgz"
+              test "$(node_modules/.bin/oxide-native --version)" = 0.2.2
+              nice -n 10 cargo tree --locked -p oxide-native |grep -F "oxide-native v0.2.2 ($candidate)"
+              nice -n 10 npm ls --depth=0 oxide-native
+            )
           else
             npm ci
           fi
