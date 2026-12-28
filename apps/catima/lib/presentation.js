@@ -21,10 +21,18 @@ function presentation(fabric) {
   let wide;
   const inputs = new WeakSet();
   function fieldProps(props) {
+    const code = props.placeholder === '会員番号' || props.placeholder === '空欄ならカード番号と同じ';
     return {
       ...props,
       placeholderTextColor: dark ? 0xffc5aeb0 | 0 : 0xff695c5c | 0,
       ...(Platform.OS === 'ios' && {keyboardAppearance: dark ? 'dark' : 'light'}),
+      // 先頭から数字を続けて打てるようにし、英字を含む番号にも対応する。
+      ...(Platform.OS === 'ios' && code && {
+        keyboardType: 'numbers-and-punctuation',
+        autoCorrect: false,
+        spellCheck: false,
+        smartInsertDelete: false,
+      }),
     };
   }
   const manager = {

@@ -1008,7 +1008,7 @@ impl Theme {
         }
         let mut children = self.contents(s);
         if !s.notice.is_empty() {
-            // 公開版0.2.0でも通知が消えたときに検索欄の行を作り直さない。
+            // 通知が消えても検索欄の行を同じ位置に保つ。
             let index = if s.page == Page::Home && !s.wide {
                 2
             } else {

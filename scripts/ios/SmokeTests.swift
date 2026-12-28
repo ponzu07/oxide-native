@@ -90,9 +90,14 @@ final class SmokeTests: XCTestCase {
         case "catima":
             find("最初のカードを追加", timeout: 120)
             find("＋ カードを追加").tap()
-            for (name, value) in [("店名またはカード名", "Bookshop"), ("会員番号", "000314159")] {
+            let fields = [("店名またはカード名", "Bookshop"), ("会員番号", "000314159")]
+            func editorField(_ name: String) -> XCUIElement {
                 let field = app.textFields.matching(NSPredicate(format: "label == %@", name)).firstMatch
                 XCTAssertTrue(field.waitForExistence(timeout: 15), app.debugDescription)
+                return field
+            }
+            for (name, value) in fields {
+                let field = editorField(name)
                 field.tap()
                 // 直前の入力欄にフォーカスが残っている間は次の文字を送らない。
                 let focus = NSPredicate(format: "label == %@ AND hasKeyboardFocus == 1", name)
@@ -106,6 +111,9 @@ final class SmokeTests: XCTestCase {
             }
             find("バーコード形式    なし  ›").tap()
             find("QRコード").tap()
+            for (name, value) in fields {
+                XCTAssertEqual(editorField(name).value as? String, value)
+            }
             find("保存").tap()
             find("000314159")
             find("☆").tap()

@@ -16,7 +16,7 @@ const db = require('expo-sqlite').openDatabaseSync('oxide-lengths.db');
 db.execSync('CREATE TABLE IF NOT EXISTS samples(id INTEGER PRIMARY KEY, line TEXT)');
 db.execSync('CREATE TABLE IF NOT EXISTS launches(id INTEGER PRIMARY KEY)');
 const boot = db.runSync('INSERT INTO launches DEFAULT VALUES').lastInsertRowId;
-const group = ['default', 'literal', 'numbers'][(boot - 1) % 3];
+const group = boot % 5 === 0 ? 'mixed' : 'numbers';
 const started = Date.now();
 let pending = [];
 function flush() {
@@ -39,20 +39,12 @@ const storage = 'apps/catima/lib/storage.js';
 for (const file of [view, ctrl, storage]) {
   insert(file, "'use strict';", "'use strict';\nconst trace = require('./observe-test');");
 }
-insert(view, 'const node = fabric.createNode(tag, name, root, fieldProps(props), handle);', `
-      const field = fieldProps(props);
-      if (props.placeholder === '会員番号' && trace.group !== 'default') {
-        field.autoCorrect = false;
-        field.spellCheck = false;
-        field.smartInsertDelete = false;
-        if (trace.group === 'numbers') field.keyboardType = 'numbers-and-punctuation';
-      }
-      const node = fabric.createNode(tag, name, root, field, handle);`);
 insert(storage, 'revision++;', `revision++;
       if (wallet.cards.length === 1) {
         const row = db.getFirstSync('SELECT body FROM wallet WHERE id = 1');
         const saved = JSON.parse(row.body).cards[0].cardid;
-        trace('sqlite', trace.group, saved.length, saved === '000314159', saved === '0');
+        const expected = trace.group === 'mixed' ? 'BK-000159' : '000314159';
+        trace('sqlite', trace.group, saved.length, saved === expected, saved === '0');
       }`);
 insert(view, 'registerEventHandler: (...args) => fabric.registerEventHandler(...args),', `
     registerEventHandler: handler => fabric.registerEventHandler((target, type, payload) => {
@@ -82,19 +74,27 @@ const start = test.indexOf('            find("最初のカードを追加", time
 const after = test.indexOf('            find("保存").tap()', start);
 const end = test.indexOf('        default:', after);
 assert(start > 0 && after > start && end > after);
-const fill = test.slice(start, after).replace('XCTAssertEqual(field.value as? String, value)', `
+const fill = test.slice(start, after)
+  .replace('("会員番号", "000314159")', '("会員番号", expected)')
+  .replace('XCTAssertEqual(field.value as? String, value)', `
                 let actual = field.value as? String
                 print("OXIDE_CHECK", round, name, actual?.count ?? -1, actual == value)
-                if actual != value { errors += 1 }`);
+                if actual != value { errors += 1 }`)
+  .replace('XCTAssertEqual(editorField(name).value as? String, value)', `
+                let restored = editorField(name).value as? String
+                print("OXIDE_RESTORED", round, name, restored?.count ?? -1, restored == value)
+                if restored != value { errors += 1 }`);
+assert(fill.includes('("会員番号", expected)') && fill.includes('OXIDE_RESTORED'));
 writeFileSync(file, test.slice(0, start) + `
             var errors = 0
             let rounds = 30
             for round in 1...rounds {
+                let expected = round % 5 == 0 ? "BK-000159" : "000314159"
                 print("OXIDE_ROUND", round)
 ${fill}
                 find("保存").tap()
                 find("☆")
-                let number = app.staticTexts.matching(NSPredicate(format: "label == %@", "000314159")).firstMatch
+                let number = app.staticTexts.matching(NSPredicate(format: "label == %@", expected)).firstMatch
                 let correct = number.waitForExistence(timeout: 3)
                 print("OXIDE_SAVED", round, correct)
                 if !correct { errors += 1 }
