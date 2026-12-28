@@ -6,6 +6,12 @@ let nextTag = 1000000;
 const phases = {topTouchStart: 0, topTouchMove: 1, topTouchEnd: 2, topTouchCancel: 3};
 const center = {alignItems: 'center', justifyContent: 'center'};
 const alignments = ['center', 'flex-start', 'stretch'];
+const INPUT = 5;
+const IDENTIFIER = 7;
+
+function isInput(kind) {
+  return kind === INPUT || kind === IDENTIFIER;
+}
 
 function uniqueValues(fields) {
   const values = new Map();
@@ -16,14 +22,16 @@ function uniqueValues(fields) {
 function matchFields(old, next) {
   if (!old.length) return;
   // 単独の欄は「追加」から「編集」など、案内文が変わっても使い続ける。
-  if (old.length === 1 && next.length === 1) {
+  if (old.length === 1 && next.length === 1 && old[0].kind === INPUT && next[0].kind === INPUT) {
     next[0].previous = old[0];
     return;
   }
   const groups = new Map();
-  function group({props: {placeholder}}) {
-    if (!groups.has(placeholder)) groups.set(placeholder, {before: [], after: []});
-    return groups.get(placeholder);
+  function group({kind, props}) {
+    // 番号欄は入力例が変わっても読み上げ名で同じ欄を追跡する。
+    const key = kind === IDENTIFIER ? 'id:' + props.accessibilityLabel : 'text:' + props.placeholder;
+    if (!groups.has(key)) groups.set(key, {before: [], after: []});
+    return groups.get(key);
   }
   for (const field of old) group(field).before.push(field);
   for (const field of next) group(field).after.push(field);
@@ -164,12 +172,12 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           if (!(key in props)) diff[key] = null;
         }
         if (Object.keys(diff).length) item.node = fabric.cloneNodeWithNewProps(item.node, diff);
-        if (kind === 5) setValue(item, value);
+        if (isInput(kind)) setValue(item, value);
       } else {
         // Fabric側はイベントの宛先を弱参照で持つ。表示中はJS側で保持する。
         item = {kind, key, parent, children: []};
         let initial = props;
-        if (kind === 5) {
+        if (isInput(kind)) {
           item.value = value;
           item.eventCount = 0;
           initial = {...props, text: value, mostRecentEventCount: 0};
@@ -190,11 +198,12 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     function attachFields() {
       // 行ごとに1欄だけのフォームでも、行の削除を入力先の変更と取り違えない。
       if (tree?.inputs.size) matchFields([...tree.inputs.values()], [...inputs.values()]);
-      const name = ios ? 'RCTSinglelineTextInputView' : 'AndroidTextInput';
-      for (const [id, {parent, index, props, value, previous}] of inputs) {
+      for (const [id, {parent, index, kind, props, value, previous}] of inputs) {
+        const name = !ios ? 'AndroidTextInput'
+          : kind === IDENTIFIER ? 'RCTMultilineTextInputView' : 'RCTSinglelineTextInputView';
         // Fabricのノードは別の親に移さない。
         const kept = previous?.parent === parent ? previous : undefined;
-        const field = create(parent, name, props, 5, undefined, kept, value);
+        const field = create(parent, name, props, kind, undefined, kept, value);
         field.id = id;
         parent.children[index] = field;
         inputs.set(id, field);
@@ -244,19 +253,28 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         for (let i = 0; i < count; i++) readView(group);
         return;
       }
-      if (kind === 5) {
+      if (isInput(kind)) {
         const value = input.string();
         const placeholder = input.string();
+        const identifier = kind === IDENTIFIER;
+        const accessibilityLabel = identifier ? input.string() : placeholder;
         const props = {
           placeholder,
           placeholderTextColor: 0xff69798b | 0,
-          ...(ios
-            ? {accessibilityLabel: placeholder, autoCapitalize: 'none'}
-            : {underlineColorAndroid: 0, focusable: true}),
+          ...(!ios && {underlineColorAndroid: 0, focusable: true}),
+          ...((ios || identifier) && {accessibilityLabel, autoCapitalize: 'none'}),
+          ...(identifier && {autoCorrect: false}),
+          // iOSで番号を続けて入力すると桁が抜けるため、UITextViewで受けて改行キーで確定する。
+          ...(ios && identifier && {
+            submitBehavior: 'blurAndSubmit',
+            keyboardType: 'numbers-and-punctuation',
+            spellCheck: false,
+            smartInsertDelete: false,
+          }),
           accessible: true,
           editable: true,
           numberOfLines: 1,
-          multiline: false,
+          multiline: ios && identifier,
           onChange: true,
           minHeight: 48,
           padding,
@@ -264,7 +282,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           ...layout,
           ...label,
         };
-        inputs.set(id, {parent, index: parent.children.length, props, value});
+        inputs.set(id, {parent, index: parent.children.length, kind, props, value});
         parent.children.push(null);
         return;
       }
