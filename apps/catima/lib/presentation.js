@@ -29,6 +29,7 @@ function presentation(fabric) {
       // 先頭から数字を続けて打てるようにし、英字を含む番号にも対応する。
       ...(Platform.OS === 'ios' && code && {
         keyboardType: 'numbers-and-punctuation',
+        textContentType: 'none',
         autoCorrect: false,
         spellCheck: false,
         smartInsertDelete: false,

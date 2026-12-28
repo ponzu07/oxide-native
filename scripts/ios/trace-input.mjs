@@ -17,6 +17,8 @@ db.execSync('CREATE TABLE IF NOT EXISTS samples(id INTEGER PRIMARY KEY, line TEX
 db.execSync('CREATE TABLE IF NOT EXISTS launches(id INTEGER PRIMARY KEY)');
 const boot = db.runSync('INSERT INTO launches DEFAULT VALUES').lastInsertRowId;
 const group = boot % 5 === 0 ? 'mixed' : 'numbers';
+const expected = group === 'mixed' ? 'BK-000159' : '000314159';
+let keys = 0;
 const started = Date.now();
 let pending = [];
 function flush() {
@@ -29,6 +31,11 @@ function trace(...items) {
   pending.push([Date.now()-started, ...items]);
 }
 trace.group = group;
+trace.input = (type, payload) => {
+  if (type === 'topKeyPress') trace('keyCheck', keys, expected[keys++] === payload.key);
+  if (type === 'topChange') trace('prefix', keys, expected.startsWith(payload.text));
+  if (type === 'topSelectionChange') trace('caret', payload.selection?.start, payload.selection?.end);
+};
 trace('start', boot, group);
 module.exports = trace;
 `, {flag: 'wx'});
@@ -48,6 +55,7 @@ insert(storage, 'revision++;', `revision++;
       }`);
 insert(view, 'registerEventHandler: (...args) => fabric.registerEventHandler(...args),', `
     registerEventHandler: handler => fabric.registerEventHandler((target, type, payload) => {
+      if (target?.props?.placeholder === '会員番号') trace.input(type, payload);
       if (target?.kind === 5 && !type.startsWith('topTouch')) {
         trace('native', target.id, type, payload?.eventCount, payload?.text?.length,
           target.eventCount, target.value?.length);
@@ -76,6 +84,11 @@ const end = test.indexOf('        default:', after);
 assert(start > 0 && after > start && end > after);
 const fill = test.slice(start, after)
   .replace('("会員番号", "000314159")', '("会員番号", expected)')
+  .replace('field.typeText(value)', `field.typeText(value)
+                let early = field.value as? String
+                print("OXIDE_EARLY", round, name, early?.count ?? -1, early == value)`)
+  .replace('XCTAssertTrue(filled.waitForExistence(timeout: 5), app.debugDescription)',
+    'if !filled.waitForExistence(timeout: 5) { errors += 1 }')
   .replace('XCTAssertEqual(field.value as? String, value)', `
                 let actual = field.value as? String
                 print("OXIDE_CHECK", round, name, actual?.count ?? -1, actual == value)

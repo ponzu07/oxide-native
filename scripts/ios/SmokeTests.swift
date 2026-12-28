@@ -107,6 +107,10 @@ final class SmokeTests: XCTestCase {
                     XCTAssertTrue(focused.waitForExistence(timeout: 10))
                 }
                 field.typeText(value)
+                // キー送信が終わっても、入力欄にはまだ途中の文字列が見えることがある。
+                let typed = NSPredicate(format: "label == %@ AND value == %@", name, value)
+                let filled = app.textFields.matching(typed).firstMatch
+                XCTAssertTrue(filled.waitForExistence(timeout: 5), app.debugDescription)
                 XCTAssertEqual(field.value as? String, value)
             }
             find("バーコード形式    なし  ›").tap()
