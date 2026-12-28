@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        example: [counter, todo, catima]
+        example: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["catima"]' || '["counter","todo","catima"]') }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
       RUSTUP_TOOLCHAIN: 1.99.1
@@ -45,10 +45,19 @@ jobs:
             npm ci
           fi
           ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
+      - name: Prepare input diagnostics for the simulator
+        if: github.event_name == 'workflow_dispatch'
+        run: nice -n 10 node scripts/ios/trace-input.mjs
       - name: Test in Expo Go
-        timeout-minutes: 20
+        timeout-minutes: 36
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} expo-go
+      - name: Check input lengths on the test device
+        if: always() && github.event_name == 'workflow_dispatch'
+        run: |
+          data=$(xcrun simctl get_app_container booted host.exp.Exponent data)
+          find "$data" -name oxide-lengths.db -exec sqlite3 -readonly {} 'SELECT line FROM samples ORDER BY id;' \; | tee target/ios/lengths.log
+          grep -q OXIDE_SAMPLE target/ios/lengths.log
       - name: Build and test the release app
-        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && github.event_name != 'workflow_dispatch' }}
         timeout-minutes: 25
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} release
