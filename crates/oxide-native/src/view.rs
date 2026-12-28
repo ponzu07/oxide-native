@@ -75,6 +75,7 @@ pub fn scroll<M>(children: impl IntoIterator<Item = View<M>>) -> View<M> {
     View::group(|count| Kind::Scroll(count, 0), children)
 }
 
+/// 値を文字列として表示する。
 pub fn text<M>(value: impl ToString) -> View<M> {
     View::new(Kind::Text(value.to_string()))
 }
@@ -97,9 +98,9 @@ pub fn input<M>(
     })
 }
 
-impl<M> View<M> {
+impl<M> Node<M> {
     fn new(kind: Kind<M>) -> Self {
-        Self(vec![Node {
+        Self {
             kind,
             style: Style {
                 padding: 0.0,
@@ -107,35 +108,47 @@ impl<M> View<M> {
                 size: 16.0,
                 extra: ExtraStyle::default(),
             },
-        }])
+        }
+    }
+}
+
+impl<M> View<M> {
+    fn new(kind: Kind<M>) -> Self {
+        Self(vec![Node::new(kind)])
     }
 
     fn group(kind: fn(usize) -> Kind<M>, children: impl IntoIterator<Item = Self>) -> Self {
-        let mut view = Self::new(kind(0));
+        let children = children.into_iter();
+        let mut nodes = Vec::with_capacity(1 + children.size_hint().0);
+        nodes.push(Node::new(kind(0)));
         let mut count = 0;
         for child in children {
-            view.0.extend(child.0);
+            nodes.extend(child.0);
             count += 1;
         }
-        view.0[0].kind = kind(count);
-        view
+        nodes[0].kind = kind(count);
+        Self(nodes)
     }
 
+    /// 上下左右の内側の余白を指定する。
     pub fn padding(mut self, padding: f64) -> Self {
         self.0[0].style.padding = padding;
         self
     }
 
+    /// 隣り合う子要素の間隔を指定する。
     pub fn gap(mut self, gap: f64) -> Self {
         self.0[0].style.gap = gap;
         self
     }
 
+    /// 文字サイズを指定する。初期値は16。
     pub fn size(mut self, size: f64) -> Self {
         self.0[0].style.size = size;
         self
     }
 
+    /// 親の配置方向に空いている領域を使う。
     pub fn grow(mut self) -> Self {
         self.0[0].style.extra.grow = true;
         self
@@ -149,11 +162,13 @@ impl<M> View<M> {
         self
     }
 
+    /// 縦並びの子要素や文字を左に、横並びの子要素を上に揃える。
     pub fn align_start(mut self) -> Self {
         self.0[0].style.extra.align = Align::Start;
         self
     }
 
+    /// 配置方向と直交する方向に子要素を伸ばす。
     pub fn stretch(mut self) -> Self {
         self.0[0].style.extra.align = Align::Stretch;
         self
@@ -171,16 +186,19 @@ impl<M> View<M> {
         self
     }
 
+    /// 背景の角の半径を指定する。
     pub fn radius(mut self, radius: f64) -> Self {
         self.0[0].style.extra.radius = Some(radius);
         self
     }
 
+    /// 文字に取り消し線を引く。
     pub fn strike(mut self) -> Self {
         self.0[0].style.extra.strike = true;
         self
     }
 
+    /// 文字を太字にする。
     pub fn bold(mut self) -> Self {
         self.0[0].style.extra.bold = true;
         self

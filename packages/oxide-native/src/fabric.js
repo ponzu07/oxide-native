@@ -7,6 +7,40 @@ const phases = {topTouchStart: 0, topTouchMove: 1, topTouchEnd: 2, topTouchCance
 const center = {alignItems: 'center', justifyContent: 'center'};
 const alignments = ['center', 'flex-start', 'stretch'];
 
+function uniqueValues(fields) {
+  const values = new Map();
+  for (const field of fields) values.set(field.value, values.has(field.value) ? null : field);
+  return values;
+}
+
+function matchFields(old, next) {
+  if (!old.length) return;
+  // 単独の欄は「追加」から「編集」など、案内文が変わっても使い続ける。
+  if (old.length === 1 && next.length === 1) {
+    next[0].previous = old[0];
+    return;
+  }
+  const groups = new Map();
+  function group({props: {placeholder}}) {
+    if (!groups.has(placeholder)) groups.set(placeholder, {before: [], after: []});
+    return groups.get(placeholder);
+  }
+  for (const field of old) group(field).before.push(field);
+  for (const field of next) group(field).after.push(field);
+  for (const {before, after} of groups.values()) {
+    if (!before.length || !after.length) continue;
+    if (before.length === after.length) {
+      for (let i = 0; i < before.length; i++) after[i].previous = before[i];
+    } else {
+      // 同じ案内文の欄が増減したら、前後で値が一意に一致するものだけ引き継ぐ。
+      const previous = uniqueValues(before);
+      for (const [value, field] of uniqueValues(after)) {
+        if (field) field.previous = previous.get(value);
+      }
+    }
+  }
+}
+
 function readStyle(input, extended) {
   const padding = input.number();
   const gap = input.number();
@@ -100,20 +134,28 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
 
     function previousChild(parent, kind, key) {
       if (!parent) return tree?.root;
-      // エラー文などが挿入されても入力欄とスクロール領域を同じ親の中で順に再利用する。
-      if (kind === 5 || kind === 6) {
-        return parent.previous?.find((item) => item.kind === kind && item.key === key && !item.previous);
+      if (!parent.previous || !kind) return;
+      if (kind === 6) {
+        return parent.previous.find((item) => item.kind === kind && item.key === key && !item.previous);
       }
-      return parent.previous?.[parent.children.length];
+      // 案内文が増減しても、その下の行や列にある入力欄を作り直さない。
+      if (kind === 1 || kind === 2) {
+        while (parent.nextGroup < parent.previous.length) {
+          const child = parent.previous[parent.nextGroup++];
+          if (child.kind === 1 || child.kind === 2) return child;
+        }
+        return;
+      }
+      return parent.previous[parent.children.length];
     }
 
-    function add(parent, name, props, kind, value, key) {
-      const previous = previousChild(parent, kind, key);
+    function create(parent, name, props, kind, key, previous, value) {
       let item;
       if (kind && previous?.kind === kind) {
         item = previous;
         item.previous = item.children;
         item.children = [];
+        item.nextGroup = 0;
         const diff = {};
         for (const key in props) {
           if (props[key] !== item.props[key]) diff[key] = props[key];
@@ -136,8 +178,27 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         nextTag += 2;
       }
       item.props = props;
+      return item;
+    }
+
+    function add(parent, name, props, kind, key) {
+      const item = create(parent, name, props, kind, key, previousChild(parent, kind, key));
       if (parent) parent.children.push(item);
       return item;
+    }
+
+    function attachFields() {
+      // 行ごとに1欄だけのフォームでも、行の削除を入力先の変更と取り違えない。
+      if (tree?.inputs.size) matchFields([...tree.inputs.values()], [...inputs.values()]);
+      const name = ios ? 'RCTSinglelineTextInputView' : 'AndroidTextInput';
+      for (const [id, {parent, index, props, value, previous}] of inputs) {
+        // Fabricのノードは別の親に移さない。
+        const kept = previous?.parent === parent ? previous : undefined;
+        const field = create(parent, name, props, 5, undefined, kept, value);
+        field.id = id;
+        parent.children[index] = field;
+        inputs.set(id, field);
+      }
     }
 
     function assemble(item) {
@@ -169,7 +230,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
             overflow: 'scroll',
             ...(ios && {keyboardDismissMode: 'on-drag'}),
             ...layout,
-          }, kind, undefined, input.number());
+          }, kind, input.number());
         }
         // Androidのスクロール領域は、すべての行を包む子ビューを1つ必要とする。
         const group = add(parent, scroll && ios ? 'RCTScrollContentView' : 'RCTView', {
@@ -186,7 +247,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       if (kind === 5) {
         const value = input.string();
         const placeholder = input.string();
-        const field = add(parent, ios ? 'RCTSinglelineTextInputView' : 'AndroidTextInput', {
+        const props = {
           placeholder,
           placeholderTextColor: 0xff69798b | 0,
           ...(ios
@@ -202,9 +263,9 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           color: 0xff192637 | 0,
           ...layout,
           ...label,
-        }, kind, value);
-        field.id = id;
-        inputs.set(id, field);
+        };
+        inputs.set(id, {parent, index: parent.children.length, props, value});
+        parent.children.push(null);
         return;
       }
       if (kind !== 3 && kind !== 4) throw new Error('Unknown oxide-native view');
@@ -252,6 +313,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       ...center, flex: 1, backgroundColor: -1, maxHeight,
     }, 'root');
     readView(root);
+    if (inputs.size) attachFields();
     assemble(root);
     return {root, texts, buttons, inputs};
   }

@@ -1,0 +1,11 @@
+gradle.beforeProject { p ->
+    if (p.path == ':app') {
+        p.pluginManager.withPlugin('com.android.application') {
+            p.androidComponents.finalizeDsl { android ->
+                android.testBuildType = 'release'
+                android.defaultConfig.testInstrumentationRunner = 'dev.oxidenative.input.InputTest'
+                android.sourceSets.getByName('androidTest').java.srcDir(p.rootProject.file('../test/input'))
+            }
+        }
+    }
+}

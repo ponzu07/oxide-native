@@ -306,3 +306,120 @@ test('案内文の挿入後も同じ入力欄から新しい番号で通知す�
   fabric.emit(field.handle, 'topChange', {text: '買い物', eventCount: 1});
   assert.deepEqual(events, [[3, 4, '買い物']]);
 });
+
+function form(...fields) {
+  return [
+    1, 1, 1, 0, 0, 16, fields.length,
+    ...fields.flatMap(([hint, value], i) => [5, i + 2, 0, 0, 16, ...string(value), ...string(hint)]),
+  ];
+}
+
+for (const platform of ['android', 'ios']) {
+  test(`${platform}で案内文が消えても、その下の行の入力を受け取り続ける`, () => {
+    const {render, frames, fabric, events, commands} = sample(platform);
+    const search = (notice, value) => [
+      1, 1, 1, 0, 0, 16, notice ? 4 : 3,
+      2, 2, 0, 0, 16, 0,
+      ...(notice ? [3, 3, 0, 0, 16, ...string('完了')] : []),
+      2, notice ? 4 : 3, 0, 0, 16, 1,
+      5, notice ? 5 : 4, 0, 0, 16, ...string(value), ...string('検索'),
+      2, notice ? 6 : 5, 0, 0, 16, 0,
+    ];
+    render(search(true, ''));
+    const field = frames[0].children[0].children[2].children[0];
+    fabric.emit(field.handle, 'topChange', {text: '0', eventCount: 1});
+    render(search(false, '0'));
+    fabric.emit(field.handle, 'topChange', {text: '001', eventCount: 2});
+    render(search(true, '001'));
+    fabric.emit(field.handle, 'topChange', {text: '0012', eventCount: 3});
+    assert.deepEqual(events, [[5, 4, '0'], [4, 4, '001'], [5, 4, '0012']]);
+    assert.equal(frames[1].children[0].children[1].children[0].tag, field.tag);
+    assert.equal(frames[2].children[0].children[2].children[0].tag, field.tag);
+    assert.deepEqual(commands, []);
+  });
+
+  test(`${platform}で先頭の欄を削除後、古い通知で後続の欄を上書きしない`, () => {
+    const {render, frames, fabric, events, commands} = sample(platform);
+    render(form(['店名', '書店'], ['番号', '001']));
+    const [store, number] = frames[0].children[0].children;
+    render(form(['番号', '001']));
+    const [remaining] = frames[1].children[0].children;
+    fabric.emit(store.handle, 'topChange', {eventCount: 5, text: '本屋'});
+    fabric.emit(number.handle, 'topChange', {eventCount: 1, text: '002'});
+    assert.deepEqual(events, [[2, 4, '002']]);
+    assert.equal(remaining.tag, number.tag);
+    assert.deepEqual(commands, []);
+  });
+
+  test(`${platform}で入力欄を含む行が消えたら、残った行に古い通知を渡さない`, () => {
+    const {render, frames, fabric, events} = sample(platform);
+    const row = (id, value) => [
+      2, id, 0, 0, 16, 1,
+      5, id + 1, 0, 0, 16, ...string(value), ...string('番号'),
+    ];
+    render([1, 1, 1, 0, 0, 16, 2, ...row(2, '001'), ...row(4, '002')]);
+    const removed = frames[0].children[0].children[0].children[0];
+    render([1, 1, 1, 0, 0, 16, 1, ...row(2, '002')]);
+    const kept = frames[1].children[0].children[0].children[0];
+    fabric.emit(removed.handle, 'topChange', {eventCount: 8, text: '0019'});
+    fabric.emit(kept.handle, 'topChange', {eventCount: 1, text: '0029'});
+    assert.deepEqual(events, [[3, 4, '0029']]);
+  });
+
+  test(`${platform}で変換中に別の入力欄を前に追加してもカーソルを移さない`, () => {
+    const {render, frames, fabric, events, commands} = sample(platform);
+    render(form(['番号', '']));
+    const [number] = frames[0].children[0].children;
+    fabric.emit(number.handle, 'topChange', {eventCount: 3, text: '001'});
+    render(form(['店名', '書店'], ['番号', '001']));
+    const [store, kept] = frames[1].children[0].children;
+    fabric.emit(number.handle, 'topChange', {eventCount: 4, text: '002'});
+    fabric.emit(store.handle, 'topChange', {eventCount: 1, text: '本屋'});
+    assert.deepEqual(events, [[2, 4, '001'], [3, 4, '002'], [2, 4, '本屋']]);
+    assert.equal(kept.tag, number.tag);
+    assert.deepEqual(commands, []);
+  });
+
+  test(`${platform}で同じ案内文の欄が減ったら残った値の入力先を保つ`, () => {
+    const {render, frames, fabric, events, commands} = sample(platform);
+    render(form(['番号', '001'], ['番号', '002']));
+    const [first, second] = frames[0].children[0].children;
+    render(form(['番号', '002']));
+    fabric.emit(first.handle, 'topChange', {eventCount: 2, text: '0019'});
+    fabric.emit(second.handle, 'topChange', {eventCount: 1, text: '0029'});
+    assert.deepEqual(events, [[2, 4, '0029']]);
+    assert.equal(frames[1].children[0].children[0].tag, second.tag);
+    assert.deepEqual(commands, []);
+  });
+
+  test(`${platform}で同じ案内文と値の欄が増減したら古い通知を引き継がない`, () => {
+    const {render, frames, fabric, events} = sample(platform);
+    render(form(['番号', '']));
+    const [one] = frames[0].children[0].children;
+    render(form(['番号', ''], ['番号', '']));
+    const [left, right] = frames[1].children[0].children;
+    fabric.emit(one.handle, 'topChange', {eventCount: 1, text: '古い'});
+    render(form(['番号', '']));
+    for (const field of [left, right]) {
+      fabric.emit(field.handle, 'topChange', {eventCount: 2, text: '古い'});
+    }
+    const [current] = frames[2].children[0].children;
+    fabric.emit(current.handle, 'topChange', {eventCount: 1, text: '新しい'});
+    assert.deepEqual(events, [[2, 4, '新しい']]);
+  });
+
+  test(`${platform}で同じ案内文の欄が増えたときも変換中の文字と通知の順番を保つ`, () => {
+    const {render, frames, fabric, events, commands} = sample(platform);
+    render(form(['名前', ''], ['番号', '0001']));
+    const [name, number] = frames[0].children[0].children;
+    fabric.emit(name.handle, 'topChange', {eventCount: 4, text: 'さくら'});
+    render(form(['名前', ''], ['名前', 'さくら'], ['番号', '0001']));
+    const [, kept, last] = frames[1].children[0].children;
+    assert.equal(kept.tag, name.tag);
+    assert.equal(last.tag, number.tag);
+    fabric.emit(name.handle, 'topChange', {eventCount: 3, text: 'さく'});
+    fabric.emit(name.handle, 'topChange', {eventCount: 5, text: '桜'});
+    assert.deepEqual(events, [[2, 4, 'さくら'], [3, 4, '桜']]);
+    assert.deepEqual(commands, []);
+  });
+}

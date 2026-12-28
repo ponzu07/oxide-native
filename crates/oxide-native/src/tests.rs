@@ -167,3 +167,29 @@ fn only_hot_reload_preserves_the_draft() {
     app.store();
     assert_eq!(app.state(), b"[1]");
 }
+
+#[test]
+fn shorter_snapshots_never_include_old_or_partial_json() {
+    type State = std::collections::BTreeMap<(i32, i32), i32>;
+    let mut app = runtime::<State, (), State>(
+        |state, ()| {
+            state.insert((1, 2), 3);
+        },
+        |_| button("Insert", ()),
+        Some((|s| s, |s| s)),
+    );
+    app.start();
+    app.input(1024).fill(b'x');
+    assert_eq!(app.store(), 2);
+    assert_eq!(app.state(), b"{}");
+    app.event(1, 0, 0., 0.);
+    app.event(1, 2, 0., 0.);
+    // タプルはJSONオブジェクトのキーにできない。
+    assert_eq!(app.save(), 0);
+    assert!(app.state().is_empty());
+    assert_eq!(app.store(), 0);
+    assert!(app.state().is_empty());
+    app.start();
+    assert_eq!(app.save(), 2);
+    assert_eq!(app.state(), b"{}");
+}

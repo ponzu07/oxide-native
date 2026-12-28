@@ -86,7 +86,48 @@ test('読み込めなかった保存内容を空の一覧で上書きしない',
   });
   app.type('test');
   app.tap('追加');
+  app.replace(await import('../generated/app.mjs?invalid-reload'));
+  assert.ok(app.labels().includes('test'));
+  app.tap('○');
   assert.deepEqual(errors, ['read']);
+});
+
+test('下書きと絞り込みだけでは新しい版で追加された保存項目を消さない', async () => {
+  const saved = JSON.stringify([{title: '図書館', done: false, color: 'blue'}], null, 2);
+  const writes = [];
+  const app = open(await import('../generated/app.mjs?newer'), {
+    read: () => saved, write: json => writes.push(json), onError: assert.fail,
+  });
+  app.type('下書き');
+  app.tap('未完了');
+  app.tap('編集');
+  app.tap('取消');
+  assert.deepEqual(writes, []);
+  app.tap('追加');
+  assert.equal(writes.length, 1);
+  assert.deepEqual(JSON.parse(writes[0]).map(task => task.title), ['下書き', '図書館']);
+});
+
+test('読み込みエラー後の再起動で保存データを読めたら書き込みを再開する', async () => {
+  let readable = false;
+  const errors = [];
+  const writes = [];
+  const old = await import('../generated/app.mjs?locked');
+  const app = open({...old, oxide_save: () => 0}, {
+    read: () => readable ? '[{"title":"既存","done":false}]' : 'invalid',
+    write: json => writes.push(json),
+    onError: cause => errors.push(cause),
+  });
+  app.type('破棄');
+  app.tap('追加');
+  assert.deepEqual(writes, []);
+  readable = true;
+  app.replace(await import('../generated/app.mjs?unlocked'));
+  assert.ok(app.labels().includes('既存'));
+  app.type('追加分');
+  app.tap('追加');
+  assert.deepEqual(errors, ['read']);
+  assert.deepEqual(writes.map(JSON.parse), [[{title: '追加分', done: false}, {title: '既存', done: false}]]);
 });
 
 test('状態の型が変わったら端末のデータから再開する', async () => {
@@ -118,4 +159,23 @@ test('書き込みに失敗したら一度だけ通知し、次の操作で保�
   unavailable = false;
   app.tap('完了');
   assert.deepEqual(JSON.parse(saved), [{title: '掃除', done: true}]);
+});
+
+test('未保存の変更を取り消すと、次の変更での保存失敗を改めて通知する', async () => {
+  const errors = [];
+  let writes = 0;
+  const app = open(await import('../generated/app.mjs?undo'), {
+    read: () => '[{"title":"買い物","done":false}]',
+    write() {
+      writes++;
+      throw new Error('No space');
+    },
+    onError: action => errors.push(action),
+  });
+  app.tap('削除');
+  app.tap('元に戻す');
+  assert.equal(writes, 1);
+  app.tap('○');
+  assert.equal(writes, 2);
+  assert.deepEqual(errors, ['write', 'write']);
 });

@@ -1,4 +1,24 @@
 //! Rustで画面と状態の変化を定義する。
+//!
+//! [`prelude`]から画面の部品を読み込み、[`app!`]で状態、更新処理、画面を登録する。
+//! Expoの設定とビルド手順は[導入ガイド](https://github.com/ponzu07/oxide-native#install-in-an-expo-app)を参照。
+//!
+//! ```
+//! use oxide_native::prelude::*;
+//!
+//! fn update(count: &mut i32, delta: i32) {
+//!     *count += delta;
+//! }
+//!
+//! fn view(count: &i32) -> View<i32> {
+//!     col([
+//!         text(count).size(48.0),
+//!         row([button("-", -1), button("+", 1)]).gap(12.0),
+//!     ])
+//! }
+//!
+//! oxide_native::app!(i32, update, view);
+//! ```
 
 mod runtime;
 #[cfg(test)]
@@ -8,6 +28,7 @@ mod view;
 #[doc(hidden)]
 pub use runtime::{Runtime, runtime};
 
+/// 画面の組み立てに使う関数と型。
 pub mod prelude {
     pub use crate::view::{View, button, col, input, row, scroll, text};
 }
@@ -19,6 +40,33 @@ pub mod prelude {
 ///
 /// 第4引数で端末に保存する部分への参照を返し、第5引数で保存内容から初期状態を作る。
 /// 開発中のコード差し替えでは、この指定に関係なく状態全体を引き継ぐ。
+///
+/// 状態は`Default`、`serde::Serialize`、`serde::de::DeserializeOwned`を実装する。
+/// メッセージには`Clone`が必要。端末への読み書きは[JavaScript側](https://github.com/ponzu07/oxide-native/blob/main/examples/todo/index.js)で設定する。
+///
+/// ```
+/// use oxide_native::prelude::*;
+///
+/// // 入力中の文字は再起動後に復元せず、確定した名前だけを残す。
+/// type State = (String, String);
+/// #[derive(Clone)]
+/// enum Msg { Type(String), Save }
+///
+/// fn update(state: &mut State, msg: Msg) {
+///     match msg {
+///         Msg::Type(value) => state.0 = value,
+///         Msg::Save => state.1 = std::mem::take(&mut state.0),
+///     }
+/// }
+///
+/// fn view(state: &State) -> View<Msg> {
+///     col([input(&state.0, "名前", Msg::Type), button("保存", Msg::Save), text(&state.1)])
+/// }
+///
+/// fn persist(state: &State) -> &String { &state.1 }
+/// fn restore(name: String) -> State { (String::new(), name) }
+/// oxide_native::app!(State, update, view, persist, restore);
+/// ```
 #[macro_export]
 macro_rules! app {
     ($state:ty, $update:path, $view:path $(,)?) => {

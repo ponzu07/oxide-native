@@ -1,0 +1,18 @@
+// Android Gradle PluginはCMakeを経由せずNinjaを起動する。
+// アプリと依存ライブラリのコンパイル、リンクに同じ上限を使う。
+def jobs = System.getenv('CMAKE_BUILD_PARALLEL_LEVEL')
+if (jobs ==~ /[1-9][0-9]*/) {
+    gradle.beforeProject { project ->
+        ['com.android.application', 'com.android.library'].each { id ->
+            project.pluginManager.withPlugin(id) {
+                project.androidComponents.finalizeDsl { android ->
+                    android.defaultConfig.externalNativeBuild.cmake.arguments.addAll([
+                        "-DCMAKE_JOB_POOLS=oxide_native=${jobs}".toString(),
+                        '-DCMAKE_JOB_POOL_COMPILE=oxide_native',
+                        '-DCMAKE_JOB_POOL_LINK=oxide_native'
+                    ])
+                }
+            }
+        }
+    }
+}
