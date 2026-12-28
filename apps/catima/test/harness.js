@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+
+const assert = require('node:assert/strict');
+const {converted} = require('oxide-native/src/converted');
+const {createRenderer} = require('oxide-native/src/fabric');
+const {createController} = require('../lib/controller');
+const {barcodePng} = require('../lib/barcode');
+const {sharedCards} = require('../lib/transfer');
+
+async function boot(
+  db = {},
+  perform = async () => ({type: 'Cancel'}),
+  capabilities = {},
+  platform = 'android',
+) {
+  let screen;
+  let image;
+  const errors = [];
+  const manager = {
+    createNode(tag, name, root, props, handle) {
+      return {name, props, handle, children: []};
+    },
+    appendChild(parent, child) {
+      parent.children.push(child);
+    },
+    cloneNodeWithNewProps(node, props) {
+      return {...node, props: {...node.props, ...props}};
+    },
+    cloneNodeWithNewChildren(node, children) {
+      return {...node, children};
+    },
+    completeRoot(tag, roots) {
+      screen = roots[0];
+    },
+    registerEventHandler(handler) {
+      manager.emit = handler;
+    },
+    dispatchCommand() {},
+  };
+  const renderer = createRenderer((...args) => app.dispatch(...args), manager, platform);
+  const engine = converted(await import('../generated/app.mjs'));
+  let snapshots = 0;
+  const counted = {
+    ...engine,
+    store() {
+      snapshots++;
+      return engine.store();
+    },
+  };
+  const app = createController(counted, {
+    capabilities,
+    defer: db.defer,
+    displaySettings: () => ({dark: !!db.dark, wide: !!db.wide}),
+    storage: {
+      read: () => db.value,
+      readOrder: () => db.order,
+      writeOrder(value) {
+        if (db.full) throw new Error('full');
+        db.order = value;
+      },
+      readImage: key => db.images?.get(key),
+      write(value, wallet, pending) {
+        if (db.full) throw new Error('full');
+        if (pending.size) db.images = new Map([...(db.images ?? []), ...pending]);
+        db.value = value;
+      },
+    },
+    perform,
+    barcodePng,
+    dismiss() {},
+    error: e => errors.push(e),
+    render(changes, picture) {
+      image = picture;
+      renderer.render(11, changes);
+    },
+  });
+  app.start();
+  function nodes(n) {
+    return [n, ...n.children.flatMap(nodes)];
+  }
+  return {
+    tap(label) {
+      const match = nodes(screen).find(n => n.props.accessibilityLabel === label);
+      assert.ok(match, 'ボタンが見つかりません ' + label);
+      if (platform === 'ios') {
+        assert.equal(match.props.onAccessibilityTap, true);
+        return manager.emit(match.handle, 'topAccessibilityTap', {});
+      }
+      for (const type of ['topTouchStart', 'topTouchEnd'])
+        manager.emit(match.handle, type, {identifier: 1, pageX: 2, pageY: 3});
+    },
+    type(placeholder, ...values) {
+      const node = nodes(screen).find(n => n.props.placeholder === placeholder);
+      assert.ok(node, '入力欄が見つかりません ' + placeholder);
+      if (platform === 'ios') {
+        assert.equal(node.name, 'RCTSinglelineTextInputView');
+        assert.equal(node.props.accessibilityLabel, placeholder);
+      }
+      // 同じ入力欄に届く連続した通知を、途中の再描画後も送り続ける。
+      for (const text of values)
+        manager.emit(node.handle, 'topChange', {text, eventCount: node.handle.eventCount + 1});
+    },
+    state: () => JSON.parse(engine.store()),
+    snapshots: () => snapshots,
+    labels: () =>
+      nodes(screen)
+        .flatMap(n => [n.props.text, n.props.accessibilityLabel])
+        .filter(Boolean),
+    get image() {
+      return image;
+    },
+    errors,
+    back: () => app.back(),
+    close: () => app.close(),
+    offer: response => app.offer(response),
+    share: text => app.offer(sharedCards(text)),
+    refresh: () => app.refresh(),
+    scrollAreas: () => nodes(screen).filter(n => n.name === 'RCTScrollView').length,
+    background: () => screen.children[0].props.backgroundColor,
+  };
+}
+
+exports.boot = boot;

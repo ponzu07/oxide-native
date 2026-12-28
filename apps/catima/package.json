@@ -1,0 +1,49 @@
+{
+  "name": "catima-oxide",
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "private": true,
+  "main": "index.js",
+  "expo": {
+    "autolinking": {
+      "android": {
+        "exclude": [
+          "expo-camera"
+        ]
+      }
+    }
+  },
+  "scripts": {
+    "start": "oxide-native start",
+    "build:js": "oxide-native build",
+    "check": "cargo fmt -- --check && cargo clippy --all-targets --locked -- -D warnings && npm test",
+    "test": "cargo test --locked && npm run build:js && node --test --test-concurrency=1 test/*.test.js",
+    "android": "expo run:android --variant release --no-bundler",
+    "ios": "expo run:ios --configuration Release --no-bundler"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.5.1",
+    "base64-js": "1.5.1",
+    "bwip-js": "4.11.4",
+    "expo": "58.1.5",
+    "expo-brightness": "~58.0.3",
+    "expo-camera": "~58.0.15",
+    "expo-clipboard": "~58.0.4",
+    "expo-document-picker": "~58.0.5",
+    "expo-file-system": "~58.0.18",
+    "expo-image-manipulator": "58.0.16",
+    "expo-image-picker": "58.0.10",
+    "expo-keep-awake": "~58.0.4",
+    "expo-sharing": "~58.0.25",
+    "expo-sqlite": "~58.0.20",
+    "expo-system-ui": "58.0.7",
+    "fflate": "0.8.4",
+    "oxide-native": "0.2.0",
+    "react": "19.3.0",
+    "react-native": "0.88.2"
+  },
+  "devDependencies": {
+    "pngjs": "3.4.0",
+    "zxing-wasm": "3.1.9"
+  }
+}

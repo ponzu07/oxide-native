@@ -4,7 +4,8 @@ set -euo pipefail
 case "${1:-}" in
   counter) scheme=OxideCounter ;;
   todo) scheme=OxideTasks ;;
-  *) echo 'Usage: bash scripts/test-ios.sh counter|todo release|expo-go' >&2; exit 2 ;;
+  catima) scheme=CatimaOxide ;;
+  *) echo 'Usage: bash scripts/test-ios.sh counter|todo|catima release|expo-go' >&2; exit 2 ;;
 esac
 mode=${2:-release}
 [[ "$mode" == release || "$mode" == expo-go ]] || exit 2
@@ -34,9 +35,9 @@ if [[ "$mode" == expo-go ]]; then
   exec bash scripts/ios/expo-go.sh "$udid" "$1"
 fi
 
-cd "examples/$1"
+if [[ $1 == catima ]]; then cd apps/catima; else cd "examples/$1"; fi
 bundle_id=$(node -p 'require("./app.json").expo.ios.bundleIdentifier')
-npx expo prebuild --platform ios --no-install
+npx expo prebuild --platform ios --no-clean --no-install
 (cd ios && pod install)
 xcodebuild -workspace "ios/$scheme.xcworkspace" -scheme "$scheme" \
   -configuration Release -destination 'generic/platform=iOS Simulator' \

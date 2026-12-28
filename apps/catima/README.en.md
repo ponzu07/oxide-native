@@ -1,0 +1,94 @@
+# <img src="assets/icon.png" width="44" alt=""> Catima Oxide
+
+**English** | [日本語](README.md)
+
+This unofficial [Catima](https://github.com/CatimaLoyalty/Android) port stores loyalty cards, balances and photos on your phone. The app uses the published npm and crates.io packages for [oxide-native 0.2.0](../../README.md). Its interface is in Japanese.
+
+[Android demo (34s MP4)](docs/demo.mp4?raw=true) | [Filter cards and show a QR code in landscape (18s MP4)](docs/demo-wide.mp4?raw=true)
+
+<p>
+  <img src="docs/cards.png" width="225" alt="Wallet with favorites and balances">
+  <img src="docs/detail.png" width="225" alt="Membership number, points and notes">
+  <img src="docs/qr.png" width="225" alt="QR code for checkout">
+</p>
+
+[Dark mode](docs/dark.png) | [Landscape list](docs/cards-wide.png) | [Landscape barcode](docs/landscape.png) | [Code 128](docs/linear.png) | [PDF scan](docs/pdf.png)
+
+## Try the sample cards
+
+Start the [Android container and emulator](../../README.md#run-the-counter) and stop Metro. Run these commands from the repository root inside the container.
+
+```sh
+cd apps/catima
+npm ci
+npm run android
+adb -e push test/demo.csv test/demo.pdf /sdcard/Download/
+```
+
+1. Open **メニュー** and tap **ファイルから取り込む**. Select [demo.csv](test/demo.csv) and confirm eight cards in three groups with **取り込む**.
+2. Tap **★ こもれび書店** and then **QRコード を表示**. The display stays awake at full brightness for up to five minutes. Tap **閉じる** to return to the card.
+3. Return to the list with **戻る**. Open **メニュー**, tap **PDFから読取** and select [demo.pdf](test/demo.pdf) to try picking one of the two distinct codes on its three pages.
+
+For iOS, follow the [Mac setup](../../README.md#run-on-ios) and run `npm ci` and `npm run ios` in this directory.
+
+## Backups and sharing
+
+Cards and photos live in a local SQLite database. Choose **ZIPを保存** in **メニュー** to save a backup. On Android, choose a dedicated folder. Backups are unencrypted by default. For [split backups](docs/backup.png), import every ZIP with the same timestamp. Set a password for each part if you enable **パスワード付き**.
+
+- Import Catima CSV or ZIP, FidMe ZIP, Voucher Vault JSON and PKPass. The app does not verify pass signatures. Each ZIP is limited to 64 MB before and after extraction, each CSV to 4 MB and each photo to 12 MB.
+- If the Android file picker shows the contents of a ZIP, go back, press and hold the ZIP file, then tap **Open**.
+- Imports retain existing cards, combine group memberships and keep separate cards when balances or photos differ. The Android APK also compares pixels in photos recompressed by Catima.
+- Use [共有](docs/share.png) to send a link or display a QR code. Anyone with the link or code can read the membership number. Balances and notes are opt-in.
+
+## Platform support
+
+All builds display [13 barcode formats](src/wallet.rs). Watch integration is unavailable.
+
+For Code 39, the same bars can read as `+X` in standard mode or `x` in extended mode. Check the scanned number against the original card.
+
+| Feature | Android APK | Android Expo Go | iOS |
+| --- | --- | --- | --- |
+| Camera and image scanning | Offline [ZXing](modules/catima-scanner/) | Depends on the device scanner | QR only for images |
+| PDF scanning | Up to 20 pages and 32 MB, unencrypted | No | No |
+| Password-protected Catima ZIP | [Save and restore](modules/catima-backup/) | No | No |
+| Receive links and files from other apps | One file at a time | No | No |
+
+## Development
+
+Rust drives [navigation](src/lib.rs), [layout](src/ui.rs) and [card management](src/wallet.rs). JavaScript handles [device features](lib/device.js) and [presentation](lib/presentation.js). The app uses internal oxide-native APIs. Check compatibility when upgrading.
+
+Run `npm run check` in this directory. Follow the [Android module checks](README.md#開発) for Kotlin changes. With an empty wallet on the emulator, run the matching UI test.
+
+```sh
+node test/android.mjs --share --files --photos --codes --pdf --rotate --formats
+```
+
+On the Android APK, `--files` also opens a [sample exported by Catima v2.46.1](test/demo-protected.zip). It contains 14 fictional cards, three groups and three images. The sample password is `StorySample26`.
+
+To test the [camera](docs/camera.png), stop the emulator and run `OXIDE_CAMERA_IMAGE=apps/catima/test/camera.png node containers/emulator.mjs` from the repository root.
+
+For [another Android image](../../CONTRIBUTING.md#exercise-the-android-apps), append the image name to the command. On Android 7 through 10, set `OXIDE_CAMERA_IMAGE=apps/catima/test/camera-legacy.png` to keep the entire code in frame.
+
+Open the APK with an empty wallet and run these commands in this directory. With `--rotate`, the test scans `000314159` in both portrait and landscape.
+
+```sh
+adb -e shell pm grant dev.oxidenative.catima android.permission.CAMERA
+node test/android.mjs --camera --rotate
+```
+
+For Expo Go, start `npm start -- --android --localhost --port 8081 --max-workers 1`. In another terminal, run `node test/android.mjs --expo-go --files --rotate`. The image tests require a working scanner. See the [iOS simulator tests](../../CONTRIBUTING.md#exercise-the-ios-apps) for Mac instructions.
+
+To run the 15 upstream fixtures after `npm run check`, pass the extracted reference source to `node test/compatibility.mjs /path/to/Catima`.
+
+### Round trip with Catima
+
+Start with empty test wallets in both apps. Leave card details closed until you finish exporting. Opening a card updates its last-used time.
+
+1. Run `node test/exchange.mjs make /tmp/sample.zip` and import the sample into the port.
+2. Export a ZIP from the port and import it into Catima. The Android APK also supports password-protected exports.
+3. Export from Catima without a password and copy the ZIP back to your computer.
+4. Run `node test/exchange.mjs verify /tmp/returned.zip` to compare 14 cards, membership in three groups and every pixel of three images.
+
+## License
+
+This directory uses [GPL-3.0-or-later](LICENSE). The port follows [Catima's interface](https://github.com/CatimaLoyalty/Android/tree/291ce79b70fceabc73042bf7613fb13060af00fc) and [data formats](https://github.com/CatimaLoyalty/Android/tree/291ce79b70fceabc73042bf7613fb13060af00fc/docs).

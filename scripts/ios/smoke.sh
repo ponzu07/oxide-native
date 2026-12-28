@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 3 || ( $3 != counter && $3 != todo ) ]]; then
-  echo "Usage: $0 <simulator-udid> <bundle-id> <counter|todo>" >&2
+if [[ $# != 3 || ( $3 != counter && $3 != todo && $3 != catima ) ]]; then
+  echo "Usage: $0 <simulator-udid> <bundle-id> <counter|todo|catima>" >&2
   exit 2
 fi
 

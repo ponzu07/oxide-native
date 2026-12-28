@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        example: [counter, todo]
+        example: [counter, todo, catima]
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
       RUSTUP_TOOLCHAIN: 1.99.1
@@ -39,7 +39,11 @@ jobs:
         id: dependencies
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios,wasm32-unknown-unknown
-          npm ci
+          if [[ ${{ matrix.example }} == catima ]]; then
+            npm ci --prefix apps/catima
+          else
+            npm ci
+          fi
           ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
       - name: Test in Expo Go
         timeout-minutes: 20

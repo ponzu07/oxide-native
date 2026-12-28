@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 2 || ( $2 != counter && $2 != todo ) ]]; then
-  echo "Usage: $0 <simulator-udid> <counter|todo>" >&2
+if [[ $# != 2 || ( $2 != counter && $2 != todo && $2 != catima ) ]]; then
+  echo "Usage: $0 <simulator-udid> <counter|todo|catima>" >&2
   exit 2
 fi
 
@@ -36,7 +36,9 @@ fi
 
 # npmから起動する監視プロセスとMetroを終了時にまとめて止める。
 set -m
-CI=1 EXPO_NO_DEV_MENU=1 EXPO_OFFLINE=1 FORCE_COLOR=0 nice -n 10 npm start -w "examples/$example" -- \
+project=(-w "examples/$example")
+if [[ $example == catima ]]; then project=(--prefix apps/catima); fi
+CI=1 EXPO_NO_DEV_MENU=1 EXPO_OFFLINE=1 FORCE_COLOR=0 nice -n 10 npm start "${project[@]}" -- \
   --localhost --port 8081 --max-workers 1 >"$log" 2>&1 &
 server=$!
 stop_metro() {
@@ -47,7 +49,7 @@ stop_metro() {
 trap stop_metro EXIT
 
 SECONDS=0
-until curl -fs --max-time 3 http://127.0.0.1:8081/status | grep -q 'packager-status:running'; do
+until [[ $(curl -fs --max-time 3 http://127.0.0.1:8081/status) == *packager-status:running* ]]; do
   if ! kill -0 "$server" 2>/dev/null || ((SECONDS >= 300)); then
     echo "Metro did not start for $example" >&2
     exit 1
