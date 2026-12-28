@@ -5,12 +5,30 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.0
-cargo add oxide-native@=0.2.0
+npm install --save-exact oxide-native@0.2.1
+cargo add oxide-native@=0.2.1
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.
 
 Add `"oxide-native"` to [Expo's plugins](https://github.com/ponzu07/oxide-native/blob/main/examples/counter/app.json) and register the app as in the [counter entry point](https://github.com/ponzu07/oxide-native/blob/main/examples/counter/index.js). Run `npx oxide-native start --ios` or `npx oxide-native start --android` in the directory containing your app's Cargo.toml.
+
+## Hot reload
+
+`oxide-native start` watches Rust files and Cargo manifests in the app and its local dependencies. It also rebuilds when you edit a file embedded with `include_str!` or `include_bytes!`. If the file is missing, adding it triggers a retry, even outside `src`. The last working build stays on screen while you fix compiler errors.
+
+## Save data between launches
+
+Pass a [synchronous storage adapter](https://github.com/ponzu07/oxide-native/blob/main/examples/todo/index.js) as the second argument to `register`. Use the five-argument form of [`app!`](https://docs.rs/oxide-native/latest/oxide_native/macro.app.html) to choose which data to save.
+
+- `read()` returns a JSON string or `null` for a new installation.
+- `write(json)` runs when the selected data changes. Throw if the write fails.
+- `onError(action, error)` receives `'read'` or `'write'`. A failed read blocks writes until the app starts again. A failed write is retried on the next input or tap.
+
+TypeScript declarations for `register`, `Storage` and `GeneratedApp` are included.
+
+## Upgrading Android projects
+
+Run `npx expo prebuild --platform android --no-clean` again after upgrading the plugin. In v0.2.1, changing the system font or display size keeps the current screen and unsaved input open. This does not save drafts across app restarts.
 
 Licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).

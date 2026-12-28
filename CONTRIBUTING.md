@@ -16,6 +16,8 @@ podman run --rm --init --cpus=2 --security-opt label=disable \
 
 If you already have a [development container](README.md#run-the-counter) open, stop Metro and run `npm run check` there. Use `npm run bench` to measure the converted counter's size and update time in Node. This excludes Fabric and display time.
 
+The [Catima port](apps/catima/README.en.md) has its own lockfiles and tests against the published packages. Run `npm ci --prefix apps/catima` before testing it.
+
 ## Exercise the Android apps
 
 For UI changes, try both Expo Go and the [release APK](README.md#release-build). Open one example at a time on the emulator and run its command from a second terminal.
@@ -26,11 +28,67 @@ For UI changes, try both Expo Go and the [release APK](README.md#release-build).
   podman exec oxide-native-dev nice -n 10 node examples/counter/test/android.mjs
   ```
 
+  Add `--keys` to check that Tab and the arrow keys move focus between buttons and that Enter, Space and the directional pad's center button activate them.
+
 - Start ToDo on the default filter with an empty input. The test adds a temporary task, edits it, changes its status, filters the list and tests deletion and undo. It restarts the app twice. Use port 8081 for Expo Go.
 
   ```sh
   podman exec oxide-native-dev nice -n 10 node examples/todo/test/android.mjs
   ```
+
+  On a test emulator running the APK, add `--display` to verify that unsaved input survives changes to font size and display density. The test restores both settings.
+
+  For text input changes, use an empty ToDo list and the release APK built in the same checkout. The following test sends Japanese text through Android's input connection. It checks composition during a filter change, cursor placement next to an emoji and editing after a restart.
+
+  ```sh
+  podman exec oxide-native-dev nice -n 10 bash examples/todo/test/input.sh
+  ```
+
+- Start Catima Oxide with an empty wallet. Follow the [Android test instructions](apps/catima/README.en.md#development) to exercise sharing, backup import, scanning and presentation.
+
+To try a different Android image, stop the running emulator first. In the development container, pass the same image to both commands. Each image has its own app data.
+
+```sh
+image='system-images;android-36;google_apis_ps16k;x86_64'
+sdkmanager "$image"
+node containers/emulator.mjs "$image"
+adb -e shell getconf PAGE_SIZE
+```
+
+Expect `16384` for this image. For Android 15 or 17 with 16 KB pages, replace `android-36` with `android-35` or `android-37.2`. For 4 KB pages, use one of the images below.
+
+| Android | System image |
+| --- | --- |
+| 17 | `system-images;android-37.2;default;x86_64` |
+| 16 | `system-images;android-36;google_apis;x86_64` |
+| 15 | `system-images;android-35;default;x86_64` |
+| 14 | `system-images;android-34;default;x86_64` |
+| 13 | `system-images;android-33;default;x86_64` |
+| 12L | `system-images;android-32;default;x86_64` |
+| 12 | `system-images;android-31;default;x86_64` |
+| 11 | `system-images;android-30;default;x86_64` |
+| 10 | `system-images;android-29;default;x86_64` |
+| 9 | `system-images;android-28;default;x86_64` |
+| 8.1 | `system-images;android-27;default;x86_64` |
+| 8 | `system-images;android-26;default;x86_64` |
+| 7.1 | `system-images;android-25;default;x86_64` |
+| 7 | `system-images;android-24;default;x86_64` |
+
+On Android 7 through 9, check the page size with `adb -e shell 'grep -m 1 "^KernelPageSize:" /proc/self/smaps'`. If installation stalls on Android 7, stop it and run `adb -e install --no-streaming -r path/to/app-release.apk`.
+
+### Test the arm64 build
+
+On the Android 16 Google APIs x86_64 image, check that `adb -e shell getprop ro.product.cpu.abilist64` includes `arm64-v8a`. From an example's directory in the container, build an arm64-only APK and let Android extract its libraries at install time.
+
+```sh
+npx expo prebuild --platform android --no-clean --no-install
+cd android
+nice -n 10 ./gradlew --max-workers 1 -PreactNativeArchitectures=arm64-v8a \
+  -Pexpo.useLegacyPackaging=true :app:assembleRelease
+adb -e install --no-streaming -r app/build/outputs/apk/release/app-release.apk
+```
+
+Run the same UI tests. This exercises arm64 through the emulator's native bridge. Forcing `--abi arm64-v8a` on the regular APK can mix arm64 and x86_64 libraries when React Native loads them directly from the APK.
 
 ## Exercise the iOS apps
 
@@ -41,9 +99,11 @@ bash scripts/test-ios.sh counter release
 bash scripts/test-ios.sh todo release
 bash scripts/test-ios.sh counter expo-go
 bash scripts/test-ios.sh todo expo-go
+bash scripts/test-ios.sh catima release
+bash scripts/test-ios.sh catima expo-go
 ```
 
-The tests start with an empty ToDo list. XCUITest checks the counter buttons and verifies that a completed task survives an app restart. Test results appear under `target/ios/`.
+Start with an empty ToDo list and an empty Catima wallet. XCUITest checks the counter buttons, task persistence and QR code presentation after restarting Catima. Test results appear under `target/ios/`.
 
 ## Share a change
 

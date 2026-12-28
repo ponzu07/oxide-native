@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+function checkPrebuild(cwd) {
+  const prebuild = () => execFileSync(join(cwd, 'node_modules/.bin/expo'),
+    ['prebuild', '--platform', 'all', '--no-clean', '--no-install'],
+    {cwd, stdio: 'inherit', env: {...process.env, CI: '1', EXPO_OFFLINE: '1'}});
+  const read = file => readFileSync(join(cwd, file), 'utf8');
+
+  prebuild();
+  const markers = ['android/keep.txt', 'ios/keep.txt'];
+  for (const file of markers) writeFileSync(join(cwd, file), 'keep');
+  prebuild();
+  for (const file of markers) assert.equal(read(file), 'keep');
+  assert.equal(read('android/app/build.gradle').match(/^def oxideNativeDir =/gm)?.length, 1);
+  assert.equal(read('android/gradle.properties').match(/^reactNativeArchitectures=/gm)?.length, 1);
+  const manifest = read('android/app/src/main/AndroidManifest.xml');
+  const main = manifest.match(/<activity\s[^>]*android:name="\.MainActivity"[^>]*>/)?.[0];
+  const changes = main?.match(/android:configChanges="([^"]*)"/)?.[1].split('|') ?? [];
+  for (const option of ['orientation', 'screenSize', 'uiMode', 'density', 'fontScale']) {
+    assert.equal(changes.filter(value => value === option).length, 1, option);
+  }
+  const project = readdirSync(join(cwd, 'ios')).find(name => name.endsWith('.xcodeproj'));
+  const settings = read(join('ios', project, 'project.pbxproj'));
+  assert.equal(settings.match(/name = "Build oxide-native Rust library";/g)?.length, 1);
+  assert.equal(settings.match(/liboxide_app\.a/g)?.length, 3);
+
+  // ファイルが揃っていても、登録名が違うとリリース版でRustを呼び出せない。
+  const codegen = join(cwd, 'node_modules/react-native/scripts/generate-codegen-artifacts.js');
+  execFileSync(process.execPath, [codegen, '-p', cwd, '-t', 'all', '-o', cwd, '-f'], {cwd});
+  const ios = 'build/generated/ios/ReactCodegen';
+  const android = 'android/app/build/generated/source/codegen/jni/react/renderer/components/OxideNativeSpec';
+  assert.match(read(ios + '/RCTModuleProviders.mm'), /@"OxideNativeCxx": @"OxideNativeProvider"/);
+  for (const dir of [ios, android]) {
+    const header = read(dir + '/OxideNativeSpecJSI.h');
+    assert.match(header, /class JSI_EXPORT NativeOxideCxxSpec /);
+    assert.match(header, /"OxideNativeCxx"/);
+  }
+}
+
+// 移植版の依存先は公開版のままにし、一時コピーで配布候補との互換性を調べる。
+function checkCatima(root, output, {name, version, filename}) {
+  const cwd = join(root, 'apps', 'catima');
+  cpSync('scripts/android.mjs', join(root, 'scripts', 'android.mjs'));
+  for (const file of [
+    'app.json', 'index.js', 'lib', 'src', 'test', 'Cargo.toml', 'Cargo.lock', 'package.json', 'package-lock.json',
+  ]) {
+    cpSync('apps/catima/' + file, join(cwd, file), {recursive: true});
+  }
+  const run = (cmd, ...args) => execFileSync(cmd, args, {cwd, stdio: 'inherit'});
+  const crate = join(root, `${name}-${version}`);
+  run('cargo', 'add', '--path', crate);
+  run('npm', 'install', '--save-exact', '--ignore-scripts', '--no-audit', '--no-fund', join(output, filename));
+  const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked'], {cwd}));
+  const rust = metadata.packages.find(pkg => pkg.name === name);
+  assert.equal(rust.manifest_path, join(crate, 'Cargo.toml'));
+  const installed = JSON.parse(readFileSync(join(cwd, 'node_modules', name, 'package.json'), 'utf8'));
+  assert.equal(installed.version, version);
+  run('npm', 'test');
+  const sample = join(root, 'exchange.zip');
+  run('node', 'test/exchange.mjs', 'make', sample);
+  run('node', 'test/exchange.mjs', 'verify', sample);
+}
+
+// 作業ツリーのパッケージを解決できない場所で、両方の配布物を使う。
+export function checkInstall(output, tarball, lock) {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), 'oxide install '));
+  const cwd = join(root, 'todo');
+  const run = (cmd, ...args) => execFileSync(cmd, args, {cwd, stdio: 'inherit'});
+  const write = (file, data) => writeFileSync(join(cwd, file), data);
+  const {name, version, filename, integrity} = tarball;
+  try {
+    for (const file of ['src', 'test/converted.test.js', 'index.js', 'app.json']) {
+      cpSync('examples/todo/' + file, join(cwd, file), {recursive: true});
+    }
+    run('tar', '-xzf', join(output, `${name}-${version}.crate`), '-C', root);
+    write('Cargo.toml', `[package]
+name = "installed-todo"
+version = "0.1.0"
+edition = "2024"
+[lib]
+crate-type = ["cdylib", "staticlib"]
+[dependencies]
+oxide-native = { path = "../${name}-${version}", version = "=${version}" }
+serde = { version = "1", features = ["derive"] }
+`);
+
+    // 依存先のバージョンは元のロックファイルに揃え、ワークスペースのリンクだけを外す。
+    const pkg = JSON.parse(readFileSync('examples/todo/package.json', 'utf8'));
+    pkg.overrides = JSON.parse(readFileSync('package.json', 'utf8')).overrides;
+    const resolved = 'file:' + join(output, filename);
+    pkg.dependencies[name] = resolved;
+    const packages = Object.fromEntries(Object.entries(lock.packages)
+      .filter(([path, item]) => path.startsWith('node_modules/') && !item.link));
+    packages[''] = {...lock.packages['examples/todo'], dependencies: pkg.dependencies};
+    packages['node_modules/' + name] = {...lock.packages['packages/' + name], resolved, integrity};
+    write('package.json', JSON.stringify(pkg));
+    write('package-lock.json', JSON.stringify({
+      name: pkg.name, version: pkg.version, lockfileVersion: lock.lockfileVersion, packages,
+    }));
+    run('npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund');
+    const cli = join(cwd, 'node_modules/.bin/oxide-native');
+    assert.equal(execFileSync(cli, ['--version'], {cwd, encoding: 'utf8'}).trim(), version);
+    run('npm', 'run', 'build:js');
+    run('node', '--test', 'test/converted.test.js');
+    checkPrebuild(cwd);
+    checkCatima(root, output, tarball);
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+  }
+}

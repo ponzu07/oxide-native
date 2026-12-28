@@ -1,10 +1,10 @@
-# ![oxide-native - Build Android UIs in Rust](docs/assets/header.webp)
+# ![oxide-native - Build Android and iOS UIs in Rust](docs/assets/header.webp)
 
 **English** | [日本語](README.ja.md)
 
 Define views and handle input in Rust. Save a file to update a running app in **Expo Go**, then build the same Rust source for **Android and iOS**. React Native Fabric creates the native views. The app needs no React components.
 
-[Install](#install-in-an-expo-app) | [iOS](#run-on-ios) | [Android](#run-the-counter) | [ToDo](#run-the-todo-app) | [Watch both demos (25s MP4)](docs/assets/demo.mp4?raw=true) | [Contribute](CONTRIBUTING.md)
+[Install](#install-in-an-expo-app) | [iOS](#run-on-ios) | [Android](#run-the-counter) | [ToDo](#run-the-todo-app) | [Catima port](apps/catima/README.en.md) | [Watch the counter and ToDo demos (25s MP4)](docs/assets/demo.mp4?raw=true) | [Contribute](CONTRIBUTING.md)
 
 [![Three taps set the count to 3. Changing the Rust font size from 48 to 96 enlarges the number without resetting it.](docs/assets/hot-reload.gif)](docs/assets/demo.mp4?raw=true)
 
@@ -27,7 +27,7 @@ fn view(s: &State) -> View<Msg> {
 - **In Expo Go**, the CLI compiles Rust to WebAssembly and converts it to JavaScript with Binaryen. Hot reload restores state when the new code can read it.
 - **In a release build**, a C++ TurboModule calls the compiled Rust library. Both builds use the same JavaScript bridge to send changes to Fabric. Yoga handles layout.
 
-**Experimental.** This project uses internal Fabric APIs in React Native 0.88.2 with Expo SDK 58. Testing covers an Android 16 emulator and the iOS Simulator. Physical devices are untested.
+**Experimental.** This project uses internal Fabric APIs in React Native 0.88.2 with Expo SDK 58. Testing covers [Android 7 through 17 emulators](CONTRIBUTING.md#exercise-the-android-apps) and the iOS Simulator. Physical devices are untested.
 
 ## Run on iOS
 
@@ -50,10 +50,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.0
+npm install --save-exact oxide-native@0.2.1
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.0
+cargo add oxide-native@=0.2.1
 cargo add serde --features derive
 ```
 
@@ -61,7 +61,11 @@ cargo add serde --features derive
 2. Add `"oxide-native"` to `expo.plugins` in [app.json](examples/counter/app.json). Set `main` in `package.json` to `index.js` and use the [counter entry point](examples/counter/index.js) to register your Rust app.
 3. Run `npx oxide-native start --ios` or `npx oxide-native start --android` to build and launch Expo Go. To generate only `generated/app.mjs`, run `npx oxide-native build`.
 
-For release builds, install the [iOS targets](#run-on-ios) on a Mac or run `rustup target add aarch64-linux-android x86_64-linux-android` for Android. If the native project already exists, rerun `npx expo prebuild --platform ios` or `npx expo prebuild --platform android` to apply the plugin.
+The CLI rebuilds when you save Rust code, `Cargo.toml` or files embedded with `include_str!` or `include_bytes!` in the app or its local dependencies. After a compiler error, fix the code and save again. The npm package includes [TypeScript declarations for registration and storage](packages/oxide-native/src/index.d.ts).
+
+[Watch the label and font size change, then keep counting through a failed build (23s MP4)](docs/assets/embedded-files.mp4?raw=true)
+
+For release builds, install the [iOS targets](#run-on-ios) on a Mac or run `rustup target add aarch64-linux-android x86_64-linux-android` for Android. If the native project already exists, rerun `npx expo prebuild --platform ios --no-clean` or `npx expo prebuild --platform android --no-clean` to apply the plugin.
 
 [Rust API reference](https://docs.rs/oxide-native/) | [Container setup and complete example](#run-the-counter)
 
@@ -76,6 +80,7 @@ podman build -t localhost/oxide-native-dev containers
 podman run --rm --init -it --name oxide-native-dev --cpus=3 --device=/dev/kvm \
   --security-opt label=disable -v "$PWD:/work" -v "$PWD/.git:/work/.git:ro" \
   -v oxide-native-sdk:/opt/android-sdk-linux -v oxide-native-gradle:/root/.gradle \
+  -v "$PWD/containers/native-jobs.gradle:/root/.gradle/init.d/oxide-native.gradle:ro" \
   -v oxide-native-cargo:/root/.cargo/registry -v oxide-native-avd:/root/.android \
   localhost/oxide-native-dev nice -n 10 bash
 ```
@@ -91,10 +96,10 @@ export EXPO_NO_DEV_MENU=1
 npm start -- --localhost --android --port 8081 --max-workers 1
 ```
 
-After Metro finishes bundling, run these commands in another terminal to tap **+** and capture the screen.
+Once Metro finishes bundling and the counter starts at 0, run these commands in a second terminal on the host. The first finds **+** on screen, taps it and checks that the count reaches 1.
 
 ```sh
-podman exec oxide-native-dev adb -e shell input tap 320 660
+podman exec oxide-native-dev nice -n 10 node examples/counter/test/android.mjs --increment
 podman exec oxide-native-dev adb -e exec-out screencap -p > counter.png
 ```
 
@@ -114,16 +119,24 @@ The Japanese-language example supports text input, scrolling, editing, completio
 
 See the [emulator tests](CONTRIBUTING.md#exercise-the-android-apps) to try both examples from the terminal.
 
+## Catima Oxide
+
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.0 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+
+<a href="apps/catima/docs/demo.mp4?raw=true">
+  <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">
+  <img src="apps/catima/docs/detail.png" width="175" alt="Card balance and notes">
+  <img src="apps/catima/docs/qr.png" width="175" alt="QR code at checkout">
+</a>
+
+[Android demo (34s MP4)](apps/catima/docs/demo.mp4?raw=true) | [Landscape demo (18s MP4)](apps/catima/docs/demo-wide.mp4?raw=true) | [Try the sample cards](apps/catima/README.en.md#try-the-sample-cards)
+
 ## Release build
 
-Stop Metro with Ctrl+C. Run `npm run android` for the counter or `npm run android:todo` for ToDo in the container. Both APKs include arm64 and x86_64 libraries and use the example's debug signing key.
+Stop Metro with Ctrl+C. Run `npm run android` for the counter or `npm run android:todo` for ToDo in the container. Both APKs include arm64 and x86_64 libraries and use the example's debug signing key. You can also [test an arm64-only APK](CONTRIBUTING.md#test-the-arm64-build).
 
 If you already generated an Android project with an older version of the plugin, run `npx expo prebuild --platform android --no-clean --no-install` from that example's directory before rebuilding.
 
-## Prior work
-
-[blood-native](https://github.com/erkamyaman/blood-native) and [ng-native](https://github.com/coralogix/ng-native) explored driving Fabric directly. [craby](https://github.com/leegeunhyeok/craby) demonstrates bridging Rust to React Native through C++.
-
 ## License
 
-Copyright 2026 handakun. Available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
+Copyright 2026 handakun. oxide-native is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE). The [Catima port](apps/catima/README.en.md) uses [GPL-3.0-or-later](apps/catima/LICENSE).
