@@ -5,8 +5,8 @@ Define views and state transitions in Rust. The companion JavaScript package ren
 Install matching versions of this crate and the [npm package](https://www.npmjs.com/package/oxide-native) in your Expo app.
 
 ```sh
-cargo add oxide-native@=0.2.0
-npm install --save-exact oxide-native@0.2.0
+cargo add oxide-native@=0.2.1
+npm install --save-exact oxide-native@0.2.1
 ```
 
 See the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) or try the [counter](https://github.com/ponzu07/oxide-native/tree/main/examples/counter) and [ToDo app](https://github.com/ponzu07/oxide-native/tree/main/examples/todo).

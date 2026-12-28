@@ -20,4 +20,6 @@ RUN curl -fSL --retry 3 'https://github.com/adoptium/temurin17-binaries/releases
     echo '0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4  /tmp/jdk.tar.gz' | sha256sum -c && \
     mkdir /opt/jdk && tar -xzf /tmp/jdk.tar.gz --strip-components=1 -C /opt/jdk && rm /tmp/jdk.tar.gz
 
+# React NativeがビルドしたPCのアドレスをAPKに埋め込むのを防ぐ。
+ENV ORG_GRADLE_PROJECT_reactNativeDevServerIp=localhost
 WORKDIR /work

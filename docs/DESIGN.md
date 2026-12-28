@@ -1,125 +1,29 @@
-# oxide-nativeの設計メモ
+# oxide-nativeの設計
 
-Rustで画面とロジックを書き、React NativeのFabricとExpoを使ってOS標準のUIとして表示するフレームワーク。描画、レイアウト、ビルドはReact NativeとExpoに任せ、状態管理と差分計算だけをRustで行う。Reactは動かさない。
+Rustが状態と画面を管理し、JavaScriptが変更をReact NativeのFabricへ渡します。要素の配置にはYogaを使います。
 
-## 初版の開発範囲
-
-早く公開して反応を見る。
-
-- `col`、`row`、`text`、`button`だけで作ったカウンターアプリが、Expo Goと本番ビルドの両方で、Androidエミュレータで動く。
-- 動作確認はFedoraだけで行い、WindowsとMacは「未確認」とREADMEに書く。ビルド用のスクリプトはNodeで書き、OSに依存する処理を避ける。
-- iOS、画像、一覧、入力欄、画面遷移は入れない。
-
-Rustで書いてOS標準のUIを出すOSSは[uxide](https://github.com/k18k/uxide)や[Bern](https://github.com/AimesSoft/Bern)などがあるが、FabricとExpo Goに乗るものは2026-12-25時点で見つかっていない。他との違いはここになる。
-
-## ToDoアプリ
-
-カウンターの次は[ToDoアプリ](../examples/todo/src/lib.rs)で入力、一覧、編集、完了、削除と再起動後の復元を確かめる。端末に保存するのはタスク名と完了状態だけ。開発中の再読み込みでは下書きや絞り込みも引き継ぐ。[起動手順](../README.md#run-the-todo-app)を参照。
-
-## 仕組み
-
-```
-アプリ         状態、メッセージ、画面
-  ↓
-Rustの本体     画面の組み立て、差分計算、押した判定
-  ↓ 変更点
-JSの中継       変更点を読んでFabricを呼ぶ
-  ↓
-Fabric、Yoga、AndroidまたはiOSのView
-```
-
-| | 開発時 | 本番ビルド |
+| | Expo Go | AndroidとiOSのリリース版 |
 | --- | --- | --- |
-| 動かす場所 | Expo Go | ビルドしたアプリ |
-| Rustの形 | WASMにしてからJSに変換 | 機械語 |
-| 中継からの呼び方 | JSの関数として呼ぶ | C++の薄い層を通して呼ぶ |
+| Rustの実行 | WebAssemblyをBinaryenでJavaScriptへ変換 | 静的ライブラリをアプリにリンク |
+| 呼び出し | [変換した関数](../packages/oxide-native/src/converted.js) | [C++のTurboModule](../packages/oxide-native/android/OxideNative.cpp) |
+| ビルド | [CLI](../packages/oxide-native/scripts/cli.js) | [Android](../packages/oxide-native/android/CMakeLists.txt) / [iOS](../packages/oxide-native/scripts/ios.js) |
 
-- 判断はすべてRustに置き、中継は渡すだけにする。開発時と本番で動きを変えないため。
-- 変更点は数値の列で渡し、開発時も本番も同じ形式にする。
-- 画面への反映は1回の操作につき1回までにし、変化がなければ反映しない。
-- Reactを動かさないので、ボタンを押したかどうかの判定も自前になる。ほかの落とし穴は[blood-nativeの設計資料](https://github.com/erkamyaman/blood-native/blob/main/docs/ARCHITECTURE.md)にまとまっている。
+## 描画と操作
 
-```
-crates/oxide-native      Rustの本体
-packages/oxide-native    JSの中継、ビルド用のスクリプト、C++の層
-examples/counter         カウンターアプリ
-examples/todo            ToDoアプリ
-```
+1. [Rustの画面定義](../crates/oxide-native/src/view.rs)は要素を深さ優先で並べ、1から始まる番号を割り当てます。
+2. [描画処理](../packages/oxide-native/src/fabric.js)は番号と端末の要素を対応付けます。文字列や入力値だけが変わったときは、対象からルートまでを複製し、まとめて反映します。
+3. [Rustの状態管理](../crates/oxide-native/src/runtime.rs)がタップの成立を判定します。入力欄では変換中の文字を保つため、端末が送った文字とRust側の結果が異なるときだけ書き戻します。
 
-## アプリの書き方
+Rustから返された描画命令は、次にRustを呼ぶ前に読み切ります。変換したJavaScriptではメモリの拡張で以前のバッファが使えなくなるためです。
 
-目標とする形。
+同じ親の中で同じ案内文の入力欄が増減すると、変更前後で値が一意に一致する欄だけが入力位置を引き継ぎます。見分けられない欄は作り直し、古い通知による上書きを防ぎます。
 
-```rust
-use oxide_native::prelude::*;
-use serde::{Deserialize, Serialize};
+## 保存と再読み込み
 
-#[derive(Default, Serialize, Deserialize)]
-struct State {
-    count: i32,
-}
+[ToDo](../examples/todo/src/lib.rs)はタスク名と完了状態を[端末に保存](../examples/todo/index.js)します。下書きや絞り込みは開発時の再読み込みだけで引き継ぎます。
 
-#[derive(Clone)]
-enum Msg {
-    Add,
-    Sub,
-}
+[起動処理](../packages/oxide-native/src/session.js)は復元した状態を保存前の比較に使います。端末のデータを読み込めなかった場合は、初期状態で上書きしないよう保存を停止します。書き込みに失敗した場合は次の操作で再試行します。
 
-fn update(s: &mut State, msg: Msg) {
-    match msg {
-        Msg::Add => s.count += 1,
-        Msg::Sub => s.count -= 1,
-    }
-}
+## 対応範囲
 
-fn view(s: &State) -> View<Msg> {
-    col([
-        text(s.count).size(48.0),
-        row([button("-", Msg::Sub), button("+", Msg::Add)]).gap(12.0),
-    ])
-    .padding(24.0)
-}
-
-oxide_native::app!(State, update, view);
-```
-
-状態に付けるserdeの指定は、コードを保存して画面が切り替わっても値を残すために使う。最後の1行は、JSとC++から呼べる関数を書き出すためのマクロ。
-
-## 決めたことと理由
-
-| 決めたこと | 理由 |
-| --- | --- |
-| 開発時はWASMからJSに変換する | Expo GoのJSエンジンがWASMを実行できないため。変換にはBinaryenの`wasm2js`を使う |
-| 本番にもJSの中継を残す | Expo Goと同じ中継を使え、React Nativeの更新で壊れる所も少ない。測って遅ければ、C++からFabricを直接呼ぶ形に替える |
-| C++の薄い層を挟む | React Nativeの窓口であるJSIがC++のクラスで、Rustから直接呼べないため。C形式の窓口であるNode-APIがReact Nativeに入れば外せる |
-| 本番用のRustはarm64とx86_64の両方を作る | 実機とエミュレータでCPUの種類が違うため |
-| 状態は1か所にまとめる(Elm風) | 差分計算と合い、値を保った差し替えと、端末なしのテストがしやすい |
-| 画面は普通の関数で書く | 補完や整形が効く。マクロは後から足せるが、先に入れると外しにくい |
-| ボタンはViewとTextを組み合わせる | 配置をYogaに任せられ、iOSでも同じ作りになる。押したときの波紋はAndroid標準の効果を使う |
-| Expo SDK 58、React Native 0.88で始める | 2026-12-25時点の安定版。SDK 59が安定版になったら上げる |
-| ライセンスはMITとApache-2.0の両方 | Rustで一般的な形。著作権者は`handakun` |
-| 参考元のコードは写さない | 考え方だけを参考にし、READMEに参考元として書く |
-| READMEは英語で書く | 海外の反応も見るため。速さの数字は、自分たちで測るまで載せない |
-
-## 準備
-
-FedoraではPodmanで開発環境を作る。[起動手順](../README.md#run-the-counter)を参照。
-
-## 作る順番
-
-1. **つながるかを確かめる**: 使い捨ての小さなコードで、Rustを変換したJSをExpo Goで動かし、文字を1つ表示する。変換後の大きさと、1回の更新にかかる時間を測る。
-2. **Rustの本体**: 状態、画面の組み立て、差分計算を作る。端末なしのテストで、ボタンを押すと数字の変更だけが送られることを確かめる。
-3. **Expo Go**: カウンターアプリが動き、コードを保存すると数字を保ったまま画面が変わる。
-4. **本番ビルド**: 同じアプリが機械語で動く。変換したJSのほうで動いていないことも確かめる。
-5. **公開**: 英語のREADMEとライセンス文を置き、確認した環境を書いて公開する。
-
-## 決まっていないこと
-
-- crates.ioとnpmに登録する時期。`oxide-native`は2026-12-25時点でどちらも空いているが、登録するまでは先に取られる可能性がある。
-
-## 参考
-
-- [blood-native](https://github.com/erkamyaman/blood-native): 同じ仕組みをBlood言語で作ったもの
-- [ng-native](https://github.com/coralogix/ng-native): Reactを使わずにFabricへ描画する方式の元
-- [craby](https://github.com/leegeunhyeok/craby): C++の層を挟んでRustをReact Nativeにつなぐ実例
-- [React NativeのC++モジュールの資料](https://reactnative.dev/docs/the-new-architecture/pure-cxx-modules)
+[カウンター](../examples/counter/src/lib.rs)とToDoで公開APIを確認します。[Catima移植版](../apps/catima/)は写真、バーコード、ファイルの取り込みを扱うため、描画処理と状態の読み書きに内部APIも使っています。動作環境とビルド手順は[README](../README.ja.md)を参照してください。

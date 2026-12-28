@@ -1,4 +1,6 @@
-const { AndroidConfig, withAndroidStyles, withAppBuildGradle, withXcodeProject } = require('expo/config-plugins');
+const {
+  AndroidConfig, withAndroidManifest, withAndroidStyles, withAppBuildGradle, withXcodeProject,
+} = require('expo/config-plugins');
 const { configureProject } = require('./scripts/ios');
 
 const withArchitectures = AndroidConfig.BuildProperties.createBuildGradlePropsConfigPlugin(
@@ -18,6 +20,19 @@ function withSystemBars(config) {
   });
 }
 
+function withDisplayChanges(config) {
+  return withAndroidManifest(config, (mod) => {
+    // 文字や表示の大きさを変えたとき、入力中の画面を維持したまま再配置する。
+    const activity = AndroidConfig.Manifest.getMainActivityOrThrow(mod.modResults).$;
+    const key = 'android:configChanges';
+    const changes = new Set((activity[key] ?? '').split('|').filter(Boolean));
+    changes.add('density');
+    changes.add('fontScale');
+    activity[key] = [...changes].join('|');
+    return mod;
+  });
+}
+
 // React Nativeの標準設定ではアプリの外にある中継の変更が差分ビルドに反映されない。
 const bundleInputs = `
 def oxideNativeDir = new File(["node", "--print", "require.resolve('oxide-native/package.json')"].execute(null, rootDir).text.trim()).parentFile
@@ -27,14 +42,20 @@ tasks.withType(com.facebook.react.tasks.BundleHermesCTask).configureEach {
 }
 `;
 
-const withRustAndroid = (config) => withAppBuildGradle(withSystemBars(withArchitectures(config)), (mod) => {
+const withRustAndroid = (config) => withAppBuildGradle(config, (mod) => {
   if (!mod.modResults.contents.includes('def oxideNativeDir =')) {
     mod.modResults.contents += bundleInputs;
   }
   return mod;
 });
 
-module.exports = (config) => withXcodeProject(withRustAndroid(config), (mod) => {
-  configureProject(mod.modResults);
-  return mod;
-});
+module.exports = (config) => {
+  config = withArchitectures(config);
+  config = withSystemBars(config);
+  config = withDisplayChanges(config);
+  config = withRustAndroid(config);
+  return withXcodeProject(config, (mod) => {
+    configureProject(mod.modResults);
+    return mod;
+  });
+};

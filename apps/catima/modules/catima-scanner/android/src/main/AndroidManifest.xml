@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.CAMERA" />
+  <application>
+    <service
+      android:name=".PdfScanner"
+      android:exported="false"
+      android:isolatedProcess="true"
+      android:process=":catima_pdf" />
+    <activity
+      android:name=".CardCaptureActivity"
+      android:exported="false"
+      android:theme="@style/zxing_CaptureTheme"
+      android:windowSoftInputMode="stateAlwaysHidden" />
+  </application>
+</manifest>

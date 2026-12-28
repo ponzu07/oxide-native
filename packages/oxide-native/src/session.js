@@ -3,15 +3,15 @@
 // 読み込めなかったデータを初期状態で上書きしない。
 exports.createSession = function createSession(app, storage, render) {
   let last;
-  let writable = !!storage;
+  let writable = false;
   let writeFailed = false;
 
   function initialScreen() {
     if (storage) {
       try {
-        last = storage.read();
-        if (last != null) {
-          const initial = app.load(last);
+        const data = storage.read();
+        if (data != null) {
+          const initial = app.load(data);
           if (!initial.length) throw new Error('Invalid stored data');
           return initial;
         }
@@ -24,8 +24,11 @@ exports.createSession = function createSession(app, storage, render) {
   }
 
   function start() {
+    writable = !!storage;
+    writeFailed = false;
     render(initialScreen());
-    if (writable && last == null) last = app.store();
+    // 復元前のJSONと比べると、下書きの入力だけでも未知の項目や書式が消える。
+    if (writable) last = app.store();
   }
 
   return {
@@ -42,7 +45,11 @@ exports.createSession = function createSession(app, storage, render) {
       render(changes);
       if (!writable || (phase !== 2 && phase !== 4)) return;
       const json = app.store();
-      if (!json || json === last) return;
+      if (!json) return;
+      if (json === last) {
+        writeFailed = false;
+        return;
+      }
       try {
         storage.write(json);
         last = json;

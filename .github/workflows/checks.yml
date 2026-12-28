@@ -13,7 +13,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -29,4 +29,17 @@ jobs:
               npm ci
               npm run check
               npm run check:release -- "$RELEASE_TAG"
+            '
+      - name: Test Catima with the published packages
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')
+        run: |
+          docker run --rm --cpus=2 -e CI=1 -v "$PWD:/work" -v "$PWD/.git:/work/.git:ro" \
+            -w /work/apps/catima oxide-native-dev nice -n 10 sh -ec '
+              npm ci
+              npm run check
+              npx expo prebuild --platform android --no-clean --no-install
+              cd android
+              ./gradlew -I /work/containers/native-jobs.gradle --max-workers 1 -PreactNativeArchitectures=x86_64 \
+                :catima-backup:lintDebug :catima-scanner:lintDebug \
+                :catima-backup:testDebugUnitTest :catima-scanner:testDebugUnitTest
             '

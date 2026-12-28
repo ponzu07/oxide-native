@@ -1,14 +1,14 @@
-# ![oxide-native - RustでAndroidのUIを作る](docs/assets/header.webp)
+# ![oxide-native - RustでAndroidとiOSのUIを作る](docs/assets/header.webp)
 
 [English](README.md) | **日本語**
 
 oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます。コードを保存するとExpo Goで動作中のアプリに変更が反映されます。同じRustコードから両OS向けのリリース版も作れます。画面の描画にはReact NativeのFabricを使い、Reactコンポーネントを書く必要はありません。
 
-[導入する](#expoアプリに導入する) | [iOS](#iosで動かす) | [Android](#カウンターを動かす) | [ToDo](#todoアプリを動かす) | [両アプリのデモを見る(25秒、MP4)](docs/assets/demo.mp4?raw=true) | [開発に参加する](CONTRIBUTING.md)
+[導入する](#expoアプリに導入する) | [iOS](#iosで動かす) | [Android](#カウンターを動かす) | [ToDo](#todoアプリを動かす) | [Catima移植版](apps/catima/) | [カウンターとToDoのデモ(25秒、MP4)](docs/assets/demo.mp4?raw=true) | [開発に参加する](CONTRIBUTING.md)
 
 [![3回タップしてカウントを3にした後、Rustで文字サイズを48から96に変更すると、3のまま数字が大きくなります。](docs/assets/hot-reload.gif)](docs/assets/demo.mp4?raw=true)
 
-*Android 16エミュレーターで録画し、ビルドの待ち時間を省いています。*
+*Android16エミュレーターで録画し、ビルドの待ち時間を省いています。*
 
 ## 仕組み
 
@@ -29,7 +29,7 @@ fn view(s: &State) -> View<Msg> {
 
 どちらも共通のJavaScriptから画面の変更をFabricに伝えます。レイアウトはYogaが担当します。
 
-**実験的なプロジェクトです。** Expo SDK 58とReact Native 0.88.2を使い、Fabricの内部APIに依存しています。テスト環境はAndroid 16エミュレーターとiOSシミュレーターです。実機は未確認です。
+**実験的なプロジェクトです。** Expo SDK 58とReact Native 0.88.2を使い、Fabricの内部APIに依存しています。テスト環境は[Android7から17のエミュレーター](CONTRIBUTING.md#exercise-the-android-apps)とiOSシミュレーターです。実機は未確認です。
 
 ## iOSで動かす
 
@@ -52,10 +52,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.0
+npm install --save-exact oxide-native@0.2.1
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.0
+cargo add oxide-native@=0.2.1
 cargo add serde --features derive
 ```
 
@@ -63,7 +63,11 @@ cargo add serde --features derive
 2. [app.json](examples/counter/app.json)の`expo.plugins`に`"oxide-native"`を追加します。`package.json`の`main`を`index.js`にし、[カウンターの起動処理](examples/counter/index.js)と同じ方法でRustアプリを登録します。
 3. `npx oxide-native start --ios`または`npx oxide-native start --android`でビルドしてExpo Goを起動します。`generated/app.mjs`の生成だけなら`npx oxide-native build`を実行します。
 
-リリース版を作る場合は、Macで[iOS用のターゲット](#iosで動かす)を追加します。Androidでは`rustup target add aarch64-linux-android x86_64-linux-android`を実行します。ネイティブプロジェクトを生成済みの場合は、`npx expo prebuild --platform ios`または`npx expo prebuild --platform android`を再実行してプラグインを反映します。
+起動中はアプリとローカル依存先のRustコードや`Cargo.toml`を保存すると再ビルドします。`include_str!`や`include_bytes!`で埋め込んだファイルの変更も反映します。コンパイルに失敗しても、修正して保存すれば再試行できます。TypeScriptからは[起動と保存処理の型](packages/oxide-native/src/index.d.ts)を参照できます。
+
+[文言と文字サイズを変更し、ビルドエラー中もカウントを続けるデモ(23秒、MP4)](docs/assets/embedded-files.mp4?raw=true)
+
+リリース版を作る場合は、Macで[iOS用のターゲット](#iosで動かす)を追加します。Androidでは`rustup target add aarch64-linux-android x86_64-linux-android`を実行します。ネイティブプロジェクトを生成済みの場合は、`npx expo prebuild --platform ios --no-clean`または`npx expo prebuild --platform android --no-clean`を再実行してプラグインを反映します。
 
 [RustのAPIリファレンス](https://docs.rs/oxide-native/) | [コンテナでサンプルを動かす手順](#カウンターを動かす)
 
@@ -78,6 +82,7 @@ podman build -t localhost/oxide-native-dev containers
 podman run --rm --init -it --name oxide-native-dev --cpus=3 --device=/dev/kvm \
   --security-opt label=disable -v "$PWD:/work" -v "$PWD/.git:/work/.git:ro" \
   -v oxide-native-sdk:/opt/android-sdk-linux -v oxide-native-gradle:/root/.gradle \
+  -v "$PWD/containers/native-jobs.gradle:/root/.gradle/init.d/oxide-native.gradle:ro" \
   -v oxide-native-cargo:/root/.cargo/registry -v oxide-native-avd:/root/.android \
   localhost/oxide-native-dev nice -n 10 bash
 ```
@@ -93,10 +98,10 @@ export EXPO_NO_DEV_MENU=1
 npm start -- --localhost --android --port 8081 --max-workers 1
 ```
 
-Metroのログに`Android Bundled`と表示されたら、ホスト側の別のターミナルで次の2行を実行します。カウンターの+ボタンをタップし、画面を`counter.png`に保存します。
+Metroのログに`Android Bundled`と表示されたら、ホスト側の別のターミナルで次の2行を実行します。画面上の+ボタンを探してタップし、0から1に変わったことを確認して、画面を`counter.png`に保存します。
 
 ```sh
-podman exec oxide-native-dev adb -e shell input tap 320 660
+podman exec oxide-native-dev nice -n 10 node examples/counter/test/android.mjs --increment
 podman exec oxide-native-dev adb -e exec-out screencap -p > counter.png
 ```
 
@@ -116,16 +121,24 @@ npm run todo -- --localhost --android --port 8081 --max-workers 1
 
 両サンプルをターミナルから操作するには、[エミュレーターでのテスト手順](CONTRIBUTING.md#exercise-the-android-apps)を参照してください。
 
+## Catima Oxide
+
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.0で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+
+<a href="apps/catima/docs/demo.mp4?raw=true">
+  <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">
+  <img src="apps/catima/docs/detail.png" width="175" alt="カードの残高とメモ">
+  <img src="apps/catima/docs/qr.png" width="175" alt="店頭用のQRコード">
+</a>
+
+[Androidの操作動画(34秒、MP4)](apps/catima/docs/demo.mp4?raw=true) | [横画面の操作動画(18秒、MP4)](apps/catima/docs/demo-wide.mp4?raw=true) | [見本のカードで試す](apps/catima/#試す)
+
 ## リリース版をビルドする
 
-コンテナ内でCtrl+Cを押してMetroを止めます。カウンターは`npm run android`、ToDoアプリは`npm run android:todo`でビルドします。どちらのAPKにもarm64とx86_64用のライブラリが入り、サンプルのデバッグ用鍵で署名されます。
+コンテナ内でCtrl+Cを押してMetroを止めます。カウンターは`npm run android`、ToDoアプリは`npm run android:todo`でビルドします。どちらのAPKにもarm64とx86_64用のライブラリが入り、サンプルのデバッグ用鍵で署名されます。[arm64専用のAPKを試す手順](CONTRIBUTING.md#test-the-arm64-build)もあります。
 
 以前のプラグインでAndroidプロジェクトを生成済みの場合は、再ビルドの前に該当するサンプルのディレクトリで`npx expo prebuild --platform android --no-clean --no-install`を実行してください。
 
-## 参考にしたプロジェクト
-
-[blood-native](https://github.com/erkamyaman/blood-native)と[ng-native](https://github.com/coralogix/ng-native)はFabricを直接操作する方法を、[craby](https://github.com/leegeunhyeok/craby)はC++を介してRustとReact Nativeをつなぐ方法を示しています。
-
 ## ライセンス
 
-Copyright 2026 handakun. [MIT](LICENSE-MIT)または[Apache-2.0](LICENSE-APACHE)を選べます。
+Copyright 2026 handakun. oxide-nativeは[MIT](LICENSE-MIT)または[Apache-2.0](LICENSE-APACHE)を選べます。[Catima移植版](apps/catima/)は[GPL-3.0-or-later](apps/catima/LICENSE)です。

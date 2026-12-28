@@ -1,0 +1,54 @@
+{
+  "expo": {
+    "name": "Catima Oxide",
+    "slug": "catima-oxide",
+    "icon": "./assets/icon.png",
+    "version": "0.1.0",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "dev.oxidenative.catima"
+    },
+    "android": {
+      "package": "dev.oxidenative.catima",
+      "softwareKeyboardLayoutMode": "resize",
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.INTERNET",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.WRITE_SETTINGS"
+      ]
+    },
+    "plugins": [
+      "oxide-native",
+      ["expo-sharing", {
+        "android": {
+          "enabled": true,
+          "singleShareMimeTypes": [
+            "text/plain",
+            "image/*",
+            "application/pdf",
+            "application/zip",
+            "text/csv",
+            "text/comma-separated-values",
+            "application/json",
+            "application/vnd.apple.pkpass",
+            "application/vnd-com.apple.pkpass"
+          ]
+        }
+      }],
+      ["expo-camera", {
+        "cameraPermission": "カードの撮影とバーコードの読み取りにカメラを使用します。",
+        "microphonePermission": false,
+        "recordAudioAndroid": false
+      }],
+      ["expo-image-picker", {
+        "cameraPermission": "カードの撮影とバーコードの読み取りにカメラを使用します。",
+        "photosPermission": "会員証の写真を選択します。",
+        "microphonePermission": false
+      }]
+    ]
+  }
+}
