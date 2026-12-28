@@ -21,10 +21,27 @@ function presentation(fabric) {
   let wide;
   const inputs = new WeakSet();
   function fieldProps(props) {
-    return {
+    const field = {
       ...props,
       placeholderTextColor: dark ? 0xffc5aeb0 | 0 : 0xff695c5c | 0,
-      ...(Platform.OS === 'ios' && {keyboardAppearance: dark ? 'dark' : 'light'}),
+    };
+    if (Platform.OS !== 'ios') return field;
+    field.keyboardAppearance = dark ? 'dark' : 'light';
+
+    // 空のUITextViewは読み上げ名の後に案内文も読み上げる。
+    if (props.placeholder === '会員番号') field.placeholder = '例 0012-AB';
+    else if (props.placeholder === '空欄ならカード番号と同じ') field.accessibilityLabel = 'バーコードの値';
+    else return field;
+
+    // 連続入力で桁が抜けるのを防ぐため、番号欄はUITextViewで受けて改行キーで確定する。
+    return {
+      ...field,
+      multiline: true,
+      submitBehavior: 'blurAndSubmit',
+      keyboardType: 'numbers-and-punctuation',
+      autoCorrect: false,
+      spellCheck: false,
+      smartInsertDelete: false,
     };
   }
   const manager = {
@@ -33,7 +50,9 @@ function presentation(fabric) {
         return fabric.createNode(tag, name, root, {...props, backgroundColor: 0}, handle);
       if (name !== 'AndroidTextInput' && name !== 'RCTSinglelineTextInputView')
         return fabric.createNode(tag, name, root, props, handle);
-      const node = fabric.createNode(tag, name, root, fieldProps(props), handle);
+      const field = fieldProps(props);
+      const view = Platform.OS === 'ios' && field.multiline ? 'RCTMultilineTextInputView' : name;
+      const node = fabric.createNode(tag, view, root, field, handle);
       inputs.add(node);
       return node;
     },

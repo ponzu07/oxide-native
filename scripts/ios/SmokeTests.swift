@@ -88,31 +88,54 @@ final class SmokeTests: XCTestCase {
             find("削除").tap()
             find("タスクはまだありません")
         case "catima":
+            // 初回起動と再起動の直後は、ラベルが見えてもまだタップできないことがある。
+            func tapAfterLaunch(_ label: String) {
+                let button = find(label, timeout: 120)
+                XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 30), app.debugDescription)
+                button.tap()
+            }
             find("最初のカードを追加", timeout: 120)
-            find("＋ カードを追加").tap()
-            for (name, value) in [("店名またはカード名", "Bookshop"), ("会員番号", "000314159")] {
-                let field = app.textFields.matching(NSPredicate(format: "label == %@", name)).firstMatch
+            tapAfterLaunch("＋ カードを追加")
+            let fields = [
+                (app.textFields, "店名またはカード名", "Bookshop"),
+                (app.textViews, "会員番号", "000314159"),
+            ]
+            func editorField(_ inputs: XCUIElementQuery, _ name: String) -> XCUIElement {
+                let field = inputs.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
                 XCTAssertTrue(field.waitForExistence(timeout: 15), app.debugDescription)
+                return field
+            }
+            for (inputs, name, value) in fields {
+                let field = editorField(inputs, name)
                 field.tap()
                 // 直前の入力欄にフォーカスが残っている間は次の文字を送らない。
-                let focus = NSPredicate(format: "label == %@ AND hasKeyboardFocus == 1", name)
-                let focused = app.textFields.matching(focus).firstMatch
+                let focus = NSPredicate(format: "label BEGINSWITH %@ AND hasKeyboardFocus == 1", name)
+                let focused = inputs.matching(focus).firstMatch
                 if !focused.waitForExistence(timeout: 10) {
                     field.tap()
                     XCTAssertTrue(focused.waitForExistence(timeout: 10))
                 }
                 field.typeText(value)
+                // キー送信が終わっても、入力欄にはまだ途中の文字列が見えることがある。
+                if field.value as? String != value {
+                    let typed = NSPredicate(format: "label == %@ AND value == %@", name, value)
+                    let filled = inputs.matching(typed).firstMatch
+                    XCTAssertTrue(filled.waitForExistence(timeout: 5), app.debugDescription)
+                }
                 XCTAssertEqual(field.value as? String, value)
             }
             find("バーコード形式    なし  ›").tap()
             find("QRコード").tap()
+            for (inputs, name, value) in fields {
+                XCTAssertEqual(editorField(inputs, name).value as? String, value)
+            }
             find("保存").tap()
             find("000314159")
             find("☆").tap()
             find("★")
             app.terminate()
             try launch()
-            find("★ Bookshop", timeout: 120).tap()
+            tapAfterLaunch("★ Bookshop")
             find("QRコード を表示").tap()
             find("提示用バーコード")
             find("000314159")
