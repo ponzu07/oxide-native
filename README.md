@@ -50,10 +50,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.2
+npm install --save-exact oxide-native@0.2.3
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.2
+cargo add oxide-native@=0.2.3
 cargo add serde --features derive
 ```
 
@@ -61,7 +61,9 @@ cargo add serde --features derive
 2. Add `"oxide-native"` to `expo.plugins` in [app.json](examples/counter/app.json). Set `main` in `package.json` to `index.js` and use the [counter entry point](examples/counter/index.js) to register your Rust app.
 3. Run `npx oxide-native start --ios` or `npx oxide-native start --android` to build and launch Expo Go. To generate only `generated/app.mjs`, run `npx oxide-native build`.
 
-The CLI rebuilds when you save Rust code, `Cargo.toml` or files embedded with `include_str!` or `include_bytes!` in the app or its local dependencies. After a compiler error, fix the code and save again. The npm package includes [TypeScript declarations for registration and storage](packages/oxide-native/src/index.d.ts).
+Run `npx oxide-native doctor` from the app directory to check Rust and npm versions, Expo configuration and the WebAssembly target before building.
+
+The CLI rebuilds when you save Rust code, `Cargo.toml` or files embedded with `include_str!` or `include_bytes!` in the app or its local dependencies. If the first build fails, `start` waits for you to fix the Rust code and launches Expo when the build succeeds. The npm package includes [TypeScript declarations for registration and storage](packages/oxide-native/src/index.d.ts).
 
 [Watch the label and font size change, then keep counting through a failed build (23s MP4)](docs/assets/embedded-files.mp4?raw=true)
 
@@ -117,7 +119,7 @@ Change `48.0` to `96.0` in [the Rust view](examples/counter/src/lib.rs) and save
 
 ## Run the ToDo app
 
-[View the Android screenshot](docs/assets/tasks.png) | [Read the Rust app](examples/todo/src/lib.rs) | [See how SQLite is connected](examples/todo/index.js)
+[Add and edit with the keyboard (14s MP4)](docs/assets/todo-submit.mp4?raw=true) | [Android screenshot](docs/assets/tasks.png) | [Rust source](examples/todo/src/lib.rs) | [SQLite storage](examples/todo/index.js)
 
 In the [same container](#run-the-counter), stop Metro with Ctrl+C, then run the second example.
 
@@ -125,13 +127,25 @@ In the [same container](#run-the-counter), stop Metro with Ctrl+C, then run the 
 npm run todo -- --localhost --android --port 8081 --max-workers 1
 ```
 
-The Japanese-language example supports text input, scrolling, editing, completion filters and undoing the last deletion. Task titles and completion status survive restarts. Hot reload also preserves the draft, filter and last deleted task.
+Use the on-screen button or the keyboard's Return key to add or edit a task. You can scroll through the list, filter by completion and undo the last deletion. Task titles and completion status survive restarts. Hot reload also preserves the draft, filter and last deleted task.
+
+Use `.on_submit(message)` on `input` or `identifier_input` to handle the keyboard’s Done action. In ToDo, pressing Return sends the same message as tapping the button.
+
+```rust
+input(&s.draft, "New task", Msg::Type).on_submit(Msg::Submit)
+```
+
+When an edit only copies the field's text into a draft, return `Update::Draft` to skip rebuilding the list and serializing saved data. [ToDo](examples/todo/src/lib.rs) returns `Update::ViewOnly` for filters and `Update::Render` when saved data can change.
+
+ToDo shows 20 tasks initially. With `scroll(rows).on_end_reached(Msg::More)`, it adds another 20 as you approach the end. Filters and storage cover the full list.
+
+To switch storage locations during hot reload, pass the key used by your callbacks as the [storage adapter's `key`](packages/oxide-native/README.md#save-data-between-launches).
 
 See the [emulator tests](CONTRIBUTING.md#exercise-the-android-apps) to try both examples from the terminal.
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.1 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.2 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

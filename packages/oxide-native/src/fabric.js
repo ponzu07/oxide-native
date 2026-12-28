@@ -1,9 +1,11 @@
 'use strict';
 
+const {DOWN, MOVE, UP, CANCEL, CHANGE, SUBMIT, END_REACHED, SKIP_STORE} = require('./protocol');
+
 // Fabricの偶数タグを使い、開発用の画面が使う小さい番号を避ける。
 let nextTag = 1000000;
 
-const phases = {topTouchStart: 0, topTouchMove: 1, topTouchEnd: 2, topTouchCancel: 3};
+const phases = {topTouchStart: DOWN, topTouchMove: MOVE, topTouchEnd: UP, topTouchCancel: CANCEL};
 const center = {alignItems: 'center', justifyContent: 'center'};
 const alignments = ['center', 'flex-start', 'stretch'];
 const INPUT = 5;
@@ -80,13 +82,43 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
   let maxHeight = null;
 
   function onEvent(target, type, event) {
+    if (type === 'topScroll') {
+      if (!tree.scrolls.has(target)) return;
+      const offset = event.contentOffset?.y;
+      const content = event.contentSize?.height;
+      const height = event.layoutMeasurement?.height;
+      if (![offset, content, height].every(Number.isFinite) || height <= 0) return;
+      if (offset <= 0 || content <= height || content - offset > 2 * height) {
+        target.endHeight = undefined;
+      } else if (target.endHeight !== content) {
+        // 同じ位置で届く慣性スクロールの通知をまとめる。
+        target.endHeight = content;
+        dispatch(target.id, END_REACHED, 0, 0);
+      }
+      return;
+    }
     if (target && tree.inputs.get(target.id) === target) {
       if (!ios && type === 'topTouchEnd') {
         fabric.dispatchCommand(target.node, 'focus', []);
-      } else if (type === 'topChange' && event.eventCount > target.eventCount) {
+        return;
+      }
+      const submit = type === 'topSubmitEditing' && target.props.onSubmitEditing;
+      if (!submit && type !== 'topChange') return;
+      if (typeof event.text !== 'string' || event.eventCount < target.eventCount) return;
+      if (event.eventCount > target.eventCount) {
         target.eventCount = event.eventCount;
-        target.value = event.text;
-        dispatch(target.id, 4, event.text);
+        if (!submit || event.text !== target.value) {
+          target.value = event.text;
+          dispatch(target.id, CHANGE, event.text);
+          // Rustが入力を整形しても、端末が整形前の文字で決定を通知することがある。
+          target.unformatted = target.props.onSubmitEditing && target.value !== event.text ? event.text : undefined;
+        }
+      }
+      // Androidの決定通知には編集番号がない。編集後に戻した下書きへ古い決定を適用しない。
+      if (submit && (event.text === target.value || event.text === target.unformatted) &&
+          tree.inputs.get(target.id) === target && target.props.onSubmitEditing) {
+        target.unformatted = undefined;
+        dispatch(target.id, SUBMIT, 0, 0);
       }
       return;
     }
@@ -97,8 +129,8 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       ? type === 'topAccessibilityTap'
       : type === 'topClick' && !('pointerType' in event);
     if (activate && pointer === null) {
-      dispatch(id, 0, 0, 0);
-      dispatch(id, 2, 0, 0);
+      dispatch(id, DOWN, 0, 0);
+      dispatch(id, UP, 0, 0);
       return;
     }
     const phase = phases[type];
@@ -108,17 +140,17 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       ? event.changedTouches.find(t => t.target === event.target && (pointer === null || pointer === t.identifier))
       : event;
     if (!touch) return;
-    if (phase === 0) {
+    if (phase === DOWN) {
       if (pointer !== null) return;
       pointer = touch.identifier;
     } else if (pointer !== touch.identifier) {
       return;
     }
 
-    if (phase >= 2) pointer = null;
+    if (phase === UP || phase === CANCEL) pointer = null;
     if (!ios) {
-      if (phase < 2) fabric.dispatchCommand(node, 'hotspotUpdate', [touch.locationX, touch.locationY]);
-      if (phase !== 1) fabric.dispatchCommand(node, 'setPressed', [phase === 0]);
+      if (phase === DOWN || phase === MOVE) fabric.dispatchCommand(node, 'hotspotUpdate', [touch.locationX, touch.locationY]);
+      if (phase !== MOVE) fabric.dispatchCommand(node, 'setPressed', [phase === DOWN]);
     }
     dispatch(id, phase, touch.pageX, touch.pageY);
   }
@@ -126,6 +158,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
   function setValue(item, text) {
     // 変換中の文字を書き戻すと、変換やカーソル位置が失われる。
     if (item.value === text) return false;
+    item.unformatted = undefined;
     item.value = text;
     const props = {text, mostRecentEventCount: item.eventCount};
     item.node = fabric.cloneNodeWithNewProps(item.node, props);
@@ -138,6 +171,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
   function build(rootTag, input) {
     const texts = new Map();
     const buttons = new Set();
+    const scrolls = new Set();
     const inputs = new Map();
 
     function previousChild(parent, kind, key) {
@@ -224,9 +258,13 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     }
 
     function readView(parent) {
-      const code = input.number();
+      // 決定キーと末尾へのスクロールは、操作を登録した要素だけが通知する。
+      const encoded = input.number();
+      const action = encoded >= 20;
+      const code = action ? encoded - 20 : encoded;
       const extended = code >= 10;
       const kind = extended ? code - 10 : code;
+      if (action && kind !== 6 && !isInput(kind)) throw new Error('Unknown oxide-native view');
       const id = input.number();
       const {padding, gap, layout, label, align} = readStyle(input, extended);
       if (parent === root && (layout.flex || kind === 6)) layout.alignSelf = 'stretch';
@@ -238,8 +276,15 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
             flexShrink: 1,
             overflow: 'scroll',
             ...(ios && {keyboardDismissMode: 'on-drag'}),
+            ...(action && {onScroll: true, scrollEventThrottle: 64}),
             ...layout,
           }, kind, input.number());
+          if (action) {
+            parent.id = id;
+            scrolls.add(parent);
+          } else {
+            parent.endHeight = undefined;
+          }
         }
         // Androidのスクロール領域は、すべての行を包む子ビューを1つ必要とする。
         const group = add(parent, scroll && ios ? 'RCTScrollContentView' : 'RCTView', {
@@ -254,6 +299,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         return;
       }
       if (isInput(kind)) {
+        const submit = action;
         const value = input.string();
         const placeholder = input.string();
         const identifier = kind === IDENTIFIER;
@@ -265,8 +311,9 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           ...((ios || identifier) && {accessibilityLabel, autoCapitalize: 'none'}),
           ...(identifier && {autoCorrect: false}),
           // iOSで番号を続けて入力すると桁が抜けるため、UITextViewで受けて改行キーで確定する。
+          ...(submit && {onSubmitEditing: true, returnKeyType: 'done'}),
+          ...((submit || (ios && identifier)) && {submitBehavior: 'blurAndSubmit'}),
           ...(ios && identifier && {
-            submitBehavior: 'blurAndSubmit',
             keyboardType: 'numbers-and-punctuation',
             spellCheck: false,
             smartInsertDelete: false,
@@ -333,7 +380,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     readView(root);
     if (inputs.size) attachFields();
     assemble(root);
-    return {root, texts, buttons, inputs};
+    return {root, texts, buttons, inputs, scrolls};
   }
 
   function update(input) {
@@ -361,11 +408,14 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     return true;
   }
 
-  function render(rootTag, changes) {
-    if (!changes.length) return;
-    const input = reader(changes);
-    if (changes[0] === 1) {
+  function render(rootTag, changes, reset = false) {
+    const offset = changes[0] === SKIP_STORE ? 1 : 0;
+    if (changes.length === offset) return;
+    const input = reader(changes, offset);
+    if (changes[offset] === 1) {
       input.number();
+      // 保存先が変わったら、古い入力欄に遅れて届く通知を新しい画面に渡さない。
+      if (reset) tree = undefined;
       tree = build(rootTag, input);
       pointer = null;
       fabric.registerEventHandler(onEvent);
@@ -383,8 +433,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
   return {render, fitKeyboard};
 }
 
-function reader(changes) {
-  let offset = 0;
+function reader(changes, offset) {
   function number() {
     if (offset >= changes.length) throw new Error('Incomplete oxide-native changes');
     return changes[offset++];

@@ -90,13 +90,15 @@ async function boot(
       for (const type of ['topTouchStart', 'topTouchEnd'])
         manager.emit(match.handle, type, {identifier: 1, pageX: 2, pageY: 3});
     },
-    type(placeholder, ...values) {
-      const node = nodes(screen).find(n => n.props.placeholder === placeholder);
-      assert.ok(node, '入力欄が見つかりません ' + placeholder);
+    type(label, ...values) {
+      const node = nodes(screen).find(n => n.props.editable && (n.props.accessibilityLabel ?? n.props.placeholder) === label);
+      assert.ok(node, '入力欄が見つかりません ' + label);
+      const number = label === '会員番号' || label === 'バーコードの値';
       if (platform === 'ios') {
-        assert.equal(node.name, 'RCTSinglelineTextInputView');
-        assert.equal(node.props.accessibilityLabel, placeholder);
+        assert.equal(node.name, number ? 'RCTMultilineTextInputView' : 'RCTSinglelineTextInputView');
+        assert.equal(node.props.accessibilityLabel, label);
       }
+      if (number) assert.equal(node.props.autoCorrect, false);
       // 同じ入力欄に届く連続した通知を、途中の再描画後も送り続ける。
       for (const text of values)
         manager.emit(node.handle, 'topChange', {text, eventCount: node.handle.eventCount + 1});

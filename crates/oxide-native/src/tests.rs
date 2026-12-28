@@ -2,7 +2,7 @@ use crate::{prelude::*, runtime};
 
 #[test]
 fn unchanged_screen_replaces_the_message_without_rendering() {
-    let mut app = runtime::<_, _, ()>(
+    let mut app = runtime::<_, _, (), _>(
         |state: &mut u32, msg| *state = msg,
         |state| button("Next", state + 1),
         None,
@@ -17,6 +17,24 @@ fn unchanged_screen_replaces_the_message_without_rendering() {
     assert_eq!(app.state(), b"2");
     assert_eq!(app.store(), 0);
     assert!(app.state().is_empty());
+}
+
+#[test]
+fn view_only_keeps_text_patches_and_skips_storage() {
+    let mut app = runtime::<u32, _, (), _>(
+        |page, next| {
+            *page = next;
+            Update::ViewOnly
+        },
+        |page| col([text(page), button("Next", page + 1)]),
+        None,
+    );
+    app.start();
+    for &digit in b"12" {
+        app.event(3, 0, 0., 0.);
+        app.event(3, 2, 0., 0.);
+        assert_eq!(app.output(), [4., 2., 2., 1., f64::from(digit)]);
+    }
 }
 
 #[test]
@@ -61,7 +79,7 @@ fn structural_changes_replace_pending_text_patches() {
 
 #[test]
 fn incompatible_snapshot_reports_failure() {
-    let mut app = runtime::<_, _, ()>(|state: &mut u32, ()| *state += 1, |s| text(*s), None);
+    let mut app = runtime::<_, _, (), _>(|state: &mut u32, ()| *state += 1, |s| text(*s), None);
     app.start();
     app.input(2).copy_from_slice(b"{}");
     assert_eq!(app.restore(2), 0);
@@ -136,8 +154,87 @@ fn changing_the_input_kind_label_or_hint_rebuilds_the_field() {
 }
 
 #[test]
+fn submit_uses_the_current_action_and_cancels_a_pending_press() {
+    let mut app = runtime::<u32, u32, (), _>(
+        |value, msg| *value = msg,
+        |value| {
+            col([
+                input("", "名前", |_| 10).on_submit(value + 1),
+                identifier_input("", "番号", "例", |_| 20).on_submit(value + 2),
+                input("", "メモ", |_| 30),
+                button("消去", 0),
+            ])
+        },
+        None,
+    );
+    app.start();
+    app.event(5, 0, 0., 0.);
+    assert_eq!(app.event(2, 5, 0., 0.), 0);
+    app.event(5, 2, 0., 0.);
+    app.event(3, 5, 0., 0.);
+    app.event(2, 0, 0., 0.);
+    app.event(2, 2, 0., 0.);
+    for id in [0, 1, 4, 5, 6] {
+        app.event(id, 5, 0., 0.);
+    }
+    app.save();
+    assert_eq!(app.state(), b"3");
+}
+
+#[test]
+fn reaching_the_end_uses_the_latest_message_for_the_target_list() {
+    let mut app = runtime::<u32, u32, (), _>(
+        |state, value| *state = value,
+        |state| {
+            let mut list = scroll([text("項目")]).scroll_key(3);
+            if *state < 2 {
+                list = list.on_end_reached(state + 1);
+            }
+            col([list, scroll([text("別の一覧")])])
+        },
+        None,
+    );
+    app.start();
+    assert_eq!(app.output()[7], 26.);
+    for id in [0, 1, 3, 4, 5, 6] {
+        assert_eq!(app.event(id, 6, 0., 0.), 0);
+    }
+    assert_eq!(app.event(2, 5, 0., 0.), 0);
+    assert_eq!(app.event(2, 6, 0., 0.), 0);
+    app.save();
+    assert_eq!(app.state(), b"1");
+    assert_ne!(app.event(2, 6, 0., 0.), 0);
+    assert_eq!(app.output()[7], 6.);
+    assert_eq!(app.event(2, 6, 0., 0.), 0);
+    app.save();
+    assert_eq!(app.state(), b"2");
+}
+
+#[test]
+fn changing_submit_support_rebuilds_the_field_but_changing_the_message_does_not() {
+    let mut output = Vec::new();
+    for (number, kind) in [(false, 5.), (true, 17.)] {
+        let field = || {
+            if number {
+                identifier_input("a", "ID", "b", |s| s).bold()
+            } else {
+                input("a", "b", |s| s)
+            }
+        };
+        let submitting = field().on_submit("送信".into());
+        submitting.encode(Some(&field()), &mut output);
+        assert_eq!(&output[..2], &[1., kind + 20.]);
+        field().encode(Some(&submitting), &mut output);
+        assert_eq!(&output[..2], &[1., kind]);
+        let changed = field().on_submit("変更".into());
+        changed.encode(Some(&submitting), &mut output);
+        assert!(output.is_empty());
+    }
+}
+
+#[test]
 fn native_edits_are_not_echoed_but_a_reset_clears_the_field() {
-    let mut app = runtime::<String, String, ()>(
+    let mut app = runtime::<String, String, (), _>(
         |value, msg| *value = msg,
         |value| {
             col([
@@ -164,7 +261,8 @@ fn native_edits_are_not_echoed_but_a_reset_clears_the_field() {
 
 #[test]
 fn rejected_input_restores_the_previous_value() {
-    let mut app = runtime::<String, String, ()>(|_, _| {}, |value| input(value, "", |s| s), None);
+    let mut app =
+        runtime::<String, String, (), _>(|_, _| {}, |value| input(value, "", |s| s), None);
     app.start();
     app.input(1)[0] = b'a';
     assert_eq!(app.change(0, 1), 0);
@@ -177,10 +275,69 @@ fn rejected_input_restores_the_previous_value() {
 }
 
 #[test]
+fn drafts_skip_the_view_until_an_action_needs_its_latest_message() {
+    use std::cell::Cell;
+    thread_local! {
+        static VIEWS: Cell<usize> = const { Cell::new(0) };
+    }
+    #[derive(Clone)]
+    enum Msg {
+        Type(String),
+        Save(String),
+    }
+    type State = (String, String);
+    let mut app = runtime::<State, Msg, String, _>(
+        |s, msg| {
+            match msg {
+                Msg::Type(value) => s.0 = value,
+                Msg::Save(value) => {
+                    s.0.clear();
+                    s.1 = value;
+                }
+            }
+            // 決定キーやボタンは戻り値にかかわらず画面に反映される。
+            Update::Draft
+        },
+        |s| {
+            VIEWS.set(VIEWS.get() + 1);
+            col([
+                input(&s.0, "名前", Msg::Type).on_submit(Msg::Save(s.0.clone())),
+                button("保存", Msg::Save(s.0.clone())),
+                text(&s.1),
+            ])
+        },
+        Some((|s| &s.1, |v| (String::new(), v))),
+    );
+    app.start();
+    for (index, word) in ["日曜", "月曜"].into_iter().enumerate() {
+        let before = VIEWS.get();
+        for value in ["仮", word] {
+            let len = value.len() as u32;
+            app.input(len).copy_from_slice(value.as_bytes());
+            assert_eq!(app.change(2, len), 1);
+            assert_eq!(app.output(), [4.]);
+        }
+        assert_eq!(VIEWS.get(), before);
+        if index == 0 {
+            app.event(2, 5, 0., 0.);
+        } else {
+            app.event(3, 0, 0., 0.);
+            app.event(3, 2, 0., 0.);
+        }
+        assert_eq!(&app.output()[..3], &[3., 2., 0.]);
+        app.store();
+        assert_eq!(app.state(), format!("\"{word}\"").as_bytes());
+    }
+}
+
+#[test]
 fn only_hot_reload_preserves_the_draft() {
     type State = (Vec<u32>, String);
-    let mut app = runtime::<State, String, Vec<u32>>(
-        |state, msg| state.1 = msg,
+    let mut app = runtime::<State, String, Vec<u32>, _>(
+        |state, msg| {
+            state.1 = msg;
+            Update::Draft
+        },
         |s| input(&s.1, "", |s| s),
         Some((|s| &s.0, |items| (items, String::new()))),
     );
@@ -208,7 +365,7 @@ fn only_hot_reload_preserves_the_draft() {
 #[test]
 fn shorter_snapshots_never_include_old_or_partial_json() {
     type State = std::collections::BTreeMap<(i32, i32), i32>;
-    let mut app = runtime::<State, (), State>(
+    let mut app = runtime::<State, (), State, _>(
         |state, ()| {
             state.insert((1, 2), 3);
         },

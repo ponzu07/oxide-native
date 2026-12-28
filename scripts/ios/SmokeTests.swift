@@ -41,8 +41,8 @@ final class SmokeTests: XCTestCase {
             XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
 
             // Expo Goの起動直後は、入力欄が見えてもキーボードの準備が終わっていない。
+            let focused = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
             func focusField() {
-                let focused = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
                 if focused.exists { return }
                 field.tap()
                 if !focused.waitForExistence(timeout: 10) {
@@ -51,6 +51,26 @@ final class SmokeTests: XCTestCase {
                 }
             }
 
+            func submit() {
+                field.typeText("\n")
+                XCTAssertTrue(focused.wait(for: \.exists, toEqual: false, timeout: 10), app.debugDescription)
+            }
+
+            focusField()
+            field.typeText("1")
+            XCTAssertEqual(field.value as? String, "1")
+            find("追加").tap()
+            find("1")
+            find("編集").tap()
+            find("保存")
+            focusField()
+            field.typeText("2")
+            XCTAssertEqual(field.value as? String, "12")
+            find("保存").tap()
+            find("12")
+            find("削除").tap()
+            find("タスクはまだありません")
+
             focusField()
             var title = ""
             for digit in "314159" {
@@ -58,7 +78,7 @@ final class SmokeTests: XCTestCase {
                 title.append(digit)
                 XCTAssertEqual(field.value as? String, title)
             }
-            find("追加").tap()
+            submit()
             find(title)
             find("編集").tap()
             find("保存")
@@ -67,7 +87,7 @@ final class SmokeTests: XCTestCase {
             field.typeText("2")
             title += "2"
             XCTAssertEqual(field.value as? String, title)
-            find("保存").tap()
+            submit()
             find(title)
             find("○").tap()
             find("✓")

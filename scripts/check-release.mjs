@@ -45,10 +45,10 @@ assert.equal(publication.integrity, tarball.integrity, 'npmで公開予定の内
 const files = tarball.files.map(file => file.path);
 for (const path of [
   npmPackage.main, npmPackage.types, npmPackage.bin['oxide-native'], 'app.plugin.js', 'react-native.config.js',
-  'src/converted.js', 'src/fabric.js', 'src/session.js',
+  'src/converted.js', 'src/fabric.js', 'src/protocol.js', 'src/session.js',
   'scripts/android.js', 'scripts/cargo.js', 'android/CMakeLists.txt', 'android/OxideNative.cpp',
   'android/OxideNative.h', 'android/specs/NativeOxide.ts', 'README.md',
-  'scripts/ios.js', 'scripts/watch.js', 'ios/OxideNativeProvider.mm', 'OxideNative.podspec',
+  'scripts/ios.js', 'scripts/watch.js', 'scripts/doctor.js', 'ios/OxideNativeProvider.mm', 'OxideNative.podspec',
 ]) assert.ok(files.includes(path), `npmの配布物に${path}がありません`);
 
 const cargoArgs = ['--locked', '--package', crate.name, '--allow-dirty'];

@@ -3,6 +3,7 @@
 
 const {execFileSync, spawn} = require('node:child_process');
 const {existsSync, mkdirSync, renameSync, writeFileSync} = require('node:fs');
+const {createRequire} = require('node:module');
 const path = require('node:path');
 const {gzipSync} = require('node:zlib');
 const {buildLibrary} = require('./cargo');
@@ -24,32 +25,40 @@ function build() {
   return {sources, wasm};
 }
 
-function start(inputs) {
+function start() {
+  const fromApp = createRequire(path.resolve('package.json'));
+  const cli = path.join(path.dirname(fromApp.resolve('expo/package.json')), 'bin/cli');
   const workspace = execFileSync('cargo', ['locate-project', '--workspace', '--message-format', 'plain'],
     {encoding: 'utf8'}).trim();
-  const watcher = watchSources(inputs, workspace, build);
-  const cli = path.join(path.dirname(require.resolve('expo/package.json')), 'bin/cli');
-  const child = spawn(process.execPath, [cli, 'start', '--go', ...process.argv.slice(3)], {
-    stdio: 'inherit',
-  });
-  child.on('exit', (code) => {
-    watcher.close();
-    process.exitCode = code ?? 1;
+  const watcher = watchSources(workspace, build, {
+    failFast: !!process.env.CI && process.env.CI !== 'false',
+    onReady() {
+      const child = spawn(process.execPath, [cli, 'start', '--go', ...process.argv.slice(3)], {
+        stdio: 'inherit',
+      });
+      child.on('error', error => console.error(error.message));
+      child.on('close', code => {
+        watcher.close();
+        process.exitCode = code ?? 1;
+      });
+    },
   });
 }
 
 const command = process.argv[2];
+const usage = 'Usage: oxide-native build | start [Expo options] | doctor';
 if (command === '--version' || command === '-v') {
   console.log(require('../package.json').version);
 } else if (command === '--help' || command === '-h') {
-  console.log('Usage: oxide-native build | start [Expo options]');
+  console.log(usage);
+  console.log('  doctor  Check installed versions, Expo configuration and Rust targets offline.');
+} else if (command === 'doctor' && process.argv.length === 3) {
+  process.exitCode = require('./doctor').doctor();
 } else if (!['build', 'start'].includes(command)) {
-  console.error('Usage: oxide-native build | start [Expo options]');
+  console.error(usage);
   process.exitCode = 1;
 } else if (!existsSync('Cargo.toml')) {
   console.error('Run oxide-native in the app directory containing Cargo.toml.');
   process.exitCode = 1;
-} else {
-  const inputs = build();
-  if (command === 'start') start(inputs);
-}
+} else if (command === 'start') start();
+else build();

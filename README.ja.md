@@ -52,10 +52,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.2
+npm install --save-exact oxide-native@0.2.3
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.2
+cargo add oxide-native@=0.2.3
 cargo add serde --features derive
 ```
 
@@ -63,7 +63,9 @@ cargo add serde --features derive
 2. [app.json](examples/counter/app.json)の`expo.plugins`に`"oxide-native"`を追加します。`package.json`の`main`を`index.js`にし、[カウンターの起動処理](examples/counter/index.js)と同じ方法でRustアプリを登録します。
 3. `npx oxide-native start --ios`または`npx oxide-native start --android`でビルドしてExpo Goを起動します。`generated/app.mjs`の生成だけなら`npx oxide-native build`を実行します。
 
-起動中はアプリとローカル依存先のRustコードや`Cargo.toml`を保存すると再ビルドします。`include_str!`や`include_bytes!`で埋め込んだファイルの変更も反映します。コンパイルに失敗しても、修正して保存すれば再試行できます。TypeScriptからは[起動と保存処理の型](packages/oxide-native/src/index.d.ts)を参照できます。
+アプリのディレクトリで`npx oxide-native doctor`を実行すると、Rustとnpmの版違い、Expoの設定漏れ、WebAssemblyの準備不足をビルド前に確認できます。
+
+起動中はアプリとローカル依存先のRustコードや`Cargo.toml`を保存すると再ビルドします。`include_str!`や`include_bytes!`で埋め込んだファイルの変更も反映します。`start`は初回のコンパイルに失敗しても修正を待ち、成功するとExpoを起動します。TypeScriptからは[起動と保存処理の型](packages/oxide-native/src/index.d.ts)を参照できます。
 
 [文言と文字サイズを変更し、ビルドエラー中もカウントを続けるデモ(23秒、MP4)](docs/assets/embedded-files.mp4?raw=true)
 
@@ -119,7 +121,7 @@ podman exec oxide-native-dev adb -e exec-out screencap -p > counter.png
 
 ## ToDoアプリを動かす
 
-[Androidの画面](docs/assets/tasks.png) | [Rustのソース](examples/todo/src/lib.rs) | [SQLiteへの保存処理](examples/todo/index.js)
+[決定キーで追加・編集する動画(14秒)](docs/assets/todo-submit.mp4?raw=true) | [Androidの画面](docs/assets/tasks.png) | [Rustのソース](examples/todo/src/lib.rs) | [SQLiteへの保存処理](examples/todo/index.js)
 
 [カウンターと同じコンテナ](#カウンターを動かす)でCtrl+Cを押してMetroを止め、次のコマンドを実行します。
 
@@ -127,13 +129,25 @@ podman exec oxide-native-dev adb -e exec-out screencap -p > counter.png
 npm run todo -- --localhost --android --port 8081 --max-workers 1
 ```
 
-タスクの入力と編集、一覧のスクロール、完了状態での絞り込み、直前の削除の取り消しを試せます。タスク名と完了状態はアプリを再起動しても残ります。ホットリロードでは下書き、絞り込み、直前に削除したタスクも引き継ぎます。
+タスクの追加と編集は、画面のボタンかキーボードの決定キーで確定します。一覧をスクロールしたり、完了状態で絞り込んだり、直前の削除を取り消したりできます。タスク名と完了状態は再起動後も残ります。ホットリロードでは下書き、絞り込み、直前に削除したタスクも引き継ぎます。
+
+`input`と`identifier_input`に決定キーの操作を指定できます。ToDoではボタンと同じメッセージを送ります。
+
+```rust
+input(&s.draft, "新しいタスク", Msg::Type).on_submit(Msg::Submit)
+```
+
+[ToDoの更新処理](examples/todo/src/lib.rs)では、入力をそのまま下書きに入れるときに`Update::Draft`を返し、一覧の再構築と保存用JSONの作成を省きます。絞り込みなど画面だけが変わるときは`Update::ViewOnly`、保存内容も変わるときは`Update::Render`を返します。
+
+ToDoは最初に20件を表示します。`scroll(rows).on_end_reached(Msg::More)`で末尾が近づいたことを受け取り、続きの20件を表示します。絞り込みと保存は全件が対象です。
+
+開発中に[保存先を切り替える](docs/DESIGN.md#保存と再読み込み)ときは、読み書きに使うキーを`register`の第2引数の`key`にも指定します。
 
 両サンプルをターミナルから操作するには、[エミュレーターでのテスト手順](CONTRIBUTING.md#exercise-the-android-apps)を参照してください。
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.1で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.2で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

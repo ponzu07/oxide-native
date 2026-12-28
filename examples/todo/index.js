@@ -4,6 +4,7 @@ const {register} = require('oxide-native');
 
 const key = 'oxide-todo.tasks.v1';
 register(__DEV__ ? require('./generated/app.mjs') : null, {
+  key,
   read: () => storage.getItemSync(key),
   write: (json) => storage.setItemSync(key, json),
   onError(action) {

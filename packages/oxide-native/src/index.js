@@ -1,6 +1,6 @@
 'use strict';
 
-const {AppRegistry, Dimensions, Keyboard, Platform} = require('react-native');
+const {AppRegistry, AppState, Dimensions, Keyboard, Platform} = require('react-native');
 const {createRenderer} = require('./fabric');
 const {createSession} = require('./session');
 
@@ -16,7 +16,7 @@ exports.register = function register(wasm, storage) {
   // Metroで更新したコードを、次に画面を開くときにも使う。
   entry = {app, storage};
   if (__DEV__ && active) {
-    active.session.replace(app);
+    active.session.replace(app, storage ?? null);
     return;
   }
   AppRegistry.registerRunnable('main', mount);
@@ -28,9 +28,16 @@ function mount({rootTag}) {
   const renderer = createRenderer((...args) => {
     if (active.session === session) session.dispatch(...args);
   }, globalThis.nativeFabricUIManager, Platform.OS);
-  const session = createSession(entry.app, entry.storage, changes => renderer.render(rootTag, changes));
+  const session = createSession(entry.app, entry.storage, (changes, reset) => renderer.render(rootTag, changes, reset));
   active = {rootTag, session, subscriptions: []};
   session.start();
+
+  // 開発中は再読み込みで保存処理を後から追加できる。
+  if (__DEV__ || entry.storage) {
+    active.subscriptions.push(AppState.addEventListener('change', state => {
+      if (state === 'background' && active.session === session) session.retry();
+    }));
+  }
 
   // Android版のExpo Goはキーボードの高さを余白に含める。
   const ios = Platform.OS === 'ios';
@@ -38,10 +45,10 @@ function mount({rootTag}) {
   function fit(height) {
     if (active.session === session) renderer.fitKeyboard(rootTag, height > 0 ? height : null);
   }
-  active.subscriptions = [
+  active.subscriptions.push(
     Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', ({endCoordinates}) => {
       fit(ios ? endCoordinates.screenY : Dimensions.get('screen').height - endCoordinates.height);
     }),
     Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => fit(null)),
-  ];
+  );
 }

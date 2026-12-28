@@ -8,6 +8,7 @@
   "scripts": {
     "check": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && npm test",
     "check:release": "node scripts/check-release.mjs",
+    "check:ios-libs": "node scripts/check-ios-libs.mjs",
     "start": "npm start -w examples/counter --",
     "build:js": "npm run build:js -w examples/counter",
     "android": "npm run android -w examples/counter",
@@ -15,6 +16,7 @@
     "ios:todo": "npm run ios -w examples/todo",
     "test": "cargo test --workspace && npm run build:js --workspaces --if-present && node --test --test-concurrency=1 packages/oxide-native/test/*.test.js examples/*/test/*.test.js",
     "bench": "npm run bench -w examples/counter",
+    "bench:todo": "npm run bench -w examples/todo",
     "todo": "npm start -w examples/todo --",
     "android:todo": "npm run android -w examples/todo"
   },

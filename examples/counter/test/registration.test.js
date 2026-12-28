@@ -18,6 +18,12 @@ test('再読み込み後の画面は新しいコードを使い、閉じた画�
   });
   require.cache[rn] = {loaded: true, exports: {
     AppRegistry: {registerRunnable(name, run) { assert.equal(name, 'main'); launch = run; }},
+    AppState: {addEventListener(name, fn) {
+      assert.equal(name, 'change');
+      assert.ok(!listeners.has(name));
+      listeners.set(name, fn);
+      return {remove: () => listeners.delete(name)};
+    }},
     Keyboard: {addListener(name, fn) {
       assert.ok(!listeners.has(name));
       listeners.set(name, fn);

@@ -38,25 +38,39 @@ async function restart(ready) {
 
 const app = find('マイタスク').package;
 const display = process.argv.includes('--display');
+const submit = process.argv.includes('--submit');
 if (display) assert.equal(app, 'dev.oxidenative.todo', '表示設定の変更にはAPKを使用してください');
+
+async function confirm(label, value) {
+  if (submit) {
+    shell('input', 'keyevent', 'KEYCODE_ENTER');
+  } else {
+    items = await screen(label, nodes => nodes.some(n => n.class === 'android.widget.EditText' && n.text === value));
+    press(label);
+  }
+}
+
 const title = 'Test' + Date.now();
 const field = find('新しいタスク');
 assert.equal(field.class, 'android.widget.EditText');
 shell('input', 'tap', field.x, field.y);
 await wait(800);
 shell('input', 'text', title);
-await wait(300);
-press('追加');
+await confirm('追加', title);
 items = await screen(title, buttonFor('編集', title));
-console.log(app, '追加');
+console.log(app, submit ? '決定キーで追加' : 'ボタンで追加');
 press('編集', title);
 items = await screen('保存');
-assert.equal(find(title).class, 'android.widget.EditText');
+const editor = find(title);
+assert.equal(editor.class, 'android.widget.EditText');
+if (editor.focused !== 'true') {
+  shell('input', 'tap', editor.x, editor.y);
+  items = await screen('保存', nodes => nodes.some(n => n.text === title && n.focused === 'true'));
+}
 shell('input', 'keyevent', 'KEYCODE_MOVE_END');
 shell('input', 'text', 'X');
-await wait(300);
-press('保存');
 const edited = title + 'X';
+await confirm('保存', edited);
 items = await screen(edited, buttonFor('○', edited));
 press('○', edited);
 items = await screen('✓', buttonFor('✓', edited));
@@ -65,7 +79,7 @@ const missing = nodes => !nodes.some(n => n.text === edited);
 items = await screen('マイタスク', missing);
 press('完了');
 items = await screen(edited, buttonFor('✓', edited));
-console.log(app, '編集・完了・絞り込み');
+console.log(app, submit ? '決定キーで編集・完了・絞り込み' : 'ボタンで編集・完了・絞り込み');
 await restart(buttonFor('✓', edited));
 press('✓', edited);
 items = await screen('○', buttonFor('○', edited));
