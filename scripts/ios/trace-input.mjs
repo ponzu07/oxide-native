@@ -14,6 +14,9 @@ function insert(file, before, after) {
 writeFileSync('apps/catima/lib/observe-test.js', String.raw`
 const db = require('expo-sqlite').openDatabaseSync('oxide-lengths.db');
 db.execSync('CREATE TABLE IF NOT EXISTS samples(id INTEGER PRIMARY KEY, line TEXT)');
+db.execSync('CREATE TABLE IF NOT EXISTS launches(id INTEGER PRIMARY KEY)');
+const boot = db.runSync('INSERT INTO launches DEFAULT VALUES').lastInsertRowId;
+const group = ['default', 'literal', 'numbers'][(boot - 1) % 3];
 const started = Date.now();
 let pending = [];
 function flush() {
@@ -25,15 +28,32 @@ function trace(...items) {
   if (!pending.length) setTimeout(flush, 300);
   pending.push([Date.now()-started, ...items]);
 }
-trace('start');
+trace.group = group;
+trace('start', boot, group);
 module.exports = trace;
 `, {flag: 'wx'});
 
 const view = 'apps/catima/lib/presentation.js';
 const ctrl = 'apps/catima/lib/controller.js';
-for (const file of [view, ctrl]) {
+const storage = 'apps/catima/lib/storage.js';
+for (const file of [view, ctrl, storage]) {
   insert(file, "'use strict';", "'use strict';\nconst trace = require('./observe-test');");
 }
+insert(view, 'const node = fabric.createNode(tag, name, root, fieldProps(props), handle);', `
+      const field = fieldProps(props);
+      if (props.placeholder === '会員番号' && trace.group !== 'default') {
+        field.autoCorrect = false;
+        field.spellCheck = false;
+        field.smartInsertDelete = false;
+        if (trace.group === 'numbers') field.keyboardType = 'numbers-and-punctuation';
+      }
+      const node = fabric.createNode(tag, name, root, field, handle);`);
+insert(storage, 'revision++;', `revision++;
+      if (wallet.cards.length === 1) {
+        const row = db.getFirstSync('SELECT body FROM wallet WHERE id = 1');
+        const saved = JSON.parse(row.body).cards[0].cardid;
+        trace('sqlite', trace.group, saved.length, saved === '000314159', saved === '0');
+      }`);
 insert(view, 'registerEventHandler: (...args) => fabric.registerEventHandler(...args),', `
     registerEventHandler: handler => fabric.registerEventHandler((target, type, payload) => {
       if (target?.kind === 5 && !type.startsWith('topTouch')) {
@@ -68,7 +88,7 @@ const fill = test.slice(start, after).replace('XCTAssertEqual(field.value as? St
                 if actual != value { errors += 1 }`);
 writeFileSync(file, test.slice(0, start) + `
             var errors = 0
-            let rounds = 16
+            let rounds = 30
             for round in 1...rounds {
                 print("OXIDE_ROUND", round)
 ${fill}
