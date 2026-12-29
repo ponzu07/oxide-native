@@ -23,6 +23,10 @@ Use [`identifier_input`](https://github.com/ponzu07/oxide-native#membership-numb
 
 Use `.on_submit(message)` on `input` or `identifier_input` to handle the keyboard's Done action in Rust. Moving focus to another field does not submit.
 
+## Accessible buttons
+
+The [development version of ToDo](https://github.com/ponzu07/oxide-native#accessible-buttons-in-a-list) shows how to give each action a distinct screen reader label and expose checkbox, selection and disabled states from Rust.
+
 ## Hot reload
 
 `oxide-native start` watches Rust files and Cargo manifests in the app and its local dependencies. It also rebuilds when you edit a file embedded with `include_str!` or `include_bytes!`. If the file is missing, adding it triggers a retry, even outside `src`. The last working build stays on screen while you fix compiler errors.

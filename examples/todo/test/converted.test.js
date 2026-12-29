@@ -25,6 +25,13 @@ function screen(platform) {
   };
   const nodes = (node) => [node, ...node.children.flatMap(nodes)];
   const field = () => nodes(frame).find(n => n.props.editable).handle;
+  function button(label, index = 0) {
+    const match = nodes(frame).filter(n =>
+      ['checkbox', 'button'].includes(n.props.accessibilityRole) &&
+      n.children[0].children[0].props.text === label)[index];
+    assert.ok(match, label);
+    return match;
+  }
   return {
     fabric,
     pendingChange(text) {
@@ -32,10 +39,15 @@ function screen(platform) {
       const eventCount = target.eventCount + 1;
       return () => emit(target, 'topChange', {text, eventCount});
     },
-    tap(label, index = 0) {
-      const button = nodes(frame).filter(n => n.props.accessibilityLabel === label)[index];
-      assert.ok(button, label);
-      emit(button.handle, platform === 'ios' ? 'topAccessibilityTap' : 'topClick', {});
+    button,
+    tap(label, index) {
+      emit(button(label, index).handle, platform === 'ios' ? 'topAccessibilityTap' : 'topClick', {});
+    },
+    press(label, index) {
+      const {handle} = button(label, index);
+      const touch = {identifier: 0, pageX: 54, pageY: 30, locationX: 12, locationY: 14};
+      emit(handle, 'topTouchStart', touch);
+      return (cancel = false) => emit(handle, cancel ? 'topTouchCancel' : 'topTouchEnd', touch);
     },
     nearEnd(height) {
       const scroll = nodes(frame).find(n => n.name === 'RCTScrollView');
@@ -51,6 +63,7 @@ function screen(platform) {
       emit(field(), 'topSubmitEditing', event);
     },
     field: () => field().value,
+    title: text => nodes(frame).find(n => n.name === 'RCTText' && n.children[0].props.text === text),
     labels: () => nodes(frame).filter(n => n.name === 'RCTRawText').map(n => n.props.text),
   };
 }
@@ -61,6 +74,69 @@ function open(module, storage, platform = 'android') {
   const session = createSession(converted(module), storage, (changes, reset) => renderer.render(1, changes, reset));
   session.start();
   return {...ui, replace: (module, nextStorage) => session.replace(converted(module), nextStorage)};
+}
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で操作するタスク名、完了状態と選択中の絞り込みを読み上げに伝える', async () => {
+    const tasks = [{title: '図書館📚', done: false}, {title: '牛乳', done: false}];
+    const app = open(await import('../generated/app.mjs?labels-' + platform), {
+      read: () => JSON.stringify(tasks), write() {}, onError: assert.fail,
+    }, platform);
+    const {tag, props: first} = app.button('○');
+    const other = app.button('削除', 1);
+    assert.equal(first.accessibilityLabel, '図書館📚を完了');
+    assert.equal(first.accessibilityRole, 'checkbox');
+    assert.equal(first.accessibilityState.checked, false);
+    assert.equal(app.button('編集', 1).props.accessibilityLabel, '牛乳を編集');
+    assert.equal(app.button('削除', 0).props.accessibilityLabel, '図書館📚を削除');
+    app.tap('○');
+    assert.equal(app.button('✓').tag, tag);
+    assert.equal(app.button('削除', 1), other);
+    assert.equal(app.title('図書館📚').props.textDecorationLine, 'line-through');
+    assert.equal(app.button('✓').props.accessibilityState.checked, true);
+    app.tap('✓');
+    assert.equal(app.button('○').tag, tag);
+    assert.equal(app.button('○').props.accessibilityState.checked, false);
+    assert.equal(app.title('図書館📚').props.textDecorationLine, null);
+    app.tap('○');
+    assert.equal(app.button('すべて').props.accessibilityState.selected, true);
+    assert.equal(app.button('未完了').props.accessibilityState.selected, false);
+    const filter = app.button('未完了');
+    app.tap('未完了');
+    assert.equal(app.button('未完了').tag, filter.tag);
+    assert.equal(app.button('すべて').props.accessibilityState.selected, false);
+    assert.equal(app.button('未完了').props.accessibilityState.selected, true);
+    assert.equal(app.button('削除').props.accessibilityLabel, '牛乳を削除');
+    app.tap('編集');
+    app.type('ミルク');
+    app.tap('保存');
+    assert.equal(app.button('編集').props.accessibilityLabel, 'ミルクを編集');
+    assert.equal(app.button('削除').props.accessibilityLabel, 'ミルクを削除');
+  });
+
+  test(platform + 'でボタンを押した直後に届く入力を一度だけ確定する', async () => {
+    const writes = [];
+    const app = open(await import('../generated/app.mjs?typing-' + platform), {
+      read: () => null, write: json => writes.push(JSON.parse(json)), onError: assert.fail,
+    }, platform);
+    app.type('図書');
+    const add = app.press('追加');
+    app.type('図書館📚');
+    add();
+    add();
+    assert.deepEqual(writes, [[{title: '図書館📚', done: false}]]);
+    assert.equal(app.field(), '');
+    app.tap('編集');
+    const cancel = app.press('保存');
+    app.type('予約');
+    cancel(true);
+    assert.equal(writes.length, 1);
+    const save = app.press('保存');
+    app.type('予約完了');
+    save();
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes[1], [{title: '予約完了', done: false}]);
+  });
 }
 
 function registeredScreen(t) {

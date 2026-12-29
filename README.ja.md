@@ -145,9 +145,22 @@ ToDoは最初に20件を表示します。`scroll(rows).on_end_reached(Msg::More
 
 両サンプルをターミナルから操作するには、[エミュレーターでのテスト手順](CONTRIBUTING.md#exercise-the-android-apps)を参照してください。
 
+### 一覧のボタンを読み上げる
+
+開発版の[ToDo](examples/todo/src/lib.rs)では、同じ「削除」が並んでもタスク名で区別できます。以下のAPIは公開版v0.2.3には含まれていません。
+
+```rust
+button("削除", Msg::Delete(index))
+    .accessibility_label(format!("{}を削除", task.title))
+```
+
+`.checked(task.done)`を付けると、チェックボックスとして完了状態を伝えます。絞り込みには`.selected(active)`を使います。`.disabled(true)`はボタンを薄く表示し、タップ、キーボード、読み上げからの操作を無効にします。
+
+[TalkBackで完了を切り替えて一覧を絞り込む動画(44秒、読み上げ文の表示あり、音声なし)](docs/assets/todo-talkback.mp4?raw=true)
+
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.2で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.3で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

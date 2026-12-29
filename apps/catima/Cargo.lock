@@ -25,9 +25,9 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "oxide-native"
-version = "0.2.2"
+version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7421f844b27141adc7df5fe4022f6596826da8d3b2f6ebd0afd6499a9acd68a3"
+checksum = "abb5ebe716562ab4ac01f5d4dd57676d9dc99716b3546e16a1a12b4fd2c34396"
 dependencies = [
  "serde",
  "serde_json",

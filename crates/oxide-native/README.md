@@ -27,4 +27,8 @@ To skip rebuilding a large view while typing, return `Update::Draft` only when a
 
 Use `scroll(rows).on_end_reached(message)` to show more rows when the end is within one viewport. Keep a button for lists too short to scroll. Omit the handler once all rows are visible.
 
+## Accessible buttons
+
+See the [ToDo example](https://github.com/ponzu07/oxide-native#accessible-buttons-in-a-list) in the development checkout. Use `.accessibility_label(name)` to identify a button by its task, `.checked(done)` for a checkbox and `.selected(active)` for a filter. The app controls the visible text and state. Use `.disabled(true)` to prevent activation.
+
 Licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).

@@ -16,7 +16,7 @@ podman run --rm --init --cpus=2 --security-opt label=disable \
 
 If you already have a [development container](README.md#run-the-counter) open, stop Metro and run `npm run check` there.
 
-Use `npm run bench` for counter updates and `npm run bench:todo` for typing and submitting with up to 2,500 tasks. The ToDo benchmark also counts the initial rows and how often Rust serializes the task list during 100 edits. Both run in Node and exclude native rendering.
+Use `npm run bench` for counter updates and `npm run bench:todo` for lists of up to 2,500 tasks. ToDo measures typing and submission times, serialization calls over 100 edits, and the bytes from Rust and new Fabric nodes for one checkbox toggle. Both benchmarks use a mock renderer in Node.
 
 The [Catima port](apps/catima/README.en.md) has its own lockfiles and tests against the published packages. Run `npm ci --prefix apps/catima` before testing it.
 
@@ -40,11 +40,13 @@ For UI changes, try both Expo Go and the [release APK](README.md#release-build).
 
   Add `--submit` to add and edit tasks with Enter. On a test emulator running the APK, add `--display` to verify that unsaved input survives changes to font size and display density. The test restores both settings.
 
-  For text input changes, use an empty ToDo list and the release APK built in the same checkout. The following test sends Japanese text through Android's input connection. It checks composition during a filter change, cursor placement next to an emoji, submission with the keyboard's Done action and editing after a restart. It also creates 21 tasks, scrolls to load the last one and deletes the test tasks.
+  For text input changes, use an empty ToDo list and the release APK built in the same checkout. The test sends the final characters of a Japanese task while Add or Save is pressed. It checks keyboard and accessibility focus when toggling completion, and keyboard focus when a filter empties or restores the list. It also covers composition, emoji, keyboard submission, editing after a restart and scrolling to the 21st task.
 
   ```sh
   podman exec oxide-native-dev nice -n 10 bash examples/todo/test/input.sh
   ```
+
+  To check spoken labels on a test emulator with TalkBack, turn on **Display speech output** in TalkBack's advanced developer settings. Use the directional pad to move between a task's checkbox, Edit and Delete. Each label should include the task title. Complete the only task and select the incomplete filter. As in the [demo](docs/assets/todo-talkback.mp4?raw=true), focus should stay on the checkbox when toggled and on the filter when the list empties.
 
 - Start Catima Oxide with an empty wallet. Follow the [Android test instructions](apps/catima/README.en.md#development) to exercise sharing, backup import, scanning and presentation.
 
@@ -90,7 +92,7 @@ nice -n 10 ./gradlew --max-workers 1 -PreactNativeArchitectures=arm64-v8a \
 adb -e install --no-streaming -r app/build/outputs/apk/release/app-release.apk
 ```
 
-Run the same UI tests. This exercises arm64 through the emulator's native bridge. Forcing `--abi arm64-v8a` on the regular APK can mix arm64 and x86_64 libraries when React Native loads them directly from the APK.
+Run the same UI tests. This exercises arm64 through the emulator's native bridge. Keep both build flags. Without extraction, React Native can look in `lib/x86_64` even in an arm64-only APK. Forcing `--abi arm64-v8a` on the regular APK can mix arm64 and x86_64 libraries.
 
 ## Exercise the iOS apps
 
@@ -113,7 +115,7 @@ bash scripts/test-ios.sh catima release
 bash scripts/test-ios.sh catima expo-go
 ```
 
-Start with an empty ToDo list and an empty Catima wallet. XCUITest checks the counter buttons, task persistence and QR code presentation after restarting Catima. Test results appear under `target/ios/`.
+Start with an empty ToDo list and an empty Catima wallet. XCUITest checks the counter buttons, task persistence and QR code presentation after restarting Catima. Local runs attach screenshots to the test results under `target/ios/`. Set `OXIDE_IOS_SCREENSHOTS=0` to run the same checks without capturing screenshots, as GitHub Actions does.
 
 On pull requests, the iOS workflow installs the npm package and crate built from the proposed changes into Catima. On `main` it uses Catima's pinned releases.
 

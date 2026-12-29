@@ -11,7 +11,7 @@ enum Kind<M> {
     Row(usize),
     Scroll(usize, u32, Option<M>),
     Text(String),
-    Button(String, M),
+    Button(String, M, ButtonOptions),
     Input {
         value: String,
         placeholder: String,
@@ -19,6 +19,38 @@ enum Kind<M> {
         changed: fn(String) -> M,
         submit: Option<M>,
     },
+}
+
+#[derive(Default, PartialEq)]
+struct ButtonOptions {
+    label: String,
+    checked: Option<bool>,
+    selected: Option<bool>,
+    disabled: bool,
+}
+
+impl ButtonOptions {
+    fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn name<'a>(&'a self, title: &'a str) -> &'a str {
+        if self.label.is_empty() {
+            title
+        } else {
+            &self.label
+        }
+    }
+
+    fn encode(&self, out: &mut Vec<f64>) {
+        let flag = |value: Option<bool>| value.map_or(-1., |value| u8::from(value) as f64);
+        encode_string(&self.label, out);
+        out.extend([
+            flag(self.checked),
+            flag(self.selected),
+            u8::from(self.disabled) as f64,
+        ]);
+    }
 }
 
 #[derive(PartialEq)]
@@ -84,7 +116,11 @@ pub fn text<M>(value: impl ToString) -> View<M> {
 
 /// タップが成立したらメッセージを送る。
 pub fn button<M>(label: impl ToString, message: M) -> View<M> {
-    View::new(Kind::Button(label.to_string(), message))
+    View::new(Kind::Button(
+        label.to_string(),
+        message,
+        ButtonOptions::default(),
+    ))
 }
 
 /// 1行の入力欄。編集のたびに欄全体の文字列をメッセージに変換する。
@@ -140,6 +176,65 @@ impl<M> Node<M> {
             },
         }
     }
+
+    fn encode(&self, index: usize, out: &mut Vec<f64>) {
+        let kind = match &self.kind {
+            Kind::Column(_) => 1.0,
+            Kind::Row(_) => 2.0,
+            Kind::Text(_) => 3.0,
+            Kind::Button(_, _, options) if !options.is_plain() => 8.0,
+            Kind::Button(..) => 4.0,
+            Kind::Scroll(_, _, Some(_)) => 26.0,
+            Kind::Scroll(_, _, None) => 6.0,
+            Kind::Input {
+                identifier_label,
+                submit,
+                ..
+            } => {
+                let field = if identifier_label.is_some() { 7.0 } else { 5.0 };
+                if submit.is_some() {
+                    field + 20.0
+                } else {
+                    field
+                }
+            }
+        };
+        let style = &self.style;
+        let extended = style.extra != ExtraStyle::default();
+        out.extend([
+            if extended { kind + 10.0 } else { kind },
+            (index + 1) as f64,
+            style.padding,
+            style.gap,
+            style.size,
+        ]);
+        if extended {
+            style.extra.encode(out);
+        }
+        match &self.kind {
+            Kind::Column(n) | Kind::Row(n) => out.push(*n as f64),
+            Kind::Scroll(n, key, _) => out.extend([*key as f64, *n as f64]),
+            Kind::Text(value) => encode_string(value, out),
+            Kind::Button(value, _, options) => {
+                encode_string(value, out);
+                if !options.is_plain() {
+                    options.encode(out);
+                }
+            }
+            Kind::Input {
+                value,
+                placeholder,
+                identifier_label,
+                ..
+            } => {
+                encode_string(value, out);
+                encode_string(placeholder, out);
+                if let Some(label) = identifier_label {
+                    encode_string(label, out);
+                }
+            }
+        }
+    }
 }
 
 impl<M> View<M> {
@@ -172,6 +267,50 @@ impl<M> View<M> {
     pub fn on_submit(mut self, message: M) -> Self {
         if let Kind::Input { submit, .. } = &mut self.0[0].kind {
             *submit = Some(message);
+        }
+        self
+    }
+
+    /// [ボタン](button)の表示を変えずに、読み上げる名前を付ける。
+    /// 指定がない場合と空白だけの場合はボタンの表示を使う。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    ///
+    /// let remove = button("削除", 1).accessibility_label("買い物を削除");
+    /// ```
+    pub fn accessibility_label(mut self, label: impl ToString) -> Self {
+        if let Kind::Button(_, _, options) = &mut self.0[0].kind {
+            let label = label.to_string();
+            options.label = if label.trim().is_empty() {
+                String::new()
+            } else {
+                label
+            };
+        }
+        self
+    }
+
+    /// [ボタン](button)をチェックボックスとして読み上げる。表示と値はアプリが更新する。
+    pub fn checked(mut self, checked: bool) -> Self {
+        if let Kind::Button(_, _, options) = &mut self.0[0].kind {
+            options.checked = Some(checked);
+        }
+        self
+    }
+
+    /// 絞り込みなどの[ボタン](button)が選択中かどうかを読み上げに伝える。
+    pub fn selected(mut self, selected: bool) -> Self {
+        if let Kind::Button(_, _, options) = &mut self.0[0].kind {
+            options.selected = Some(selected);
+        }
+        self
+    }
+
+    /// [ボタン](button)を薄く表示し、タップや読み上げからの操作を受け付けない。
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        if let Kind::Button(_, _, options) = &mut self.0[0].kind {
+            options.disabled = disabled;
         }
         self
     }
@@ -271,7 +410,7 @@ impl<M> View<M> {
 
     pub(crate) fn message(&self, id: u32) -> Option<&M> {
         match &self.0.get(id.checked_sub(1)? as usize)?.kind {
-            Kind::Button(_, msg) => Some(msg),
+            Kind::Button(_, msg, options) if !options.disabled => Some(msg),
             _ => None,
         }
     }
@@ -303,76 +442,49 @@ impl<M> View<M> {
     pub(crate) fn encode(&self, previous: Option<&Self>, out: &mut Vec<f64>) {
         out.clear();
         if let Some(old) = previous {
-            if self.text_changes(old, out) {
+            if self.patches(old, out) {
                 return;
             }
-            // 途中で構造の変化を検出した場合は、書き出し済みの文字の変更を捨てる。
+            // 全体を送り直す場合は、途中まで書いた差分を捨てる。
             out.clear();
         }
 
         out.push(1.0);
         for (index, node) in self.0.iter().enumerate() {
-            let kind = match &node.kind {
-                Kind::Column(_) => 1.0,
-                Kind::Row(_) => 2.0,
-                Kind::Text(_) => 3.0,
-                Kind::Button(..) => 4.0,
-                Kind::Scroll(_, _, Some(_)) => 26.0,
-                Kind::Scroll(_, _, None) => 6.0,
-                Kind::Input {
-                    identifier_label,
-                    submit,
-                    ..
-                } => {
-                    let field = if identifier_label.is_some() { 7.0 } else { 5.0 };
-                    if submit.is_some() {
-                        field + 20.0
-                    } else {
-                        field
-                    }
-                }
-            };
-            let style = &node.style;
-            let extended = style.extra != ExtraStyle::default();
-            out.extend([
-                if extended { kind + 10.0 } else { kind },
-                (index + 1) as f64,
-                style.padding,
-                style.gap,
-                style.size,
-            ]);
-            if extended {
-                style.extra.encode(out);
-            }
-            match &node.kind {
-                Kind::Column(n) | Kind::Row(n) => out.push(*n as f64),
-                Kind::Scroll(n, key, _) => out.extend([*key as f64, *n as f64]),
-                Kind::Text(value) | Kind::Button(value, _) => encode_string(value, out),
-                Kind::Input {
-                    value,
-                    placeholder,
-                    identifier_label,
-                    ..
-                } => {
-                    encode_string(value, out);
-                    encode_string(placeholder, out);
-                    if let Some(label) = identifier_label {
-                        encode_string(label, out);
-                    }
-                }
-            }
+            node.encode(index, out);
         }
     }
 
-    fn text_changes(&self, old: &Self, out: &mut Vec<f64>) -> bool {
+    fn patches(&self, old: &Self, out: &mut Vec<f64>) -> bool {
         if self.0.len() != old.0.len() {
             return false;
         }
+        let mut restyled_text = false;
         for (index, (new, old)) in self.0.iter().zip(&old.0).enumerate() {
-            if new.style != old.style {
-                return false;
-            }
+            let same_style = new.style == old.style;
             let (operation, value) = match (&new.kind, &old.kind) {
+                (Kind::Button(a, _, options), Kind::Button(b, _, previous)) => {
+                    if same_style && a == b && options == previous {
+                        continue;
+                    }
+                    // 操作対象や役割が変わったら古いタップを引き継がない。
+                    if (options.is_plain() && previous.is_plain())
+                        || options.name(a) != previous.name(b)
+                        || options.checked.is_some() != previous.checked.is_some()
+                    {
+                        return false;
+                    }
+                    out.push(5.0);
+                    new.encode(index, out);
+                    continue;
+                }
+                (Kind::Text(_), Kind::Text(_)) if !same_style => {
+                    restyled_text = true;
+                    out.push(5.0);
+                    new.encode(index, out);
+                    continue;
+                }
+                _ if !same_style => return false,
                 (Kind::Column(a), Kind::Column(b)) | (Kind::Row(a), Kind::Row(b)) if a == b => {
                     continue;
                 }
@@ -381,7 +493,6 @@ impl<M> View<M> {
                 {
                     continue;
                 }
-                (Kind::Button(a, _), Kind::Button(b, _)) if a == b => continue,
                 (Kind::Text(a), Kind::Text(b)) if a == b => continue,
                 (Kind::Text(value), Kind::Text(_)) => (2.0, value),
                 (
@@ -413,7 +524,11 @@ impl<M> View<M> {
             out.extend([operation, (index + 1) as f64]);
             encode_string(value, out);
         }
-        true
+        // 旧版のJavaScriptは文字装飾の差分を読めない。従来のボタンだけの画面は旧形式で送る。
+        !restyled_text
+            || self.0.iter().any(
+                |node| matches!(&node.kind, Kind::Button(_, _, options) if !options.is_plain()),
+            )
     }
 }
 

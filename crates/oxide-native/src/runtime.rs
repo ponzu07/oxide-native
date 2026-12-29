@@ -116,12 +116,15 @@ impl<S, M, D, R> App<S, M, D, R> {
     where
         R: Into<Update>,
     {
-        match (self.update)(&mut self.state, msg).into() {
-            Update::Draft if editing => {
-                self.draft = true;
-                self.output.push(SKIP_STORE);
-                1
-            }
+        let update = (self.update)(&mut self.state, msg).into();
+        if editing && update == Update::Draft {
+            // 押している間に最後の文字が届いても、下書きだけなら操作先は変わらない。
+            self.draft = true;
+            self.output.push(SKIP_STORE);
+            return 1;
+        }
+        self.press = None;
+        match update {
             Update::ViewOnly => {
                 self.render();
                 self.output.insert(0, SKIP_STORE);
@@ -195,7 +198,6 @@ where
         else {
             return 0;
         };
-        self.press = None;
         self.apply(msg, true)
     }
 

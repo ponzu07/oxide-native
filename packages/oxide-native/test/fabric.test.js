@@ -160,16 +160,174 @@ test('iOSの同時タッチで別のボタンの指が先頭にあっても、�
   const right = {target: add.tag, identifier: 1, pageX: 90, pageY: 80};
   const changedTouches = [left, right];
   for (const button of [add, sub]) {
-    fabric.emit(button.handle, 'topTouchStart', {...left, target: button.tag, changedTouches});
+    fabric.emit(button.handle, 'topTouchStart', {...left, touches: changedTouches, changedTouches});
   }
   fabric.emit(sub.handle, 'topTouchEnd', left);
   fabric.emit(add.handle, 'topTouchEnd', right);
   assert.deepEqual(events, [[5, 0, 90, 80], [5, 2, 90, 80]]);
 });
 
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で同じ指とボタンの古い終了通知と別の指を無視する', () => {
+    const {render, frames, fabric, events} = sample(platform);
+    render(initial);
+    const [sub, add] = frames[0].children[0].children[1].children;
+    const first = {target: sub.tag, identifier: 0, pageX: 10, pageY: 20, timestamp: 10};
+    const next = {...first, timestamp: 30};
+    const secondFinger = {...next, target: add.tag, identifier: 1, timestamp: 31};
+    fabric.emit(sub.handle, 'topTouchStart', {...first, touches: [first]});
+    fabric.emit(sub.handle, 'topTouchStart', {...next, touches: [next]});
+    fabric.emit(add.handle, 'topTouchStart', {...secondFinger, touches: [next, secondFinger]});
+    fabric.emit(sub.handle, 'topTouchEnd', {...first, timestamp: 20});
+    fabric.emit(add.handle, 'topTouchEnd', secondFinger);
+    fabric.emit(sub.handle, 'topTouchEnd', {...next, timestamp: 40, pageX: 12});
+    assert.deepEqual(events, [[4, 0, 10, 20], [4, 3, 0, 0], [4, 0, 10, 20], [4, 2, 12, 20]]);
+  });
+
+  test(platform + 'で終了通知が来なかった指を次のタップに持ち越さない', () => {
+    const {render, frames, fabric, events, commands} = sample(platform);
+    render(initial);
+    const [sub, add] = frames[0].children[0].children[1].children;
+    const left = {target: sub.tag, identifier: 0, pageX: 20, pageY: 80};
+    const right = {target: add.tag, identifier: 1, pageX: 90, pageY: 80};
+    fabric.emit(sub.handle, 'topTouchStart', {...left, touches: [left]});
+    fabric.emit(add.handle, 'topTouchStart', {...right, touches: [right]});
+    fabric.emit(sub.handle, 'topTouchCancel', left);
+    fabric.emit(add.handle, 'topTouchEnd', right);
+    assert.deepEqual(events.map(([id, phase]) => [id, phase]), [[4, 0], [4, 3], [5, 0], [5, 2]]);
+    if (platform === 'android') assert.deepEqual(commands[2], [sub, 'setPressed', [false]]);
+  });
+
+  test(platform + 'で同じ指の番号を使い直しても、前のボタンを離した通知では確定しない', () => {
+    const {render, frames, fabric, events} = sample(platform);
+    render(initial);
+    const [sub, add] = frames[0].children[0].children[1].children;
+    const left = {target: sub.tag, identifier: 0, pageX: 20, pageY: 80};
+    const right = {target: add.tag, identifier: 0, pageX: 90, pageY: 80};
+    fabric.emit(sub.handle, 'topTouchStart', {...left, touches: [left]});
+    fabric.emit(add.handle, 'topTouchStart', {...right, touches: [right]});
+    fabric.emit(sub.handle, 'topTouchEnd', left);
+    fabric.emit(add.handle, 'topTouchEnd', right);
+    assert.deepEqual(events.map(([id, phase]) => [id, phase]), [[4, 0], [4, 3], [5, 0], [5, 2]]);
+  });
+}
+
 function string(value) {
   const points = Array.from(value, (char) => char.codePointAt(0));
   return [points.length, ...points];
+}
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で一覧が変わっても同じ絞り込みを引き継ぎ、別の操作には通知を渡さない', () => {
+    const {render, frames, fabric, events} = sample(platform);
+    const activate = platform === 'ios' ? 'topAccessibilityTap' : 'topClick';
+    function show(label, selected, extra, checked = -1) {
+      render([1, 1, 1, 0, 0, 16, extra ? 2 : 1,
+        ...(extra ? [3, 2, 0, 0, 16, ...string('一覧')] : []),
+        2, extra ? 3 : 2, 0, 0, 16, 1,
+          8, extra ? 4 : 3, 0, 0, 16, ...string(label), 0, checked, selected, 0,
+      ]);
+      return frames.at(-1).children[0].children.at(-1).children[0];
+    }
+    const filter = show('完了', 0, false);
+    const touch = {identifier: 0, pageX: 10, pageY: 20};
+    fabric.emit(filter.handle, 'topTouchStart', touch);
+    const active = show('完了', 1, true);
+    assert.equal(active.tag, filter.tag);
+    assert.equal(active.props.accessibilityState.selected, true);
+    fabric.emit(filter.handle, 'topTouchEnd', touch);
+    fabric.emit(active.handle, activate, {});
+    assert.deepEqual(events, [[3, 0, 10, 20], [4, 0, 0, 0], [4, 2, 0, 0]]);
+    const other = show('すべて', 0, true);
+    assert.notEqual(other.tag, active.tag);
+    const check = show('すべて', 0, true, 1);
+    assert.notEqual(check.tag, other.tag);
+    const action = show('すべて', -1, true);
+    assert.notEqual(show('すべて', 1, true).tag, action.tag);
+    for (const old of [active, other, check, action]) fabric.emit(old.handle, activate, {});
+    assert.equal(events.length, 3);
+  });
+
+  test(platform + 'で文字とボタンの装飾を付け外ししても初回描画と同じになる', () => {
+    const root = [1, 1, 1, 0, 0, 16, 2];
+    const plain = [
+      [3, 2, 0, 0, 16, ...string('本')],
+      [8, 3, 0, 0, 16, ...string('○'), ...string('返却'), 0, 0, 0],
+    ];
+    const styled = [
+      [13, 2, 4, 0, 18, 1, 1, 0xff424242, -1, -1, 1, 1, ...string('返却済み')],
+      [18, 3, 6, 0, 22, 0, 0, 0xff104020, 0xffcdeedd, 10, 0, 1, ...string('✓'), ...string('返却'), 1, 0, 1],
+    ];
+    function snapshot({name, props, children}) {
+      const visible = Object.fromEntries(Object.entries(props).filter(([, value]) => value !== null));
+      return {name, props: visible, children: children.map(snapshot)};
+    }
+    const app = sample(platform);
+    app.render([...root, ...plain.flat()]);
+    for (const next of [styled, plain]) {
+      app.render([2, 2, ...string('編集中')]);
+      app.render([5, ...next[0], 5, ...next[1]]);
+      const fresh = sample(platform);
+      fresh.render([...root, ...next.flat()]);
+      assert.deepEqual(snapshot(app.frames.at(-1)), snapshot(fresh.frames[0]));
+    }
+  });
+
+  test(platform + 'で押しているボタンの無効化と再開を同じ要素に反映する', () => {
+    const {render, frames, fabric, events, commands} = sample(platform);
+    const plain = [4, 1, 0, 0, 16, ...string('保存')];
+    render([1, ...plain]);
+    const button = frames[0].children[0];
+    const press = {identifier: 0, pageX: 30, pageY: 12};
+    const activate = platform === 'ios' ? 'topAccessibilityTap' : 'topClick';
+    fabric.emit(button.handle, 'topTouchStart', press);
+    render([4, 5, 8, 1, 0, 0, 16, ...string('保存'), 0, -1, 1, 1]);
+    const disabled = frames[1].children[0];
+    assert.equal(disabled.tag, button.tag);
+    assert.deepEqual(disabled.props.accessibilityState, {selected: true, disabled: true});
+    if (platform === 'android') assert.deepEqual(commands.at(-1), [button, 'setPressed', [false]]);
+    fabric.emit(button.handle, activate, {});
+    render([5, ...plain]);
+    const restored = frames[2].children[0];
+    assert.equal(restored.tag, button.tag);
+    assert.equal(restored.props.opacity, null);
+    assert.deepEqual(restored.props.accessibilityState, {selected: false, disabled: false});
+    fabric.emit(button.handle, 'topTouchEnd', press);
+    assert.deepEqual(events, [[1, 0, 30, 12]]);
+    fabric.emit(restored.handle, activate, {});
+    assert.deepEqual(events.slice(1), [[1, 0, 0, 0], [1, 2, 0, 0]]);
+  });
+
+  test(platform + 'で読み上げ名、チェック状態と選択状態を渡し、無効なボタンを操作させない', () => {
+    const {render, frames, fabric, events, commands} = sample(platform);
+    render([
+      1, 2, 1, 0, 0, 16, 3,
+        8, 2, 0, 0, 16, ...string('✓'), ...string('本を返す📚'), 1, 0, 0,
+        8, 3, 0, 0, 16, ...string('完了'), ...string(''), -1, 1, 0,
+        8, 4, 0, 0, 16, ...string('削除'), ...string('本を削除'), -1, 0, 1,
+    ]);
+    const [check, filter, remove] = frames[0].children[0].children;
+    assert.equal(check.props.accessibilityRole, 'checkbox');
+    assert.equal(check.props.accessibilityLabel, '本を返す📚');
+    assert.equal(check.children[0].children[0].props.text, '✓');
+    assert.deepEqual(check.props.accessibilityState, {checked: true, selected: false, disabled: false});
+    assert.equal(filter.props.accessibilityRole, 'button');
+    assert.equal(filter.props.accessibilityLabel, '完了');
+    assert.deepEqual(filter.props.accessibilityState, {selected: true, disabled: false});
+    assert.equal(remove.props.accessibilityLabel, '本を削除');
+    assert.equal(remove.props.accessibilityState.disabled, true);
+    assert.equal(remove.props.onAccessibilityTap, undefined);
+    assert.equal(remove.props.nativeForegroundAndroid, undefined);
+    assert.ok(remove.props.opacity < 1);
+    const activate = platform === 'ios' ? 'topAccessibilityTap' : 'topClick';
+    for (const type of ['topTouchStart', 'topTouchEnd', activate]) {
+      fabric.emit(remove.handle, type, {identifier: 0, pageX: 12, pageY: 10});
+    }
+    assert.deepEqual(commands, []);
+    assert.deepEqual(events, []);
+    fabric.emit(check.handle, activate, {});
+    assert.deepEqual(events, [[2, 0, 0, 0], [2, 2, 0, 0]]);
+  });
 }
 
 function list(value = '', placeholder = '追加', rows = [], key = 0, more = false) {

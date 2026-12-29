@@ -143,9 +143,22 @@ To switch storage locations during hot reload, pass the key used by your callbac
 
 See the [emulator tests](CONTRIBUTING.md#exercise-the-android-apps) to try both examples from the terminal.
 
+### Accessible buttons in a list
+
+In the development version of [ToDo](examples/todo/src/lib.rs), each Delete button includes the task name in its screen reader label. These APIs are available in this checkout and are absent from v0.2.3.
+
+```rust
+button("Delete", Msg::Delete(index))
+    .accessibility_label(format!("Delete {}", task.title))
+```
+
+Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(active)` to mark the current filter. Calling `.disabled(true)` dims a button and blocks touch, keyboard and screen reader activation.
+
+[Watch TalkBack follow the checkbox and filters (44s MP4, Japanese captions, no audio)](docs/assets/todo-talkback.mp4?raw=true)
+
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.2 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.3 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

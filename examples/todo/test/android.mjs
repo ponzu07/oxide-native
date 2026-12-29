@@ -5,11 +5,10 @@ import {shell, waitForScreen} from '../../../scripts/android.mjs';
 const screen = (...args) => waitForScreen('dev.oxidenative.todo', ...args);
 
 function buttonFor(label, title) {
-  return nodes => {
-    const task = title && nodes.find(n => n.text === title && n.class === 'android.widget.TextView');
-    if (title && !task) return;
-    return nodes.find(n => n['content-desc'] === label && (!task || Math.abs(n.y - task.y) <= 2));
-  };
+  const toggle = label === '○' || label === '✓';
+  const name = title ? title + 'を' + (toggle ? '完了' : label) : label;
+  return nodes => nodes.find(n => n['content-desc'] === name &&
+    (!toggle || (n.checkable === 'true' && n.checked === String(label === '✓'))));
 }
 
 let items = await screen('マイタスク');
@@ -73,16 +72,18 @@ const edited = title + 'X';
 await confirm('保存', edited);
 items = await screen(edited, buttonFor('○', edited));
 press('○', edited);
-items = await screen('✓', buttonFor('✓', edited));
+items = await screen(edited, buttonFor('✓', edited));
 press('未完了');
 const missing = nodes => !nodes.some(n => n.text === edited);
 items = await screen('マイタスク', missing);
+assert.equal(find('未完了').selected, 'true');
 press('完了');
 items = await screen(edited, buttonFor('✓', edited));
+assert.equal(find('完了').selected, 'true');
 console.log(app, submit ? '決定キーで編集・完了・絞り込み' : 'ボタンで編集・完了・絞り込み');
 await restart(buttonFor('✓', edited));
 press('✓', edited);
-items = await screen('○', buttonFor('○', edited));
+items = await screen(edited, buttonFor('○', edited));
 console.log(app, '再起動後の復元・未完了に戻す');
 press('削除', edited);
 items = await screen('元に戻す', missing);
