@@ -117,11 +117,27 @@ final class SmokeTests: XCTestCase {
             find(title + "を削除").tap()
             find("タスクはまだありません")
         case "catima":
-            // 起動時や提示画面を閉じた直後は、ラベルが見えてもまだタップできないことがある。
             func tapWhenReady(_ label: String, timeout: TimeInterval = 15) {
-                let button = find(label, timeout: timeout)
-                XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 30), app.debugDescription)
-                button.tap()
+                let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+                XCTAssertTrue(button.waitForExistence(timeout: timeout), app.debugDescription)
+                // Expo Goの起動中は、名前が現れてもタップ位置を計算できないことがある。
+                let limit = Date().addingTimeInterval(30)
+                var previous = CGRect.null
+                while Date() < limit {
+                    if app.state == .runningForeground && button.exists {
+                        let frame = button.frame
+                        if !frame.isEmpty && frame == previous && app.frame.contains(frame)
+                            && button.isEnabled && button.isHittable {
+                            button.tap()
+                            return
+                        }
+                        previous = frame
+                    } else {
+                        previous = .null
+                    }
+                    Thread.sleep(forTimeInterval: 0.4)
+                }
+                XCTFail("タップできません \(label) \(previous)\n\(app.debugDescription)")
             }
             find("最初のカードを追加", timeout: 120)
             find("＋ カードを追加")
