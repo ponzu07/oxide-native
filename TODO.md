@@ -25,5 +25,5 @@
 - [x] 初回のコンパイルに失敗しても修正を待ち、ビルドに成功したらアプリ側のExpoを一度だけ起動する。
 - [x] [Android](CONTRIBUTING.md#exercise-the-android-apps)のExpo GoとAPKで、決定キーと画面のボタンから同じ結果になることを確認する。
 - [x] LinuxコンテナでカウンターとToDoのiOS向けRustライブラリをビルドし、実機とシミュレーターの区別、最低OS、公開関数を確認する。
-- [ ] [iOS](CONTRIBUTING.md#exercise-the-ios-apps)のExpo Goとリリース版で、決定キーからの追加・編集と再起動後の復元を確認する。
+- [x] [iOS](CONTRIBUTING.md#exercise-the-ios-apps)のExpo Goとリリース版で、[決定キーからの追加・編集と再起動後の復元を確認する](https://github.com/ponzu07/oxide-native/actions/runs/52411883921/job/162149155472)。
 - [x] [配布物の検証](docs/PUBLISHING.md)で、ToDoとCatimaに今回のnpmパッケージとcrateを組み合わせて導入する。
