@@ -1,0 +1,154 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const {execFileSync, spawnSync} = require('node:child_process');
+const {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} = require('node:fs');
+const {tmpdir} = require('node:os');
+const {join} = require('node:path');
+const test = require('node:test');
+const {version} = require('../package.json');
+
+function doctor(cwd, env = {}, ...options) {
+  const result = spawnSync(process.execPath, [require.resolve('../scripts/cli'), 'doctor', ...options], {
+    cwd, encoding: 'utf8', env: {...process.env, ...env},
+  });
+  assert.ifError(result.error);
+  assert.doesNotMatch(result.stderr, /\n    at /);
+  return result;
+}
+
+function workspace(t) {
+  const root = mkdtempSync(join(tmpdir(), 'oxide doctor '));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const dir = join(root, 'アプリ');
+  const app = join(dir, 'mobile');
+  const other = join(dir, 'other');
+  const lock = join(dir, 'Cargo.lock');
+  const write = (path, data) => writeFileSync(path, typeof data === 'string' ? data : JSON.stringify(data));
+  mkdirSync(dir);
+  write(join(dir, 'Cargo.toml'), '[workspace]\nmembers=["mobile","other"]\nresolver="3"\n');
+  function library(path, name, version, dependencies = '') {
+    mkdirSync(join(path, 'src'), {recursive: true});
+    write(join(path, 'src/lib.rs'), '');
+    write(join(path, 'Cargo.toml'), `[package]
+name = "${name}"
+version = "${version}"
+edition = "2024"
+[lib]
+crate-type = ["rlib", "cdylib", "staticlib"]
+${dependencies}`);
+  }
+  library(join(root, 'local'), 'oxide-native', version);
+  library(join(root, 'old'), 'oxide-native', '0.0.1');
+  library(app, 'mobile', '1.0.0', '[dependencies]\nui={package="oxide-native",path="../../local"}\n');
+  library(other, 'other', '1.0.0', '[dependencies]\noxide-native={path="../../old"}\n');
+  function install(name, version) {
+    const path = join(dir, 'node_modules', name);
+    mkdirSync(path, {recursive: true});
+    write(join(path, 'package.json'), {name, version});
+  }
+  install('oxide-native', version);
+  install('expo', '58.1.5');
+  install('react-native', '0.88.2');
+  for (const path of [app, other]) {
+    write(join(path, 'package.json'), {private: true});
+    write(join(path, 'app.json'), {expo: {plugins: [['oxide-native', {}]]}});
+  }
+  const prepare = () => execFileSync('cargo', ['generate-lockfile', '--offline', '--quiet'], {cwd: dir});
+  return {root, dir, app, other, install, write, lock, prepare};
+}
+
+test('アプリが別名で参照したクレートとnpmの版を照合し、別のメンバーの版は混ぜない', t => {
+  const {dir, app, other, lock, prepare} = workspace(t);
+  prepare();
+  const before = readFileSync(lock);
+  const result = doctor(app);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.includes('Rust oxide-native ' + version));
+  assert.match(result.stdout, /OK +Expo plugin/);
+  assert.match(result.stdout, /OK +Rust target wasm32-unknown-unknown/);
+  const mismatch = doctor(other);
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr, /Rust oxide-native 0\.0\.1 differs/);
+  assert.ok(mismatch.stderr.includes('cargo add oxide-native@=' + version));
+  assert.deepEqual(readFileSync(lock), before);
+  assert.equal(existsSync(join(dir, 'target')), false);
+  assert.match(doctor(dir).stderr, /app crate directory/);
+});
+
+test('動的なExpo設定は実行せず、プラグインの確認を促す', t => {
+  const {app, write, prepare} = workspace(t);
+  prepare();
+  write(join(app, 'app.config.ts'), "require('node:fs').writeFileSync('executed', '1')");
+  const result = doctor(app);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /WARN.*app.config.ts.*expo.plugins/);
+  assert.equal(existsSync(join(app, 'executed')), false);
+});
+
+test('開発時だけ使う依存先やWebAssemblyで有効にならない依存先をアプリ用と判定しない', t => {
+  const {app, write, prepare} = workspace(t);
+  const manifest = join(app, 'Cargo.toml');
+  const source = readFileSync(manifest, 'utf8');
+  for (const group of ['dev-dependencies', 'target."cfg(unix)".dependencies']) {
+    write(manifest, source.replace('[dependencies]', '[' + group + ']'));
+    prepare();
+    const result = doctor(app);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /cargo add oxide-native@=/);
+    assert.doesNotMatch(result.stdout, /OK +Rust oxide-native/);
+  }
+});
+
+test('実行中のCLIとアプリが読み込むnpmパッケージの版違いも表示する', t => {
+  const {app, prepare, install} = workspace(t);
+  prepare();
+  install('oxide-native', '0.0.1');
+  const result = doctor(app);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /npm oxide-native 0\.0\.1/);
+  assert.ok(result.stderr.includes('Rust oxide-native ' + version + ' differs from npm 0.0.1'));
+});
+
+test('ロックファイルを作成・変更せず、未解決の依存先を案内する', t => {
+  const {app, lock, prepare, write} = workspace(t);
+  const missing = doctor(app);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /cargo fetch/);
+  assert.equal(existsSync(lock), false);
+  prepare();
+  const before = readFileSync(lock);
+  const manifest = join(app, 'Cargo.toml');
+  write(manifest, readFileSync(manifest, 'utf8').replace('1.0.0', '1.0.1'));
+  const stale = doctor(app);
+  assert.equal(stale.status, 1);
+  assert.match(stale.stderr, /cargo fetch/);
+  assert.deepEqual(readFileSync(lock), before);
+});
+
+test('ExpoとReact Nativeの非対応版、プラグイン漏れ、未導入のRustターゲットを一度に案内する', t => {
+  const {root, app, install, write, prepare} = workspace(t);
+  prepare();
+  install('expo', '57.0.2');
+  install('react-native', '0.89.0');
+  write(join(app, 'app.json'), {expo: {plugins: ['expo-camera']}});
+  // rustcが返すディレクトリだけが残っている場合も標準ライブラリを確認する。
+  writeFileSync(join(root, 'rustc'), '#!/bin/sh\necho "$PWD"\n', {mode: 0o755});
+  const result = doctor(app, {PATH: root + ':' + process.env.PATH});
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /expo 57\.0\.2/);
+  assert.match(result.stderr, /react-native 0\.89\.0/);
+  assert.match(result.stderr, /expo.plugins/);
+  assert.match(result.stderr, /rustup target add wasm32-unknown-unknown/);
+});
+
+test('導入前の空のディレクトリでも不足をまとめて案内し、未対応の引数は受け付けない', t => {
+  const {root} = workspace(t);
+  const result = doctor(root, {PATH: root});
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /package.json/);
+  assert.match(result.stderr, /npm install/);
+  assert.match(result.stderr, /Cargo.toml/);
+  assert.match(result.stderr, /rustc/);
+  assert.match(doctor(root, {}, '--fix').stderr, /Usage: oxide-native/);
+});

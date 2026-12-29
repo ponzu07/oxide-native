@@ -42,7 +42,7 @@ function checkPrebuild(cwd) {
 }
 
 // 移植版の依存先は公開版のままにし、一時コピーで配布候補との互換性を調べる。
-function checkCatima(root, output, {name, version, filename}) {
+function checkCatima(root, output, {name, version, filename, integrity}) {
   const cwd = join(root, 'apps', 'catima');
   cpSync('scripts/android.mjs', join(root, 'scripts', 'android.mjs'));
   for (const file of [
@@ -59,6 +59,10 @@ function checkCatima(root, output, {name, version, filename}) {
   assert.equal(rust.manifest_path, join(crate, 'Cargo.toml'));
   const installed = JSON.parse(readFileSync(join(cwd, 'node_modules', name, 'package.json'), 'utf8'));
   assert.equal(installed.version, version);
+  // 公開版と同じバージョンでも、テストには今回作った配布物を使う。
+  const lock = JSON.parse(readFileSync(join(cwd, 'package-lock.json'), 'utf8'));
+  assert.equal(lock.packages['node_modules/' + name].integrity, integrity);
+  run(join(cwd, 'node_modules/.bin/oxide-native'), 'doctor');
   run('npm', 'test');
   const sample = join(root, 'exchange.zip');
   run('node', 'test/exchange.mjs', 'make', sample);
@@ -105,6 +109,7 @@ serde = { version = "1", features = ["derive"] }
     const cli = join(cwd, 'node_modules/.bin/oxide-native');
     assert.equal(execFileSync(cli, ['--version'], {cwd, encoding: 'utf8'}).trim(), version);
     run('npm', 'run', 'build:js');
+    run(cli, 'doctor');
     run('node', '--test', 'test/converted.test.js');
     checkPrebuild(cwd);
 

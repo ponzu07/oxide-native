@@ -14,7 +14,9 @@ podman run --rm --init --cpus=2 --security-opt label=disable \
   localhost/oxide-native-dev nice -n 10 sh -ec 'npm ci && npm run check'
 ```
 
-If you already have a [development container](README.md#run-the-counter) open, stop Metro and run `npm run check` there. Use `npm run bench` to measure the converted counter's size and update time in Node. This excludes Fabric and display time.
+If you already have a [development container](README.md#run-the-counter) open, stop Metro and run `npm run check` there.
+
+Use `npm run bench` for counter updates and `npm run bench:todo` for typing and submitting with up to 2,500 tasks. The ToDo benchmark also counts the initial rows and how often Rust serializes the task list during 100 edits. Both run in Node and exclude native rendering.
 
 The [Catima port](apps/catima/README.en.md) has its own lockfiles and tests against the published packages. Run `npm ci --prefix apps/catima` before testing it.
 
@@ -36,9 +38,9 @@ For UI changes, try both Expo Go and the [release APK](README.md#release-build).
   podman exec oxide-native-dev nice -n 10 node examples/todo/test/android.mjs
   ```
 
-  On a test emulator running the APK, add `--display` to verify that unsaved input survives changes to font size and display density. The test restores both settings.
+  Add `--submit` to add and edit tasks with Enter. On a test emulator running the APK, add `--display` to verify that unsaved input survives changes to font size and display density. The test restores both settings.
 
-  For text input changes, use an empty ToDo list and the release APK built in the same checkout. The following test sends Japanese text through Android's input connection. It checks composition during a filter change, cursor placement next to an emoji and editing after a restart.
+  For text input changes, use an empty ToDo list and the release APK built in the same checkout. The following test sends Japanese text through Android's input connection. It checks composition during a filter change, cursor placement next to an emoji, submission with the keyboard's Done action and editing after a restart. It also creates 21 tasks, scrolls to load the last one and deletes the test tasks.
 
   ```sh
   podman exec oxide-native-dev nice -n 10 bash examples/todo/test/input.sh
@@ -92,6 +94,14 @@ Run the same UI tests. This exercises arm64 through the emulator's native bridge
 
 ## Exercise the iOS apps
 
+To check the Rust libraries in the Linux development container, run these commands from the repository root. They verify the device and simulator targets, minimum iOS version and exported functions for both examples. Running the apps still requires Xcode.
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+rustup component add llvm-tools-preview
+nice -n 10 npm run check:ios-libs
+```
+
 After [setting up the simulator](README.md#run-on-ios), stop Metro. Use a fresh iPhone simulator with the Xcode command line tools, CocoaPods and the `xcodeproj` Ruby gem installed. From the repository root, run one test at a time.
 
 ```sh
@@ -104,6 +114,8 @@ bash scripts/test-ios.sh catima expo-go
 ```
 
 Start with an empty ToDo list and an empty Catima wallet. XCUITest checks the counter buttons, task persistence and QR code presentation after restarting Catima. Test results appear under `target/ios/`.
+
+On pull requests, the iOS workflow installs the npm package and crate built from the proposed changes into Catima. On `main` it uses Catima's pinned releases.
 
 ## Share a change
 

@@ -15,6 +15,8 @@ export interface GeneratedApp {
 
 /** Synchronous callbacks for the data selected by the Rust app's persistence function. */
 export interface Storage {
+  /** Change this identifier when switching storage locations during hot reload. */
+  readonly key?: string;
   read(): string | null | undefined;
   write(json: string): void;
   onError(action: 'read' | 'write', error: unknown): void;

@@ -15,6 +15,7 @@ import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.widget.EditText;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
@@ -43,6 +44,7 @@ public final class InputTest extends Instrumentation {
             field = (EditText) await(null);
             if ("create".equals(stage)) createTask();
             else if ("edit".equals(stage)) editTask();
+            else if ("list".equals(stage)) loadMore();
             else throw new AssertionError("不明な操作 " + stage);
             result.putString("stream", progress + "\n入力検証完了 " + stage);
             finish(Activity.RESULT_OK, result);
@@ -50,6 +52,41 @@ public final class InputTest extends Instrumentation {
             result.putString("stream", progress + "\n" + android.util.Log.getStackTraceString(error));
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private void loadMore() throws Exception {
+        await("タスクはまだありません");
+        for (int i = 0; i < 21; i++) {
+            String title = "用事" + i;
+            focus();
+            onMain(() -> ime.commitText(title, 1));
+            onMain(() -> ime.performEditorAction(EditorInfo.IME_ACTION_DONE));
+            await(title);
+        }
+        View more = await("さらに表示");
+        onMain(() -> {
+            check(find(root(), "用事0") == null, "初回から全件を表示しています");
+            View view = more;
+            while (!(view instanceof ScrollView) && view.getParent() instanceof View) {
+                view = (View) view.getParent();
+            }
+            check(view instanceof ScrollView, "スクロール領域が見つかりません");
+            ScrollView list = (ScrollView) view;
+            list.scrollTo(0, list.getChildAt(0).getHeight());
+            return null;
+        });
+        await("用事0");
+        check(onMain(() -> find(root(), "さらに表示")) == null, "末尾に表示ボタンが残っています");
+        tap("完了");
+        await("完了したタスクはありません");
+        tap("すべて");
+        await("さらに表示");
+        for (int i = 20; i >= 0; i--) {
+            tap("削除");
+            await("残り " + i + " 件");
+        }
+        await("タスクはまだありません");
+        progress.append("\n初回の20件とスクロール後の21件目を確認。絞り込みを戻して先頭から削除");
     }
 
     private void createTask() throws Exception {
@@ -77,10 +114,11 @@ public final class InputTest extends Instrumentation {
         verify("図書かん📚", 4, 2, 4);
         onMain(() -> ime.commitText("館", 1));
         verify(TITLE, 3, -1, -1);
-        tap("追加");
+        await("未完了のタスクはありません");
+        check(onMain(() -> ime.performEditorAction(EditorInfo.IME_ACTION_DONE)), "決定キーで追加できません");
         await(TITLE);
         verify("", 0, -1, -1);
-        progress.append("\n入力エラーの解除と絞り込み中も変換範囲とカーソルを保持。絵文字の前に挿入して保存");
+        progress.append("\n変換中の文字とカーソルを保持。変換の確定後に決定キーで追加");
     }
 
     private void editTask() throws Exception {
@@ -100,7 +138,7 @@ public final class InputTest extends Instrumentation {
         check(onMain(() -> ime.setSelection(2, 3)), "文字を選択できません");
         onMain(() -> ime.commitText("室", 1));
         verify("図書室📚", 3, -1, -1);
-        tap("保存");
+        check(onMain(() -> ime.performEditorAction(EditorInfo.IME_ACTION_DONE)), "決定キーで保存できません");
         await("図書室📚");
         verify("次の本", 3, -1, -1);
         tap("削除");

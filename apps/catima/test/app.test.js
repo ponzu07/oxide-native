@@ -47,6 +47,28 @@ test('公開版でカードの登録、再起動、提示、残高、グルー�
   assert.equal(b.back(), false);
 });
 
+for (const platform of ['ios', 'android']) {
+  test(platform + 'で会員番号とバーコードの値を続けて入力し、再起動後も区別する', async () => {
+    const db = {};
+    const app = await boot(db, undefined, {}, platform);
+    app.tap('＋ カードを追加');
+    app.type('店名またはカード名', 'Bookshop');
+    app.type('会員番号', '0', '00', '0003', '000314159');
+    app.type('バーコードの値', 'B', 'BK-', 'BK-000159');
+    app.tap('バーコード形式    なし  ›');
+    app.tap('QRコード');
+    app.tap('保存');
+    app.close();
+    const again = await boot(db, undefined, {}, platform);
+    again.tap('Bookshop');
+    assert.ok(again.labels().includes('000314159'));
+    again.tap('QRコード を表示');
+    const [code] = await decode(Buffer.from(again.image.uri.split(',')[1], 'base64'));
+    assert.equal(code.text, 'BK-000159');
+    again.close();
+  });
+}
+
 test('iOS向けの入力欄と読み上げ操作で会員証を保存し、再起動後に提示して削除できる', async () => {
   const db = {};
   const first = await boot(db, undefined, {}, 'ios');
@@ -71,6 +93,27 @@ test('iOS向けの入力欄と読み上げ操作で会員証を保存し、再�
   assert.ok(!again.labels().includes('PDFから読取'));
   assert.ok(!again.labels().includes('パスワード付き'));
   again.close();
+});
+
+test('iOSでQRを閉じて削除をタップし、確認画面で確定するまでカードを残す', async () => {
+  const db = {value: JSON.stringify(fixture())};
+  const app = await boot(db, undefined, {}, 'ios');
+  app.touch('★ こもれび書店');
+  app.touch('QRコード を表示');
+  assert.ok(app.image);
+  app.touch('閉じる');
+  assert.equal(app.image, undefined);
+  const saved = db.value;
+  app.touch('削除', {cancel: true});
+  assert.equal(app.state().page, 'Detail');
+  app.touch('削除');
+  assert.equal(app.state().page, 'Delete');
+  app.touch('削除する', {cancel: true});
+  assert.equal(db.value, saved);
+  const remaining = JSON.parse(saved).cards.filter(card => card.store !== 'こもれび書店');
+  app.touch('削除する');
+  assert.deepEqual(JSON.parse(db.value).cards, remaining);
+  app.close();
 });
 
 test('最初のカードは案内の見出しとプラスのどちらからでも追加できる', async () => {

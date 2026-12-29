@@ -34,29 +34,41 @@ function compiledInputs(wasm) {
 }
 
 // ファイルを置き換える保存方法でも次の変更を受け取れるように、親を監視する。
-exports.watchSources = function watchSources(inputs, workspace, build) {
+exports.watchSources = function watchSources(workspace, build, {onReady, failFast} = {}) {
   const watchers = new Map();
   let folders = new Map();
   let dependencies = new Set();
   let failed = false;
+  let ready = false;
   let pending;
 
   function rebuild() {
+    let result;
     try {
-      const result = build();
-      failed = false;
-      refresh(result);
+      result = build();
     } catch (error) {
+      if (!ready && (failFast || !error.watchInputs?.size)) throw error;
       failed = true;
       console.error(error.message);
-      for (const path of error.missingInputs ?? []) {
+      for (const path of error.watchInputs ?? []) {
         dependencies.add(resolve(dirname(workspace), path));
       }
+      let sources;
       try {
-        refresh({sources: localSources(workspace)});
+        sources = localSources(workspace);
       } catch {
-        // Cargo.toml自体が編集中なら、直前の監視を維持する。
+        // Cargo.tomlの編集中もアプリと直前の依存先を監視する。
+        sources = [resolve('Cargo.toml'), resolve('src/lib.rs')];
       }
+      refresh({sources});
+      if (!ready) console.log('Waiting for Rust changes before starting Expo…');
+      return;
+    }
+    failed = false;
+    refresh(result);
+    if (!ready) {
+      ready = true;
+      onReady?.();
     }
   }
 
@@ -129,7 +141,7 @@ exports.watchSources = function watchSources(inputs, workspace, build) {
     }
   }
 
-  refresh(inputs);
+  rebuild();
   return {
     close() {
       clearTimeout(pending);

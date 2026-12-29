@@ -1,6 +1,8 @@
 use oxide_native::prelude::*;
 use serde::{Deserialize, Serialize};
 
+const PAGE_SIZE: usize = 20;
+
 #[derive(Serialize, Deserialize)]
 struct Task {
     title: String,
@@ -30,6 +32,8 @@ struct State {
     tasks: Vec<Task>,
     filter: Filter,
     list_key: u32,
+    #[serde(default)]
+    visible: usize,
     draft: String,
     pending: String,
     editing: Option<usize>,
@@ -47,54 +51,76 @@ enum Msg {
     Delete(usize),
     Undo,
     Show(Filter),
+    More,
 }
 
-fn update(s: &mut State, msg: Msg) {
+impl State {
+    fn show_from_top(&mut self) {
+        self.list_key = self.list_key.wrapping_add(1);
+        self.visible = 0;
+    }
+
+    fn finish_editing(&mut self) {
+        self.editing = None;
+        self.draft = std::mem::take(&mut self.pending);
+        self.invalid = false;
+    }
+}
+
+fn update(s: &mut State, msg: Msg) -> Update {
     match msg {
         Msg::Type(value) => {
             s.draft = value;
+            if !s.invalid {
+                return Update::Draft;
+            }
             s.invalid = false;
+            Update::ViewOnly
         }
         Msg::Submit => {
             let title = s.draft.trim().to_owned();
             if title.is_empty() {
                 s.invalid = true;
-                return;
+                return Update::ViewOnly;
             }
             if let Some(i) = s.editing {
                 s.tasks[i].title = title;
             } else {
                 s.tasks.insert(0, Task { title, done: false });
-                s.list_key = s.list_key.wrapping_add(1);
+                s.show_from_top();
                 if s.filter == Filter::Done {
                     s.filter = Filter::All;
                 }
             }
             s.deleted = None;
-            update(s, Msg::Cancel);
+            s.finish_editing();
+            Update::Render
         }
         Msg::Edit(i) => {
-            if s.editing.is_some() {
-                return;
+            if s.editing.is_none() {
+                s.editing = Some(i);
+                s.pending = std::mem::take(&mut s.draft);
+                s.draft.clone_from(&s.tasks[i].title);
+                s.invalid = false;
             }
-            s.editing = Some(i);
-            s.pending = std::mem::take(&mut s.draft);
-            s.draft.clone_from(&s.tasks[i].title);
-            s.invalid = false;
+            Update::ViewOnly
         }
         Msg::Cancel => {
-            s.editing = None;
-            s.draft = std::mem::take(&mut s.pending);
-            s.invalid = false;
+            s.finish_editing();
+            Update::ViewOnly
         }
-        Msg::Toggle(i) => s.tasks[i].done = !s.tasks[i].done,
+        Msg::Toggle(i) => {
+            s.tasks[i].done = !s.tasks[i].done;
+            Update::Render
+        }
         Msg::Delete(i) => {
             s.deleted = Some((i, s.tasks.remove(i)));
             match s.editing {
-                Some(index) if index == i => update(s, Msg::Cancel),
+                Some(index) if index == i => s.finish_editing(),
                 Some(index) if index > i => s.editing = Some(index - 1),
                 _ => {}
             }
+            Update::Render
         }
         Msg::Undo => {
             if let Some((i, task)) = s.deleted.take() {
@@ -103,12 +129,18 @@ fn update(s: &mut State, msg: Msg) {
                 }
                 s.tasks.insert(i, task);
             }
+            Update::Render
         }
         Msg::Show(filter) => {
             if s.filter != filter {
                 s.filter = filter;
-                s.list_key = s.list_key.wrapping_add(1);
+                s.show_from_top();
             }
+            Update::ViewOnly
+        }
+        Msg::More => {
+            s.visible = s.visible.max(PAGE_SIZE).saturating_add(PAGE_SIZE);
+            Update::ViewOnly
         }
     }
 }
@@ -199,6 +231,7 @@ fn view(s: &State) -> View<Msg> {
             },
             Msg::Type,
         )
+        .on_submit(Msg::Submit)
         .grow()
         .padding(12.0)
         .background(PAPER)
@@ -214,11 +247,19 @@ fn view(s: &State) -> View<Msg> {
     if editing {
         editor.push(action("取消", Msg::Cancel, MUTED));
     }
-    let mut rows = Vec::new();
-    for (index, task) in s.tasks.iter().enumerate() {
-        if s.filter.includes(task) {
-            rows.push(task_row(index, task, s.editing));
-        }
+    let mut filtered = s
+        .tasks
+        .iter()
+        .enumerate()
+        .filter(|(_, task)| s.filter.includes(task));
+    let mut rows: Vec<_> = filtered
+        .by_ref()
+        .take(s.visible.max(PAGE_SIZE))
+        .map(|(index, task)| task_row(index, task, s.editing))
+        .collect();
+    let more = filtered.next().is_some();
+    if more {
+        rows.push(action("さらに表示", Msg::More, ACCENT));
     }
     if rows.is_empty() {
         let message = match s.filter {
@@ -252,13 +293,15 @@ fn view(s: &State) -> View<Msg> {
         );
     }
     page.push(tabs(s.filter));
-    page.push(
-        scroll(rows)
-            .scroll_key(s.list_key)
-            .stretch()
-            .grow()
-            .gap(8.0),
-    );
+    let mut list = scroll(rows)
+        .scroll_key(s.list_key)
+        .stretch()
+        .grow()
+        .gap(8.0);
+    if more {
+        list = list.on_end_reached(Msg::More);
+    }
+    page.push(list);
     if s.deleted.is_some() {
         page.push(
             row([

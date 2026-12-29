@@ -39,7 +39,20 @@ jobs:
         id: dependencies
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios,wasm32-unknown-unknown
-          if [[ ${{ matrix.example }} == catima ]]; then
+          if [[ ${{ matrix.example }} == catima && $GITHUB_EVENT_NAME == pull_request ]]; then
+            version=$(node -p 'require("./packages/oxide-native/package.json").version')
+            candidate="$RUNNER_TEMP/oxide-native-$version"
+            nice -n 10 npm pack --workspace packages/oxide-native --ignore-scripts --pack-destination "$RUNNER_TEMP"
+            nice -n 10 cargo package --locked --no-verify -p oxide-native
+            tar -xzf "target/package/oxide-native-$version.crate" -C "$RUNNER_TEMP"
+            (
+              cd apps/catima
+              nice -n 10 cargo add --path "$candidate"
+              nice -n 10 npm install --save-exact --ignore-scripts --no-audit --no-fund "$candidate.tgz"
+              test "$(node_modules/.bin/oxide-native --version)" = "$version"
+              nice -n 10 cargo tree --locked -p oxide-native | grep -F "oxide-native v$version ($candidate)"
+            )
+          elif [[ ${{ matrix.example }} == catima ]]; then
             npm ci --prefix apps/catima
           else
             npm ci

@@ -1,11 +1,12 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const {execFileSync, spawnSync} = require('node:child_process');
+const {execFileSync, spawn, spawnSync} = require('node:child_process');
 const {EventEmitter, once} = require('node:events');
 const {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} = require('node:fs');
 const {tmpdir} = require('node:os');
 const {join} = require('node:path');
+const {createInterface} = require('node:readline');
 const test = require('node:test');
 const {buildLibrary} = require('../scripts/cargo');
 const {watchSources} = require('../scripts/watch');
@@ -28,6 +29,69 @@ test('アプリの外でもバージョンと使い方を確認できる', t => 
   assert.match(missing.stderr, /Cargo.toml/);
 });
 
+test('初回のコンパイル失敗から復帰し、アプリのExpoを一度だけ起動する', {timeout: 30000}, async t => {
+  const cwd = workspace(t);
+  const expo = join(cwd, 'node_modules/expo');
+  const output = join(cwd, 'generated/app.mjs');
+  const external = join(cwd, 'shared/code.rs');
+  const assets = join(cwd, 'assets/ja');
+  const image = join(assets, '画像.bin');
+  for (const dir of ['src', 'shared', 'generated', 'node_modules/expo/bin']) mkdirSync(join(cwd, dir), {recursive: true});
+  writeFileSync(join(cwd, 'Cargo.toml'),
+    '[package]\nname="first"\nversion="0.1.0"\nedition="2024"\n[lib]\ncrate-type=["cdylib"]\n');
+  writeFileSync(join(cwd, 'src/lib.rs'), '#[path="../shared/code.rs"] mod code;\n' +
+    '#[unsafe(no_mangle)] pub extern "C" fn step() -> u32 { code::value() }');
+  writeFileSync(external, 'pub fn value() -> u32 { "error" }');
+  writeFileSync(output, 'old build');
+  writeFileSync(join(expo, 'package.json'), '{"name":"expo"}');
+  writeFileSync(join(expo, 'bin/cli'), `
+    const {watch, readFileSync} = require('node:fs');
+    const initial = readFileSync('generated/app.mjs', 'utf8');
+    if (initial === 'old build') process.exit(2);
+    const watcher = watch('generated', () => {
+      if (readFileSync('generated/app.mjs', 'utf8') !== initial) watcher.close();
+    });
+    setTimeout(() => process.exit(3), 10000).unref();
+    console.log('Expo ' + process.argv.slice(2).join(' '));
+  `);
+  const cli = require.resolve('../scripts/cli');
+  const env = {...process.env};
+  delete env.CI;
+  for (const command of ['build', 'start']) {
+    const result = spawnSync(process.execPath, [cli, command], {
+      cwd, env: command === 'start' ? {...env, CI: '1'} : env, encoding: 'utf8', timeout: 10000,
+    });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /code.rs/);
+    assert.doesNotMatch(result.stdout, /Waiting|Expo/);
+  }
+  const child = spawn(process.execPath, [cli, 'start', '--port', '8123'], {cwd, env, signal: t.signal});
+  let errors = '';
+  child.stderr.on('data', chunk => { errors += chunk; });
+  const exit = once(child, 'close');
+  const steps = [];
+  for await (const line of createInterface({input: child.stdout})) {
+    if (line.startsWith('Waiting')) {
+      steps.push('waiting');
+      assert.equal(readFileSync(output, 'utf8'), 'old build');
+      if (steps.length === 1) {
+        writeFileSync(external, 'pub fn value() -> u32 { include_bytes!("../assets/ja/画像.bin")[0] as u32 }');
+      } else {
+        mkdirSync(assets, {recursive: true});
+        writeFileSync(image, Buffer.of(7));
+      }
+    } else if (line.startsWith('Expo ')) {
+      steps.push(line);
+      writeFileSync(image, Buffer.of(9));
+    } else if (line.startsWith('Rust → JS')) {
+      steps.push('built');
+    }
+  }
+  assert.deepEqual(await exit, [0, null], errors);
+  assert.match(errors, /画像.bin/);
+  assert.deepEqual(steps, ['waiting', 'waiting', 'built', 'Expo start --go --port 8123', 'built']);
+});
+
 test('ワークスペースの設定とローカル依存先を監視し、エラー後の再保存で復帰する', {timeout: 15000}, async t => {
   const root = workspace(t);
   const manifest = join(root, 'Cargo.toml');
@@ -39,7 +103,7 @@ test('ワークスペースの設定とローカル依存先を監視し、エ�
   const events = new EventEmitter();
   let fail = false;
   const report = t.mock.method(console, 'error', message => events.emit('failed', message));
-  const watcher = watchSources({sources}, manifest, () => {
+  const watcher = watchSources(manifest, () => {
     if (fail) throw new Error('test failure');
     events.emit('rebuilt');
     return {sources: [...sources, join(root, 'shared', 'Cargo.toml'), join(other, 'lib.rs')]};
@@ -93,7 +157,7 @@ test('埋め込んだファイルの追加やフォルダーごとの置き換�
     return {sources: [manifest, entry], wasm};
   }
   const initial = once(events, 'compiled', {signal: t.signal});
-  const watcher = watchSources(build(), manifest, build);
+  const watcher = watchSources(manifest, build);
   async function rebuild(save, expected) {
     const result = once(events, 'compiled', {signal: t.signal});
     save();
@@ -164,7 +228,7 @@ test('srcの外に後から用意した埋め込みファイルをRustの再保�
   }
   t.mock.method(console, 'error', () => events.emit('failed'));
   save('1');
-  const watcher = watchSources(build(), manifest, build);
+  const watcher = watchSources(manifest, build);
   try {
     const failed = once(events, 'failed', {signal: t.signal});
     save('include_bytes!("../../../assets/ja/icons/見本 1.bin")[0] as u32');
@@ -195,13 +259,14 @@ test('新しい依存先の初回ビルドに失敗しても、依存先の修�
   execFileSync('cargo', ['generate-lockfile', '--offline', '--quiet'], {cwd: app});
   const events = new EventEmitter();
   t.mock.method(console, 'error', () => events.emit('failed'));
-  let fail = true;
-  const watcher = watchSources({sources: [manifest]}, manifest, () => {
+  let fail = false;
+  const watcher = watchSources(manifest, () => {
     if (fail) throw new Error('test failure');
     events.emit('rebuilt');
     return {sources: [manifest]};
   });
   try {
+    fail = true;
     const failed = once(events, 'failed', {signal: t.signal});
     writeFileSync(join(app, 'build.rs'), 'fn main() {}');
     await failed;

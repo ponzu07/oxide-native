@@ -5,8 +5,8 @@ Define views and state transitions in Rust. The companion JavaScript package ren
 Install matching versions of this crate and the [npm package](https://www.npmjs.com/package/oxide-native) in your Expo app.
 
 ```sh
-cargo add oxide-native@=0.2.2
-npm install --save-exact oxide-native@0.2.2
+cargo add oxide-native@=0.2.3
+npm install --save-exact oxide-native@0.2.3
 ```
 
 See the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) or try the [counter](https://github.com/ponzu07/oxide-native/tree/main/examples/counter) and [ToDo app](https://github.com/ponzu07/oxide-native/tree/main/examples/todo).
@@ -20,5 +20,11 @@ identifier_input(&s.number, "Member ID", "e.g. 0012-AB", Msg::Number)
 ```
 
 `identifier_input` keeps leading zeros and disables autocorrection. Use a unique, stable screen reader label for each field. The hint can change. Validate the format in your app.
+
+Chain `.on_submit(message)` on `input` or `identifier_input` to send a message when the user presses Done. See the [ToDo form](https://github.com/ponzu07/oxide-native/blob/main/examples/todo/src/lib.rs).
+
+To skip rebuilding a large view while typing, return `Update::Draft` only when an edit copies the input unchanged into a draft and has no other effect on the UI or stored data. Return `Update::ViewOnly` for display changes such as filtering. Use `Update::Render` or `()` whenever saved data can change.
+
+Use `scroll(rows).on_end_reached(message)` to show more rows when the end is within one viewport. Keep a button for lists too short to scroll. Omit the handler once all rows are visible.
 
 Licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).

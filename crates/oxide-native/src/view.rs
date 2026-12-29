@@ -9,7 +9,7 @@ struct Node<M> {
 enum Kind<M> {
     Column(usize),
     Row(usize),
-    Scroll(usize, u32),
+    Scroll(usize, u32, Option<M>),
     Text(String),
     Button(String, M),
     Input {
@@ -17,6 +17,7 @@ enum Kind<M> {
         placeholder: String,
         identifier_label: Option<String>,
         changed: fn(String) -> M,
+        submit: Option<M>,
     },
 }
 
@@ -73,7 +74,7 @@ pub fn row<M>(children: impl IntoIterator<Item = View<M>>) -> View<M> {
 
 /// 子要素を縦に並べ、スクロールできるようにする。
 pub fn scroll<M>(children: impl IntoIterator<Item = View<M>>) -> View<M> {
-    View::group(|count| Kind::Scroll(count, 0), children)
+    View::group(|count| Kind::Scroll(count, 0, None), children)
 }
 
 /// 値を文字列として表示する。
@@ -97,6 +98,7 @@ pub fn input<M>(
         placeholder: placeholder.to_string(),
         identifier_label: None,
         changed,
+        submit: None,
     })
 }
 
@@ -122,6 +124,7 @@ pub fn identifier_input<M>(
         placeholder: placeholder.to_string(),
         identifier_label: Some(label.to_string()),
         changed,
+        submit: None,
     })
 }
 
@@ -157,6 +160,22 @@ impl<M> View<M> {
         Self(nodes)
     }
 
+    /// [`input`]と[`identifier_input`]でキーボードの決定キーを押したときに送るメッセージ。
+    /// 変換中の文字の確定や、別の欄への移動だけでは送らない。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    ///
+    /// enum Msg { Type(String), Add }
+    /// let field = input("", "新しいタスク", Msg::Type).on_submit(Msg::Add);
+    /// ```
+    pub fn on_submit(mut self, message: M) -> Self {
+        if let Kind::Input { submit, .. } = &mut self.0[0].kind {
+            *submit = Some(message);
+        }
+        self
+    }
+
     /// 上下左右の内側の余白を指定する。
     pub fn padding(mut self, padding: f64) -> Self {
         self.0[0].style.padding = padding;
@@ -183,8 +202,27 @@ impl<M> View<M> {
 
     /// 値が変わると一覧を先頭から表示する。
     pub fn scroll_key(mut self, key: u32) -> Self {
-        if let Kind::Scroll(_, current) = &mut self.0[0].kind {
+        if let Kind::Scroll(_, current, _) = &mut self.0[0].kind {
             *current = key;
+        }
+        self
+    }
+
+    /// [`scroll`]で末尾までの距離が表示領域の高さ以下になったときに送るメッセージ。
+    /// 同じ高さの一覧で末尾付近に留まっている間は繰り返さない。
+    /// スクロールできない短い一覧には、続きの表示用にボタンも用意する。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    ///
+    /// #[derive(Clone)]
+    /// enum Msg { More }
+    /// let list = scroll([text("図書館"), button("さらに表示", Msg::More)])
+    ///     .on_end_reached(Msg::More);
+    /// ```
+    pub fn on_end_reached(mut self, message: M) -> Self {
+        if let Kind::Scroll(_, _, end) = &mut self.0[0].kind {
+            *end = Some(message);
         }
         self
     }
@@ -238,6 +276,20 @@ impl<M> View<M> {
         }
     }
 
+    pub(crate) fn submit_message(&self, id: u32) -> Option<&M> {
+        match &self.0.get(id.checked_sub(1)? as usize)?.kind {
+            Kind::Input { submit, .. } => submit.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn end_message(&self, id: u32) -> Option<&M> {
+        match &self.0.get(id.checked_sub(1)? as usize)?.kind {
+            Kind::Scroll(_, _, end) => end.as_ref(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn change(&mut self, id: u32, edited: &str) -> Option<M> {
         let node = self.0.get_mut(id.checked_sub(1)? as usize)?;
         let Kind::Input { value, changed, .. } = &mut node.kind else {
@@ -260,20 +312,25 @@ impl<M> View<M> {
 
         out.push(1.0);
         for (index, node) in self.0.iter().enumerate() {
-            let kind = match node.kind {
+            let kind = match &node.kind {
                 Kind::Column(_) => 1.0,
                 Kind::Row(_) => 2.0,
                 Kind::Text(_) => 3.0,
                 Kind::Button(..) => 4.0,
+                Kind::Scroll(_, _, Some(_)) => 26.0,
+                Kind::Scroll(_, _, None) => 6.0,
                 Kind::Input {
-                    identifier_label: None,
+                    identifier_label,
+                    submit,
                     ..
-                } => 5.0,
-                Kind::Scroll(..) => 6.0,
-                Kind::Input {
-                    identifier_label: Some(_),
-                    ..
-                } => 7.0,
+                } => {
+                    let field = if identifier_label.is_some() { 7.0 } else { 5.0 };
+                    if submit.is_some() {
+                        field + 20.0
+                    } else {
+                        field
+                    }
+                }
             };
             let style = &node.style;
             let extended = style.extra != ExtraStyle::default();
@@ -289,7 +346,7 @@ impl<M> View<M> {
             }
             match &node.kind {
                 Kind::Column(n) | Kind::Row(n) => out.push(*n as f64),
-                Kind::Scroll(n, key) => out.extend([*key as f64, *n as f64]),
+                Kind::Scroll(n, key, _) => out.extend([*key as f64, *n as f64]),
                 Kind::Text(value) | Kind::Button(value, _) => encode_string(value, out),
                 Kind::Input {
                     value,
@@ -319,7 +376,11 @@ impl<M> View<M> {
                 (Kind::Column(a), Kind::Column(b)) | (Kind::Row(a), Kind::Row(b)) if a == b => {
                     continue;
                 }
-                (Kind::Scroll(a, k), Kind::Scroll(b, l)) if a == b && k == l => continue,
+                (Kind::Scroll(a, k, end), Kind::Scroll(b, l, old_end))
+                    if a == b && k == l && end.is_some() == old_end.is_some() =>
+                {
+                    continue;
+                }
                 (Kind::Button(a, _), Kind::Button(b, _)) if a == b => continue,
                 (Kind::Text(a), Kind::Text(b)) if a == b => continue,
                 (Kind::Text(value), Kind::Text(_)) => (2.0, value),
@@ -328,15 +389,20 @@ impl<M> View<M> {
                         value,
                         placeholder,
                         identifier_label,
+                        submit,
                         ..
                     },
                     Kind::Input {
                         value: old,
                         placeholder: hint,
                         identifier_label: old_label,
+                        submit: old_submit,
                         ..
                     },
-                ) if placeholder == hint && identifier_label == old_label => {
+                ) if placeholder == hint
+                    && identifier_label == old_label
+                    && submit.is_some() == old_submit.is_some() =>
+                {
                     if value == old {
                         continue;
                     }

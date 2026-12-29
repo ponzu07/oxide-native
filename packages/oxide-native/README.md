@@ -5,21 +5,29 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.2
-cargo add oxide-native@=0.2.2
+npm install --save-exact oxide-native@0.2.3
+cargo add oxide-native@=0.2.3
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.
 
 Add `"oxide-native"` to [Expo's plugins](https://github.com/ponzu07/oxide-native/blob/main/examples/counter/app.json) and register the app as in the [counter entry point](https://github.com/ponzu07/oxide-native/blob/main/examples/counter/index.js). Run `npx oxide-native start --ios` or `npx oxide-native start --android` in the directory containing your app's Cargo.toml.
 
+## Check your setup
+
+Run `npx oxide-native doctor` in the app directory to check the npm and Rust versions, the Expo plugin and the WebAssembly target. The check runs offline and leaves lockfiles untouched. If Cargo cannot resolve dependencies locally, run `cargo fetch` first. Check dynamic Expo configurations manually.
+
 ## Membership numbers and product codes
 
 Use [`identifier_input`](https://github.com/ponzu07/oxide-native#membership-numbers-and-product-codes) in Rust to keep leading zeros and disable autocorrection. On iOS, the keyboard opens with numbers and punctuation. Return ends editing.
 
+Use `.on_submit(message)` on `input` or `identifier_input` to handle the keyboard's Done action in Rust. Moving focus to another field does not submit.
+
 ## Hot reload
 
 `oxide-native start` watches Rust files and Cargo manifests in the app and its local dependencies. It also rebuilds when you edit a file embedded with `include_str!` or `include_bytes!`. If the file is missing, adding it triggers a retry, even outside `src`. The last working build stays on screen while you fix compiler errors.
+
+If Rust reports a source error on the first build, `start` waits for changes and launches Expo after the first successful build. The `build` command and CI runs exit on the first failure.
 
 ## Save data between launches
 
@@ -27,7 +35,9 @@ Pass a [synchronous storage adapter](https://github.com/ponzu07/oxide-native/blo
 
 - `read()` returns a JSON string or `null` for a new installation.
 - `write(json)` runs when the selected data changes. Throw if the write fails.
-- `onError(action, error)` receives `'read'` or `'write'`. A failed read blocks writes until the app starts again. A failed write is retried on the next input or tap.
+- `onError(action, error)` receives `'read'` or `'write'`. A failed read blocks writes until the app starts again. A failed write is retried on the next input, tap or transition to the background.
+
+When switching storage locations during hot reload, set the optional `key` to the identifier used by your callbacks. Changing it reloads the selected data and clears drafts. Without a key, two locations with identical contents are indistinguishable.
 
 TypeScript declarations for `register`, `Storage` and `GeneratedApp` are included.
 

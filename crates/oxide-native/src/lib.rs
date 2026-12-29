@@ -30,6 +30,7 @@ pub use runtime::{Runtime, runtime};
 
 /// 画面の組み立てに使う関数と型。
 pub mod prelude {
+    pub use crate::runtime::Update;
     pub use crate::view::{View, button, col, identifier_input, input, row, scroll, text};
 }
 
@@ -52,10 +53,16 @@ pub mod prelude {
 /// #[derive(Clone)]
 /// enum Msg { Type(String), Save }
 ///
-/// fn update(state: &mut State, msg: Msg) {
+/// fn update(state: &mut State, msg: Msg) -> Update {
 ///     match msg {
-///         Msg::Type(value) => state.0 = value,
-///         Msg::Save => state.1 = std::mem::take(&mut state.0),
+///         Msg::Type(value) => {
+///             state.0 = value;
+///             Update::Draft
+///         }
+///         Msg::Save => {
+///             state.1 = std::mem::take(&mut state.0);
+///             Update::Render
+///         }
 ///     }
 /// }
 ///
@@ -70,10 +77,10 @@ pub mod prelude {
 #[macro_export]
 macro_rules! app {
     ($state:ty, $update:path, $view:path $(,)?) => {
-        $crate::app!(@export $crate::runtime::<$state, _, ()>($update, $view, None));
+        $crate::app!(@export $crate::runtime::<$state, _, (), _>($update, $view, None));
     };
     ($state:ty, $update:path, $view:path, $persist:path, $restore:path $(,)?) => {
-        $crate::app!(@export $crate::runtime::<$state, _, _>(
+        $crate::app!(@export $crate::runtime::<$state, _, _, _>(
             $update, $view, Some(($persist, $restore))
         ));
     };

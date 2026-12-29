@@ -5,6 +5,30 @@ const TAP_SLOP: f64 = 10.0;
 const DOWN: u32 = 0;
 const MOVE: u32 = 1;
 const UP: u32 = 2;
+const SUBMIT: u32 = 5;
+const END_REACHED: u32 = 6;
+const SKIP_STORE: f64 = 4.0;
+
+/// 操作を受け取った後の処理。更新関数の戻り値が`()`なら常に[`Update::Render`]になる。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Update {
+    /// 画面と保存内容を比較し、変更を反映する。
+    Render,
+    /// 絞り込みなど、保存内容が変わらない操作で画面だけを更新する。
+    ViewOnly,
+    /// 入力をそのまま下書きに反映し、画面の組み立てと保存用の変換を省く。
+    ///
+    /// 入力欄以外の表示、入力時の処理、端末への保存内容が変わらない場合だけ使う。
+    /// 文字を整形する場合やエラー表示を消す場合は[`Update::ViewOnly`]か[`Update::Render`]を返す。
+    /// 文字の変更以外では常に画面と保存内容を比較する。
+    Draft,
+}
+
+impl From<()> for Update {
+    fn from(_: ()) -> Self {
+        Self::Render
+    }
+}
 
 struct Press {
     id: u32,
@@ -36,19 +60,20 @@ pub trait Runtime {
 
 type Storage<S, D> = (fn(&S) -> &D, fn(D) -> S);
 
-struct App<S, M, D> {
-    update: fn(&mut S, M),
+struct App<S, M, D, R> {
+    update: fn(&mut S, M) -> R,
     view: fn(&S) -> View<M>,
     storage: Option<Storage<S, D>>,
     state: S,
     screen: Option<View<M>>,
+    draft: bool,
     press: Option<Press>,
     output: Vec<f64>,
     snapshot: Vec<u8>,
 }
 
-pub fn runtime<S, M, D>(
-    update: fn(&mut S, M),
+pub fn runtime<S, M, D, R>(
+    update: fn(&mut S, M) -> R,
     view: fn(&S) -> View<M>,
     storage: Option<Storage<S, D>>,
 ) -> Box<dyn Runtime>
@@ -56,6 +81,7 @@ where
     S: Default + Serialize + DeserializeOwned + 'static,
     M: Clone + 'static,
     D: Serialize + DeserializeOwned + 'static,
+    R: Into<Update> + 'static,
 {
     Box::new(App {
         update,
@@ -63,17 +89,19 @@ where
         storage,
         state: S::default(),
         screen: None,
+        draft: false,
         press: None,
         output: Vec::new(),
         snapshot: Vec::new(),
     })
 }
 
-impl<S, M, D> App<S, M, D> {
+impl<S, M, D, R> App<S, M, D, R> {
     fn render(&mut self) -> u32 {
         let next = (self.view)(&self.state);
         next.encode(self.screen.as_ref(), &mut self.output);
         self.screen = Some(next);
+        self.draft = false;
         self.output.len() as u32
     }
 
@@ -83,13 +111,33 @@ impl<S, M, D> App<S, M, D> {
         self.screen = None;
         self.render()
     }
+
+    fn apply(&mut self, msg: M, editing: bool) -> u32
+    where
+        R: Into<Update>,
+    {
+        match (self.update)(&mut self.state, msg).into() {
+            Update::Draft if editing => {
+                self.draft = true;
+                self.output.push(SKIP_STORE);
+                1
+            }
+            Update::ViewOnly => {
+                self.render();
+                self.output.insert(0, SKIP_STORE);
+                self.output.len() as u32
+            }
+            _ => self.render(),
+        }
+    }
 }
 
-impl<S, M, D> Runtime for App<S, M, D>
+impl<S, M, D, R> Runtime for App<S, M, D, R>
 where
     S: Default + Serialize + DeserializeOwned,
     M: Clone,
     D: Serialize + DeserializeOwned,
+    R: Into<Update>,
 {
     fn start(&mut self) -> u32 {
         self.mount(S::default())
@@ -98,7 +146,26 @@ where
     fn event(&mut self, id: u32, phase: u32, x: f64, y: f64) -> u32 {
         self.output.clear();
         let press = self.press.take();
-        let Some(msg) = self.screen.as_ref().and_then(|screen| screen.message(id)) else {
+        // 次の操作のメッセージには、下書きの値が含まれることがある。
+        if self.draft && matches!(phase, UP | SUBMIT | END_REACHED) {
+            self.screen = Some((self.view)(&self.state));
+            self.draft = false;
+        }
+        let Some(screen) = self.screen.as_ref() else {
+            return 0;
+        };
+        if matches!(phase, SUBMIT | END_REACHED) {
+            let msg = if phase == SUBMIT {
+                screen.submit_message(id)
+            } else {
+                screen.end_message(id)
+            };
+            let Some(msg) = msg else {
+                return 0;
+            };
+            return self.apply(msg.clone(), false);
+        }
+        let Some(msg) = screen.message(id) else {
             return 0;
         };
         if phase == DOWN {
@@ -106,10 +173,7 @@ where
         } else if let Some(start) = press.filter(|p| p.contains(id, x, y)) {
             match phase {
                 MOVE => self.press = Some(start),
-                UP => {
-                    (self.update)(&mut self.state, msg.clone());
-                    return self.render();
-                }
+                UP => return self.apply(msg.clone(), false),
                 _ => {}
             }
         }
@@ -132,8 +196,7 @@ where
             return 0;
         };
         self.press = None;
-        (self.update)(&mut self.state, msg);
-        self.render()
+        self.apply(msg, true)
     }
 
     fn output(&self) -> &[f64] {

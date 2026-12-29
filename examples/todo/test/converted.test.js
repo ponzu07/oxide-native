@@ -7,7 +7,7 @@ const {createSession} = require('oxide-native/src/session');
 const {createRenderer} = require('oxide-native/src/fabric');
 
 // 変換したRustの画面を実際に中継に渡し、表示中の要素を操作する。
-function open(module, storage) {
+function screen(platform) {
   let frame;
   let emit;
   const fabric = {
@@ -23,24 +23,254 @@ function open(module, storage) {
     registerEventHandler(handler) { emit = handler; },
     dispatchCommand() {},
   };
-  const renderer = createRenderer((...event) => session.dispatch(...event), fabric);
-  const session = createSession(converted(module), storage, changes => renderer.render(1, changes));
-  session.start();
   const nodes = (node) => [node, ...node.children.flatMap(nodes)];
+  const field = () => nodes(frame).find(n => n.props.editable).handle;
   return {
-    tap(label) {
-      const button = nodes(frame).find(n => n.props.accessibilityLabel === label);
+    fabric,
+    pendingChange(text) {
+      const target = field();
+      const eventCount = target.eventCount + 1;
+      return () => emit(target, 'topChange', {text, eventCount});
+    },
+    tap(label, index = 0) {
+      const button = nodes(frame).filter(n => n.props.accessibilityLabel === label)[index];
       assert.ok(button, label);
-      emit(button.handle, 'topClick', {});
+      emit(button.handle, platform === 'ios' ? 'topAccessibilityTap' : 'topClick', {});
+    },
+    nearEnd(height) {
+      const scroll = nodes(frame).find(n => n.name === 'RCTScrollView');
+      emit(scroll.handle, 'topScroll', {
+        contentOffset: {y: height - 450}, contentSize: {height}, layoutMeasurement: {height: 300},
+      });
     },
     type(text) {
-      const field = nodes(frame).find(n => n.name === 'AndroidTextInput');
-      emit(field.handle, 'topChange', {text, eventCount: field.handle.eventCount + 1});
+      emit(field(), 'topChange', {text, eventCount: field().eventCount + 1});
     },
-    field: () => nodes(frame).find(n => n.name === 'AndroidTextInput').handle.value,
+    submit(text = field().value) {
+      const event = platform === 'ios' ? {text, eventCount: field().eventCount} : {text};
+      emit(field(), 'topSubmitEditing', event);
+    },
+    field: () => field().value,
     labels: () => nodes(frame).filter(n => n.name === 'RCTRawText').map(n => n.props.text),
-    replace: module => session.replace(converted(module)),
   };
+}
+
+function open(module, storage, platform = 'android') {
+  const ui = screen(platform);
+  const renderer = createRenderer((...event) => session.dispatch(...event), ui.fabric, platform);
+  const session = createSession(converted(module), storage, (changes, reset) => renderer.render(1, changes, reset));
+  session.start();
+  return {...ui, replace: (module, nextStorage) => session.replace(converted(module), nextStorage)};
+}
+
+function registeredScreen(t) {
+  const ui = screen('android');
+  let launch;
+  let notify;
+  const rn = require.resolve('react-native');
+  const previous = require.cache[rn];
+  t.after(() => {
+    if (previous) require.cache[rn] = previous;
+    else delete require.cache[rn];
+    delete require.cache[require.resolve('oxide-native')];
+    delete globalThis.__DEV__;
+    delete globalThis.nativeFabricUIManager;
+  });
+  require.cache[rn] = {loaded: true, exports: {
+    AppRegistry: {registerRunnable(name, run) { assert.equal(name, 'main'); launch = run; }},
+    AppState: {addEventListener(name, fn) {
+      assert.equal(name, 'change');
+      assert.equal(notify, undefined);
+      notify = fn;
+      return {remove() { notify = undefined; }};
+    }},
+    Platform: {OS: 'android'},
+  }};
+  globalThis.__DEV__ = true;
+  globalThis.nativeFabricUIManager = ui.fabric;
+  const {register} = require('oxide-native');
+  return {ui, register, launch: args => launch(args), stateListener: () => notify};
+}
+
+test('アプリを離れる直前に失敗した書き込みだけを再試行し、古い画面の通知は無視する', async t => {
+  const {ui, register, launch, stateListener} = registeredScreen(t);
+  const writes = [];
+  const errors = [];
+  let failed = true;
+  const storage = {
+    key: 'a',
+    read: () => writes.at(-1),
+    write(value) {
+      if (failed) throw new Error('保存できません');
+      writes.push(value);
+    },
+    onError: action => errors.push(action),
+  };
+  register(await import('../generated/app.mjs?temporary'));
+  launch({rootTag: 1});
+  const previous = stateListener();
+  register(await import('../generated/app.mjs?background'), storage);
+  ui.type('保存する');
+  ui.submit();
+  assert.deepEqual(errors, ['write']);
+  failed = false;
+  previous('inactive');
+  assert.equal(writes.length, 0);
+  previous('background');
+  assert.deepEqual(writes.map(JSON.parse), [[{title: '保存する', done: false}]]);
+  launch({rootTag: 11});
+  assert.ok(ui.labels().includes('保存する'));
+  failed = true;
+  ui.type('次のタスク');
+  ui.submit();
+  failed = false;
+  previous('background');
+  assert.equal(writes.length, 1);
+  stateListener()('background');
+  assert.equal(writes.length, 2);
+});
+
+test('登録し直した保存先にだけ書き込み、保存を外した場合は端末の内容を引き継がない', async t => {
+  const {ui, register, launch} = registeredScreen(t);
+  const writes = [];
+  const a = {key: 'a', read: () => writes.at(-1), write: assert.fail, onError: assert.fail};
+  register(await import('../generated/app.mjs?register'), a);
+  launch({rootTag: 1});
+  ui.type('引き継ぐ');
+  register(await import('../generated/app.mjs?same-key'), {...a, read: assert.fail, write: json => writes.push(json)});
+  assert.equal(ui.field(), '引き継ぐ');
+  ui.submit();
+  assert.deepEqual(writes.map(JSON.parse), [[{title: '引き継ぐ', done: false}]]);
+  const lateChange = ui.pendingChange('前の画面の入力');
+  register(await import('../generated/app.mjs?no-save'));
+  lateChange();
+  assert.equal(ui.field(), '');
+  assert.ok(!ui.labels().includes('引き継ぐ'));
+  ui.type('保存しない');
+  ui.submit();
+  register(await import('../generated/app.mjs?register-again'), a);
+  assert.ok(ui.labels().includes('引き継ぐ'));
+  assert.ok(!ui.labels().includes('保存しない'));
+  assert.equal(writes.length, 1);
+});
+
+test('連続入力では一覧を保存用に変換せず、入力エラーの解除と確定を反映する', async () => {
+  const wasm = await import('../generated/app.mjs?draft');
+  const tasks = [{title: '牛乳', done: true}];
+  const writes = [];
+  let stores = 0;
+  const app = open({...wasm, oxide_store() {
+    stores++;
+    return wasm.oxide_store();
+  }}, {read: () => JSON.stringify(tasks), write: json => writes.push(json), onError: assert.fail});
+  assert.equal(stores, 1);
+  app.submit();
+  assert.ok(app.labels().includes('タスク名を入力してください'));
+  app.type('本');
+  assert.ok(!app.labels().includes('タスク名を入力してください'));
+  const before = stores;
+  assert.equal(before, 1);
+  for (let i = 0; i < 100; i++) app.type('本を借りる📚' + i);
+  assert.equal(stores, before);
+  assert.equal(writes.length, 0);
+  app.submit();
+  assert.equal(stores, before + 1);
+  assert.deepEqual(writes.map(JSON.parse), [[{title: '本を借りる📚99', done: false}, ...tasks]]);
+});
+
+for (const platform of ['android', 'ios']) {
+  test(`${platform}の初回確定で変換が復旧したら、既存のタスクと追加分を再起動後も表示する`, async () => {
+    const wasm = await import(`../generated/app.mjs?recover-${platform}`);
+    for (const confirm of [app => app.submit(), app => app.tap('追加')]) {
+      let saved = '[{"title":"牛乳","done":false}]';
+      const errors = [];
+      const storage = {
+        read: () => saved,
+        write: json => { saved = json; },
+        onError: action => errors.push(action),
+      };
+      // 起動時、下書きの入力前、確定直前の3回は保存用のJSONを作れない。
+      let calls = 0;
+      const app = open({...wasm, oxide_store: () => ++calls <= 3 ? 0 : wasm.oxide_store()}, storage, platform);
+      app.type('人参');
+      confirm(app);
+      assert.deepEqual(errors, ['write']);
+      const restarted = open(wasm, storage, platform);
+      assert.ok(restarted.labels().includes('牛乳'));
+      assert.ok(restarted.labels().includes('人参'));
+    }
+  });
+
+  test(`${platform}の長い一覧は順に表示し、絞り込み後も元のタスクを編集して全件を保存する`, async () => {
+    const tasks = Array.from({length: 47}, (_, i) => ({title: '用事' + i, done: i % 2 === 1}));
+    const writes = [];
+    const wasm = await import(`../generated/app.mjs?long-${platform}`);
+    let stores = 0;
+    const app = open({...wasm, oxide_store() {
+      stores++;
+      return wasm.oxide_store();
+    }}, {
+      read: () => JSON.stringify(tasks), write: json => writes.push(JSON.parse(json)), onError: assert.fail,
+    }, platform);
+    const shown = () => app.labels().filter(label => label.startsWith('用事'));
+    assert.equal(shown().length, 20);
+    app.type('下書き');
+    app.nearEnd(1500);
+    app.nearEnd(1500);
+    assert.equal(shown().length, 40);
+    assert.equal(app.field(), '下書き');
+    app.nearEnd(3000);
+    assert.equal(shown().length, 47);
+    assert.ok(!app.labels().includes('さらに表示'));
+    app.tap('完了');
+    assert.equal(shown().length, 20);
+    app.tap('さらに表示');
+    assert.deepEqual(shown(), tasks.filter(task => task.done).map(task => task.title));
+    assert.deepEqual(writes, []);
+    app.tap('編集', 21);
+    assert.equal(app.field(), '用事43');
+    app.type('修正');
+    assert.equal(stores, 1);
+    app.submit();
+    assert.equal(stores, 2);
+    assert.equal(app.field(), '下書き');
+    tasks[43].title = '修正';
+    assert.deepEqual(writes, [tasks]);
+    app.submit();
+    assert.equal(shown().length, 19);
+    assert.ok(app.labels().includes('下書き'));
+    assert.deepEqual(writes[1], [{title: '下書き', done: false}, ...tasks]);
+  });
+
+  test(`${platform}の決定キーで追加と編集を確定し、作成中の下書きは保存しない`, async () => {
+    const writes = [];
+    const storage = {read: () => writes.at(-1), write: json => writes.push(json), onError: assert.fail};
+    const app = open(await import(`../generated/app.mjs?submit-${platform}`), storage, platform);
+    app.type('　');
+    app.submit();
+    assert.ok(app.labels().includes('タスク名を入力してください'));
+    app.type('図書館📚');
+    assert.equal(writes.length, 0);
+    app.submit();
+    assert.equal(app.field(), '');
+    assert.ok(app.labels().includes('図書館📚'));
+    app.type('次の本');
+    app.tap('編集');
+    app.type('図書室📚');
+    app.replace(await import(`../generated/app.mjs?edit-${platform}`));
+    assert.equal(app.field(), '図書室📚');
+    app.submit();
+    assert.equal(app.field(), '次の本');
+    app.submit('図書室📚');
+    assert.equal(app.field(), '次の本');
+    assert.deepEqual(writes.map(JSON.parse), [
+      [{title: '図書館📚', done: false}],
+      [{title: '図書室📚', done: false}],
+    ]);
+    const restored = open(await import(`../generated/app.mjs?restart-${platform}`), storage, platform);
+    assert.ok(restored.labels().includes('図書室📚'));
+    assert.equal(restored.field(), '');
+  });
 }
 
 test('確定したタスクだけを保存し、再起動後に完了状態と編集結果を復元する', async () => {
@@ -92,6 +322,93 @@ test('読み込めなかった保存内容を空の一覧で上書きしない',
   assert.deepEqual(errors, ['read']);
 });
 
+test('保存先を切り替えると切り替え先を読み込み、以前のタスクや下書きを持ちこまない', async () => {
+  const a = JSON.stringify([{title: '買い物', done: true}]);
+  const b = JSON.stringify([{title: '会議', done: false}]);
+  const writes = [];
+  const app = open(await import('../generated/app.mjs?home'), {
+    read: () => a, write: assert.fail, onError: assert.fail,
+  });
+  app.type('卵');
+  app.replace(await import('../generated/app.mjs?work'), {
+    read: () => b, write: json => writes.push(json), onError: assert.fail,
+  });
+  assert.equal(app.field(), '');
+  assert.ok(!app.labels().includes('買い物'));
+  assert.ok(app.labels().includes('会議'));
+  app.tap('○');
+  assert.deepEqual(writes.map(JSON.parse), [[{title: '会議', done: true}]]);
+});
+
+test('同じ保存先では下書きを維持し、再読み込み後の保存処理を使う', async () => {
+  const writes = [];
+  const app = open(await import('../generated/app.mjs?old-storage'), {
+    read: () => null, write: assert.fail, onError: assert.fail,
+  });
+  app.type('洗濯');
+  app.replace(await import('../generated/app.mjs?new-storage'), {
+    read: () => null, write: json => writes.push(json), onError: assert.fail,
+  });
+  assert.equal(app.field(), '洗濯');
+  app.submit();
+  assert.deepEqual(writes.map(JSON.parse), [[{title: '洗濯', done: false}]]);
+});
+
+test('空の保存先同士もキーで区別し、保存を解除したら書き込まない', async () => {
+  const storage = {read: () => null, write: assert.fail, onError: assert.fail};
+  const app = open(await import('../generated/app.mjs?key-a'), {...storage, key: 'a'});
+  app.type('作業中');
+  app.replace(await import('../generated/app.mjs?key-b'), {...storage, key: 'b'});
+  assert.equal(app.field(), '');
+  app.replace(await import('../generated/app.mjs?no-storage'), null);
+  app.type('一時メモ');
+  app.submit();
+  assert.ok(app.labels().includes('一時メモ'));
+});
+
+test('保存先の切り替えで読み込みに失敗しても元の一覧や下書きを表示せず、両方を保護する', async () => {
+  const errors = [];
+  const a = {
+    key: 'a', read: () => '[{"title":"個人","done":false}]', write: assert.fail, onError: assert.fail,
+  };
+  const app = open(await import('../generated/app.mjs?personal'), a);
+  app.type('下書き');
+  app.replace(await import('../generated/app.mjs?team'), {
+    key: 'b',
+    read() { throw new Error('利用できません'); },
+    write: assert.fail,
+    onError: action => errors.push(action),
+  });
+  assert.equal(app.field(), '');
+  assert.ok(!app.labels().includes('個人'));
+  app.type('チーム');
+  app.submit();
+  assert.deepEqual(errors, ['read']);
+  app.replace(await import('../generated/app.mjs?personal-again'), a);
+  assert.ok(app.labels().includes('個人'));
+  assert.ok(!app.labels().includes('チーム'));
+});
+
+test('書き込みに失敗した直後に状態の型が変わっても、保存形式が同じなら確定したタスクを引き継ぐ', async () => {
+  const writes = [];
+  const errors = [];
+  const storage = {
+    key: 'a',
+    read: () => null,
+    write() { throw new Error('空き容量不足'); },
+    onError: action => errors.push(action),
+  };
+  const old = await import('../generated/app.mjs?pending');
+  const app = open({...old, oxide_save: () => 0}, storage);
+  app.type('確定');
+  app.submit();
+  assert.deepEqual(errors, ['write']);
+  app.replace(await import('../generated/app.mjs?recover'), {...storage, write: json => writes.push(json)});
+  assert.ok(app.labels().includes('確定'));
+  app.type('次の下書き');
+  assert.deepEqual(writes.map(JSON.parse), [[{title: '確定', done: false}]]);
+});
+
 test('下書きと絞り込みだけでは新しい版で追加された保存項目を消さない', async () => {
   const saved = JSON.stringify([{title: '図書館', done: false, color: 'blue'}], null, 2);
   const writes = [];
@@ -106,6 +423,25 @@ test('下書きと絞り込みだけでは新しい版で追加された保存�
   app.tap('追加');
   assert.equal(writes.length, 1);
   assert.deepEqual(JSON.parse(writes[0]).map(task => task.title), ['下書き', '図書館']);
+});
+
+test('起動時から絞り込みまで変換に失敗しても、絞り込みや編集の取消で古い項目を消さない', async () => {
+  const wasm = await import('../generated/app.mjs?failed-filter');
+  let calls = 0;
+  const errors = [];
+  const writes = [];
+  const app = open({...wasm, oxide_store: () => ++calls <= 2 ? 0 : wasm.oxide_store()}, {
+    read: () => '[{"title":"牛乳","done":false,"color":"blue"}]',
+    write: json => writes.push(json),
+    onError: action => errors.push(action),
+  });
+  app.tap('未完了');
+  app.tap('編集');
+  app.tap('取消');
+  assert.deepEqual(errors, ['write']);
+  assert.deepEqual(writes, []);
+  app.tap('○');
+  assert.deepEqual(writes.map(JSON.parse), [[{title: '牛乳', done: true}]]);
 });
 
 test('読み込みエラー後の再起動で保存データを読めたら書き込みを再開する', async () => {

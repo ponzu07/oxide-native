@@ -196,9 +196,13 @@ impl Theme {
     }
 
     fn field(&self, title: &str, value: &str, placeholder: &str, change: fn(String) -> Msg) -> V {
+        self.labeled_field(title, input(value, placeholder, change))
+    }
+
+    fn labeled_field(&self, title: &str, field: V) -> V {
         col([
             self.hint(title).bold(),
-            input(value, placeholder, change)
+            field
                 .padding(12.)
                 .background(self.soft)
                 .radius(12.)
@@ -428,7 +432,10 @@ impl Theme {
         } else {
             vec![
                 self.field("店名", &c.store, "店名またはカード名", Msg::Store),
-                self.field("カード番号", &c.cardid, "会員番号", Msg::Number),
+                self.labeled_field(
+                    "カード番号",
+                    identifier_input(&c.cardid, "会員番号", "例 0012-AB", Msg::Number),
+                ),
                 self.action(
                     format!("バーコード形式    {}  ›", format_name(&c.barcodetype)),
                     Msg::Show(Page::Format),
@@ -439,11 +446,14 @@ impl Theme {
                     self.action("画像から読取", Msg::Request("image")).grow(),
                 ])
                 .gap(8.),
-                self.field(
+                self.labeled_field(
                     "バーコードの値",
-                    &c.barcodeid,
-                    "空欄ならカード番号と同じ",
-                    Msg::Code,
+                    identifier_input(
+                        &c.barcodeid,
+                        "バーコードの値",
+                        "空欄ならカード番号と同じ",
+                        Msg::Code,
+                    ),
                 ),
                 self.field("メモ", &c.note, "メモを入力", Msg::Note),
                 self.action("写真・アイコン", Msg::Show(Page::Photos)),

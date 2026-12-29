@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {createRenderer} = require('../src/fabric');
 
-function sample(platform) {
+function sample(platform, update) {
   const frames = [];
   const events = [];
   const commands = [];
@@ -37,7 +37,10 @@ function sample(platform) {
       commands.push([node, command, args]);
     },
   };
-  const {render, fitKeyboard} = createRenderer((...args) => events.push(args), fabric, platform);
+  const {render, fitKeyboard} = createRenderer((...args) => {
+    events.push(args);
+    update?.(...args);
+  }, fabric, platform);
   return {
     frames, events, commands, clones, fabric,
     render: changes => render(11, changes),
@@ -58,6 +61,7 @@ test('カウンターを描画し、変化がないときは画面に反映し�
   const {render, frames} = sample();
   render(initial);
   render([]);
+  render([4]);
   assert.equal(frames.length, 1);
   const [column] = frames[0].children;
   assert.equal(column.props.padding, 24);
@@ -74,6 +78,8 @@ test('カウンターを描画し、変化がないときは画面に反映し�
   assert.equal(nextLabel.children[0].props.text, '10');
   assert.equal(label.children[0].props.text, '0');
   assert.equal(nextRow, row);
+  render([4, 2, 2, 1, 50]);
+  assert.equal(frames[2].children[0].children[0].children[0].props.text, '2');
 });
 
 test('複数の文字変更を1回で反映し、共通の親を再利用する', () => {
@@ -166,17 +172,51 @@ function string(value) {
   return [points.length, ...points];
 }
 
-function list(value = '', placeholder = '追加', rows = [], key = 0) {
+function list(value = '', placeholder = '追加', rows = [], key = 0, more = false) {
   return new Float64Array([
     1,
     11, 1, 16, 12, 16, 1, 2, -1, 0xfff6f6f6, -1, 0, 0, 2,
       15, 2, 8, 0, 18, 0, 0, 0xff121314, 0xffffffff, 12, 0, 0,
         ...string(value), ...string(placeholder),
-      16, 3, 4, 8, 16, 1, 2, -1, -1, -1, 0, 0, key, rows.length,
+      more ? 36 : 16, 3, 4, 8, 16, 1, 2, -1, -1, -1, 0, 0, key, rows.length,
         ...rows.flatMap((row, i) => [
           13, i + 4, 0, 0, 16, 0, 1, 0xff606060, -1, -1, 1, 1, ...string(row),
         ]),
   ]);
+}
+
+for (const platform of ['android', 'ios']) {
+  test(`${platform}の末尾通知は同じ位置で繰り返さず、入れ替え前の一覧からは受け取らない`, () => {
+    const {render, frames, fabric, events} = sample(platform);
+    const current = () => frames.at(-1).children[0].children[1];
+    const scroll = (view, y, content = 1200) => fabric.emit(view.handle, 'topScroll', {
+      contentOffset: {y}, contentSize: {height: content}, layoutMeasurement: {height: 300},
+    });
+    render(list('', '追加', ['先頭'], 1, true));
+    const first = current();
+    assert.ok(first.props.onScroll);
+    fabric.emit(first.handle, 'topScroll', {});
+    scroll(first, NaN);
+    scroll(first, 0, 500);
+    scroll(first, 50, 240);
+    scroll(first, 599);
+    assert.deepEqual(events, []);
+    scroll(first, 600);
+    render(list('', '追加', ['先頭', '次'], 1, true));
+    scroll(current(), 650);
+    assert.deepEqual(events, [[3, 6, 0, 0]]);
+    scroll(current(), 300);
+    scroll(current(), 750);
+    scroll(current(), 1120, 1500);
+    assert.equal(events.length, 3);
+    render(list('', '追加', ['別'], 2, true));
+    scroll(first, 600);
+    scroll(current(), 600);
+    assert.equal(events.length, 4);
+    render(list('', '追加', ['末尾'], 2));
+    scroll(current(), 800, 1300);
+    assert.equal(events.length, 4);
+  });
 }
 
 test('入力中は変換結果を書き戻さず、クリアするときだけ最新の編集番号を使う', () => {
@@ -310,8 +350,8 @@ test('案内文の挿入後も同じ入力欄から新しい番号で通知す�
 function form(...fields) {
   return [
     1, 1, 1, 0, 0, 16, fields.length,
-    ...fields.flatMap(([hint, value, label], i) => [
-      label === undefined ? 5 : 7, i + 2, 0, 0, 16, ...string(value), ...string(hint),
+    ...fields.flatMap(([hint, value, label, submit], i) => [
+      (label === undefined ? 5 : 7) + (submit ? 20 : 0), i + 2, 0, 0, 16, ...string(value), ...string(hint),
       ...(label === undefined ? [] : string(label)),
     ]),
   ];
@@ -360,6 +400,56 @@ test('Androidの番号欄で英字や記号を入力でき、タップすると�
 });
 
 for (const platform of ['android', 'ios']) {
+  test(`${platform}で入力を大文字に直した直後も変換前の文字で届く決定を1回だけ受け取る`, () => {
+    const {render, frames, fabric, events} = sample(platform, (id, phase, text) => {
+      if (phase === 4) render([3, id, ...string(text.toUpperCase())]);
+    });
+    render(form(['コード', '', '商品コード', true]));
+    const [field] = frames[0].children[0].children;
+    const edited = {text: 'ab', eventCount: 1};
+    const done = platform === 'ios' ? edited : {text: edited.text};
+    fabric.emit(field.handle, 'topChange', edited);
+    assert.equal(field.handle.value, 'AB');
+    fabric.emit(field.handle, 'topSubmitEditing', done);
+    fabric.emit(field.handle, 'topSubmitEditing', done);
+    assert.deepEqual(events, [[2, 4, 'ab'], [2, 5, 0, 0]]);
+    fabric.emit(field.handle, 'topChange', {text: 'cd', eventCount: 2});
+    render([3, 2, ...string('')]);
+    fabric.emit(field.handle, 'topSubmitEditing', {text: 'cd', eventCount: 2});
+    assert.deepEqual(events.slice(2), [[2, 4, 'cd']]);
+  });
+
+  test(`${platform}で決定キーを指定した欄だけが、現在の内容で送信する`, () => {
+    const {render, frames, fabric, events} = sample(platform);
+    render(form(['店名', '', undefined, true], ['例', '00', '会員番号', true], ['メモ', '']));
+    const [name, id, note] = frames[0].children[0].children;
+    for (const field of [name, id]) {
+      assert.equal(field.props.onSubmitEditing, true);
+      assert.equal(field.props.returnKeyType, 'done');
+      assert.equal(field.props.submitBehavior, 'blurAndSubmit');
+    }
+    assert.equal(note.props.onSubmitEditing, undefined);
+    fabric.emit(note.handle, 'topSubmitEditing', {text: ''});
+    fabric.emit(name.handle, 'topChange', {text: '書店', eventCount: 2});
+    fabric.emit(name.handle, 'topEndEditing', {text: '書店'});
+    fabric.emit(name.handle, 'topBlur', {});
+    fabric.emit(name.handle, 'topSubmitEditing', {text: '書店', eventCount: 1});
+    fabric.emit(name.handle, 'topSubmitEditing', {text: '書'});
+    assert.deepEqual(events, [[2, 4, '書店']]);
+    const submit = (field, text) => fabric.emit(field.handle, 'topSubmitEditing', {text});
+    submit(name, '書店');
+    submit(id, '00');
+    render(form(['店名', '書店'], ['例', '00', '会員番号']));
+    const [kept] = frames.at(-1).children[0].children;
+    assert.equal(kept.tag, name.tag);
+    assert.equal(kept.props.onSubmitEditing, null);
+    submit(kept, '書店');
+    submit(id, '00');
+    render(initial);
+    submit(name, '書店');
+    assert.deepEqual(events.slice(1), [[2, 5, 0, 0], [3, 5, 0, 0]]);
+  });
+
   test(`${platform}で番号欄の並びや入力例が変わっても先頭の0と入力先を保つ`, () => {
     const {render, frames, fabric, events, commands} = sample(platform);
     render(form(['例', '', '注文番号'], ['例', '', '商品番号'], ['例', '']));
@@ -503,3 +593,14 @@ for (const platform of ['android', 'ios']) {
     assert.deepEqual(commands, []);
   });
 }
+
+test('iOSで決定通知が最後の編集通知より先に届いても、文字を1回だけ反映してから送信する', () => {
+  const {render, frames, fabric, events} = sample('ios');
+  render(form(['店名', '', undefined, true]));
+  const [field] = frames[0].children[0].children;
+  fabric.emit(field.handle, 'topChange', {text: '書', eventCount: 1});
+  const final = {text: '書店', eventCount: 2};
+  fabric.emit(field.handle, 'topSubmitEditing', final);
+  fabric.emit(field.handle, 'topChange', final);
+  assert.deepEqual(events, [[2, 4, '書'], [2, 4, '書店'], [2, 5, 0, 0]]);
+});
