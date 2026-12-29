@@ -124,7 +124,9 @@ final class SmokeTests: XCTestCase {
                 button.tap()
             }
             find("最初のカードを追加", timeout: 120)
-            tapWhenReady("＋ カードを追加", timeout: 120)
+            find("＋ カードを追加")
+            // 一覧内と画面下部の両方の入口を試す。
+            tapWhenReady(expoGo ? "最初のカードを追加" : "＋ カードを追加")
             if !expoGo { find("PDFから読取") }
             let fields = [
                 (app.textFields, "店名またはカード名", "Bookshop"),
@@ -146,13 +148,13 @@ final class SmokeTests: XCTestCase {
                     XCTAssertTrue(focused.waitForExistence(timeout: 10))
                 }
                 field.typeText(value)
-                // キー送信が終わっても、入力欄にはまだ途中の文字列が見えることがある。
+                // 入力中に案内文が読み上げ名から外れる。入力した欄の値だけを待つ。
                 if field.value as? String != value {
-                    let typed = NSPredicate(format: "label == %@ AND value == %@", name, value)
-                    let filled = inputs.matching(typed).firstMatch
-                    XCTAssertTrue(filled.waitForExistence(timeout: 5), app.debugDescription)
+                    let typed = NSPredicate(format: "value == %@", value)
+                    let filled = XCTNSPredicateExpectation(predicate: typed, object: field)
+                    wait(for: [filled], timeout: 15)
                 }
-                XCTAssertEqual(field.value as? String, value)
+                XCTAssertEqual(field.value as? String, value, app.debugDescription)
             }
             find("バーコード形式    なし  ›").tap()
             find("QRコード").tap()
