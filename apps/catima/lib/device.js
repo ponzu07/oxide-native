@@ -14,10 +14,11 @@ const {sharedCards, shareUrl} = require('./transfer');
 const {incoming, checkAndroidDocument} = require('./incoming');
 const {readBackup, importBackup, exportBackup, saveBackups} = require('./backup');
 
-const localScanner = Platform.OS === 'android' ? requireOptionalNativeModule('CatimaScanner') : null;
+const fileScanner = requireOptionalNativeModule('CatimaScanner');
+const androidScanner = Platform.OS === 'android' ? fileScanner : null;
 const protection = Platform.OS === 'android' ? requireOptionalNativeModule('CatimaBackup') : null;
 setNativeChecks(protection);
-exports.capabilities = {zip_password: !!protection, pdf: !!localScanner?.scanPdfAsync};
+exports.capabilities = {zip_password: !!protection, pdf: !!fileScanner?.scanPdfAsync};
 const cancel = {type: 'Cancel'};
 const notice = text => ({type: 'Notice', text});
 const {DeviceError, scanned, barcodeTypes, fromFile} = require('./scan');
@@ -27,7 +28,7 @@ exports.cancelScan = () => cancelScan?.();
 
 // 共有内容を自動解決するとURLを取得する場合があるため、生のデータだけを使う。
 exports.takeShare = function () {
-  if (!localScanner) return;
+  if (!androidScanner) return;
   try {
     const payloads = Sharing.getSharedPayloads();
     if (payloads.length) Sharing.clearSharedPayloads();
@@ -38,12 +39,12 @@ exports.takeShare = function () {
 };
 
 async function scan() {
-  if (localScanner) {
+  if (androidScanner) {
     const grant = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA);
     if (grant !== PermissionsAndroid.RESULTS.GRANTED) {
       throw new DeviceError('設定でカメラの使用を許可してください。');
     }
-    const barcode = await localScanner.scanAsync();
+    const barcode = await androidScanner.scanAsync();
     return barcode ? scanned(barcode) : cancel;
   }
 
@@ -93,10 +94,10 @@ function removeCopy(file) {
 }
 
 async function scanFile(file) {
-  const results = localScanner
-    ? await localScanner.scanImageAsync(file.uri)
+  const results = fileScanner
+    ? await fileScanner.scanImageAsync(file.uri)
     : await require('expo-camera').Camera.scanFromURLAsync(file.uri, barcodeTypes);
-  return fromFile(results, Platform.OS === 'ios');
+  return fromFile(results, !fileScanner && Platform.OS === 'ios');
 }
 
 async function scanAttachment(state, readImage) {
@@ -129,14 +130,14 @@ async function pick(kind, state, readImage, sharedUri) {
   if (android) checkAndroidDocument(asset, kind);
   else if (!asset.uri.startsWith('file:///')) throw new DeviceError('端末のファイルを選んでください。');
   // APKでは共有と同じく実際に読んだ量に上限を設けて一時コピーを作る。
-  const uri = localScanner ? await localScanner.copySharedAsync(asset.uri, backup) : asset.uri;
+  const uri = androidScanner ? await androidScanner.copySharedAsync(asset.uri, backup) : asset.uri;
   const file = new File(uri);
   try {
     if (backup) {
       return await importBackup(await readBackup(file), protection, state.wallet, readImage, file.uri);
     }
     if (file.size > 32 * 1024 * 1024) throw new DeviceError('32MB以下のファイルを選んでください。');
-    if (kind === 'pdf') return fromFile(await localScanner.scanPdfAsync(file.uri));
+    if (kind === 'pdf') return fromFile(await fileScanner.scanPdfAsync(file.uri));
     return await scanFile(file);
   } finally {
     if (file.uri.startsWith(Paths.join(Paths.cache, 'DocumentPicker') + '/')) removeCopy(file);

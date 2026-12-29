@@ -46,12 +46,15 @@ All builds display [13 barcode formats](src/wallet.rs). Watch integration is una
 
 For Code 39, the same bars can read as `+X` in standard mode or `x` in extended mode. Check the scanned number against the original card.
 
-| Feature | Android APK | Android Expo Go | iOS |
-| --- | --- | --- | --- |
-| Camera and image scanning | Offline [ZXing](modules/catima-scanner/) | Depends on the device scanner | QR only for images |
-| PDF scanning | Up to 20 pages and 32 MB, unencrypted | No | No |
-| Password-protected Catima ZIP | [Save and restore](modules/catima-backup/) | No | No |
-| Receive links and files from other apps | One file at a time | No | No |
+| Feature | Android APK | iOS release | Android Expo Go | iOS Expo Go |
+| --- | --- | --- | --- | --- |
+| Camera | [ZXing](modules/catima-scanner/) | Device dependent | Device dependent | Device dependent |
+| Scan images and saved photos | ZXing | [Vision](modules/catima-scanner/ios/) | Device dependent | QR only |
+| Scan PDFs | Yes | Yes | No | No |
+| Password-protected Catima ZIP | [Save and restore](modules/catima-backup/) | No | No | No |
+| Receive links and files from other apps | One file at a time | No | No | No |
+
+Images and PDFs can be up to 32 MB. Choose an unencrypted PDF with at most 20 pages. You can pick from up to 32 distinct codes. Repeated codes with the same format and value appear under their first page.
 
 ## Development
 

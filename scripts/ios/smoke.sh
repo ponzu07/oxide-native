@@ -14,6 +14,22 @@ xcrun simctl get_app_container "$udid" "$bundle" app
 mkdir -p target/ios
 work=$(mktemp -d "$PWD/target/ios/$example.XXXXXX")
 cp scripts/ios/SmokeTests.swift "$work"
+if [[ $example == catima && $bundle != host.exp.Exponent ]]; then
+  cp apps/catima/modules/catima-scanner/{ios/CardCodeReader.swift,test/CardCodeReaderTests.swift} "$work"
+  cp apps/catima/test/demo.pdf "$work"
+  node - "$work" <<'JS'
+const {writeFileSync} = require('node:fs');
+const {join} = require('node:path');
+const {barcodePng} = require('./apps/catima/lib/barcode');
+for (const [file, barcodetype, cardid] of [
+  ['code.png', 'CODE_128', 'BK-000159'],
+  ['qr.png', 'QR_CODE', '000314159'],
+]) {
+  const {uri} = barcodePng({barcodetype, cardid});
+  writeFileSync(join(process.argv[2], file), Buffer.from(uri.split(',')[1], 'base64'));
+}
+JS
+fi
 
 # Expoが生成したプロジェクトは変更せず、インストール済みのアプリを別のテストターゲットから操作する。
 ruby -rxcodeproj - "$work" "$bundle" "$example" <<'RUBY'
@@ -22,6 +38,12 @@ Dir.chdir(work)
 project = Xcodeproj::Project.new('Smoke.xcodeproj')
 target = project.new_target(:ui_test_bundle, 'SmokeTests', :ios, '16.4')
 target.add_file_references([project.main_group.new_file('SmokeTests.swift')])
+if File.exist?('CardCodeReaderTests.swift')
+  target.add_file_references(%w[CardCodeReader.swift CardCodeReaderTests.swift].map { |f| project.main_group.new_file(f) })
+  %w[demo.pdf code.png qr.png].each do |f|
+    target.resources_build_phase.add_file_reference(project.main_group.new_file(f))
+  end
+end
 target.build_configurations.each do |config|
   config.build_settings.merge!(
     'GENERATE_INFOPLIST_FILE' => 'YES',

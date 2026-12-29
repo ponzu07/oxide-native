@@ -61,11 +61,15 @@ Code 39は読み取り機の設定で同じバーが標準の`+X`にも拡張の
 
 ## 端末による違い
 
-| 機能 | AndroidのAPK | AndroidのExpo Go | iOS |
-| --- | --- | --- | --- |
-| カメラと画像の読取 | [ZXing](modules/catima-scanner/)でオフライン読取 | 端末のスキャナーに依存 | 画像はQRコードのみ |
-| PDFの読取 | パスワードなし、20ページ、32MBまで | 非対応 | 非対応 |
-| Catimaのパスワード付きZIP | [保存と復元](modules/catima-backup/) | 非対応 | 非対応 |
+| 機能 | AndroidのAPK | iOSのリリース版 | AndroidのExpo Go | iOSのExpo Go |
+| --- | --- | --- | --- | --- |
+| カメラ | [ZXing](modules/catima-scanner/) | 端末による | 端末による | 端末による |
+| 画像と保存した写真の読取 | ZXing | [Vision](modules/catima-scanner/ios/) | 端末による | QRコードのみ |
+| PDFの読取 | 対応 | 対応 | 非対応 | 非対応 |
+| Catimaのパスワード付きZIP | [保存と復元](modules/catima-backup/) | 非対応 | 非対応 | 非対応 |
+| 他のアプリからの共有の受信 | 1ファイルずつ | 非対応 | 非対応 | 非対応 |
+
+画像とPDFは32MBまでです。PDFは暗号化されていない20ページ以内のものを選んでください。同じ形式と値のコードは最初のページにまとめ、最大32件から選べます。
 
 コードの提示は[13形式](src/wallet.rs)に対応します。MAXICODE、RSS_14、RSS_EXPANDEDや未対応の文字コードは、番号と形式を保持して取り込みます。腕時計との連携はありません。
 

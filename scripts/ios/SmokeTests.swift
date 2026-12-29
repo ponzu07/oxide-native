@@ -125,6 +125,7 @@ final class SmokeTests: XCTestCase {
             }
             find("最初のカードを追加", timeout: 120)
             tapWhenReady("＋ カードを追加", timeout: 120)
+            if !expoGo { find("PDFから読取") }
             let fields = [
                 (app.textFields, "店名またはカード名", "Bookshop"),
                 (app.textViews, "会員番号", "000314159"),

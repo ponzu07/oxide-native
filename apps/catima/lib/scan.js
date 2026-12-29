@@ -49,11 +49,11 @@ function scanned(result) {
   return {type: 'Scanned', value, format};
 }
 
-function fromFile(results, ios = false) {
+function fromFile(results, qrOnly = false) {
   if (!results.length) {
     throw new DeviceError(
-      ios
-        ? 'QRコードが見つかりません。iOSの画像読み取りはQRコードのみ対応しています。'
+      qrOnly
+        ? 'QRコードが見つかりません。iOSのExpo Goで画像から読み取れるのはQRコードだけです。'
         : 'バーコードが見つかりません。コードがはっきり写ったファイルを選んでください。',
     );
   }
