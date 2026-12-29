@@ -1,6 +1,28 @@
 use crate::{prelude::*, runtime};
 
 #[test]
+fn remount_renders_current_state_and_cancels_the_old_press() {
+    let mut app = runtime::<u32, _, (), _>(
+        |value, next| *value = next,
+        |value| button(value.to_string(), value + 1),
+        None,
+    );
+    app.start();
+    app.event(1, 0, 0., 0.);
+    app.event(1, 2, 0., 0.);
+    app.event(1, 0, 0., 0.);
+    assert_eq!(app.event(1, 7, 0., 0.), 0);
+    app.event(1, 0, 0., 0.);
+    let mut expected = Vec::new();
+    button("1", 2).encode(None, &mut expected);
+    assert_eq!(app.event(0, 7, 0., 0.) as usize, expected.len());
+    assert_eq!(app.output(), expected);
+    assert_eq!(app.event(1, 2, 0., 0.), 0);
+    app.save();
+    assert_eq!(app.state(), b"1");
+}
+
+#[test]
 fn unchanged_screen_replaces_the_message_without_rendering() {
     let mut app = runtime::<_, _, (), _>(
         |state: &mut u32, msg| *state = msg,

@@ -84,14 +84,16 @@ async function boot(
     assert.ok(match, 'ボタンが見つかりません ' + label);
     return match;
   }
-  function touch(label, {cancel = false} = {}) {
+  function touch(label, {cancel = false, beforeRelease} = {}) {
     const {handle} = button(label);
     const point = {identifier: 1, pageX: 2, pageY: 3};
     manager.emit(handle, 'topTouchStart', point);
+    beforeRelease?.();
     manager.emit(handle, cancel ? 'topTouchCancel' : 'topTouchEnd', point);
   }
   return {
     touch,
+    selected: label => button(label).props.accessibilityState.selected,
     tap(label) {
       if (platform !== 'ios') return touch(label);
       const match = button(label);

@@ -13,29 +13,32 @@ exports.register = function register(wasm, storage) {
     : require('../android/specs/NativeOxide').default;
   if (!app) throw new Error('Rebuild the native app with the oxide-native plugin.');
 
-  // Metroで更新したコードを、次に画面を開くときにも使う。
-  entry = {app, storage};
   if (__DEV__ && active) {
     active.session.replace(app, storage ?? null);
     return;
   }
+  // 同じアプリの画面を作り直しても、失敗した保存を再試行できるようにする。
+  entry = {
+    session: createSession(app, storage, (changes, reset) => active.renderer.render(active.rootTag, changes, reset)),
+    hasStorage: !!storage,
+  };
   AppRegistry.registerRunnable('main', mount);
 };
 
 function mount({rootTag}) {
   if (active?.rootTag === rootTag) return;
   for (const sub of active?.subscriptions ?? []) sub.remove();
+  const {session} = entry;
   const renderer = createRenderer((...args) => {
-    if (active.session === session) session.dispatch(...args);
+    if (active.renderer === renderer) session.dispatch(...args);
   }, globalThis.nativeFabricUIManager, Platform.OS);
-  const session = createSession(entry.app, entry.storage, (changes, reset) => renderer.render(rootTag, changes, reset));
-  active = {rootTag, session, subscriptions: []};
+  active = {rootTag, session, renderer, subscriptions: []};
   session.start();
 
   // 開発中は再読み込みで保存処理を後から追加できる。
-  if (__DEV__ || entry.storage) {
+  if (__DEV__ || entry.hasStorage) {
     active.subscriptions.push(AppState.addEventListener('change', state => {
-      if (state === 'background' && active.session === session) session.retry();
+      if (state === 'background' && active.renderer === renderer) session.retry();
     }));
   }
 
@@ -43,7 +46,7 @@ function mount({rootTag}) {
   const ios = Platform.OS === 'ios';
   if (__DEV__ && !ios) return;
   function fit(height) {
-    if (active.session === session) renderer.fitKeyboard(rootTag, height > 0 ? height : null);
+    if (active.renderer === renderer) renderer.fitKeyboard(rootTag, height > 0 ? height : null);
   }
   active.subscriptions.push(
     Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', ({endCoordinates}) => {

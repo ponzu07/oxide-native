@@ -5,8 +5,8 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.4
-cargo add oxide-native@=0.2.4
+npm install --save-exact oxide-native@0.2.5
+cargo add oxide-native@=0.2.5
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.

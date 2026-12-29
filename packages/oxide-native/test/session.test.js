@@ -192,3 +192,58 @@ test('保存失敗の後に保存先が変わったら、前の内容は再試�
   session.retry();
   assert.deepEqual(writes, []);
 });
+
+test('書き込みの直後に例外が起きても、取り消した変更が再起動で復活しない', () => {
+  const {app, storage, session, errors} = setup();
+  let saved = '[]';
+  let attempts = 0;
+  storage.read = () => saved;
+  storage.write = json => {
+    saved = json;
+    if (++attempts === 1) throw new Error('書き込み結果が不明');
+  };
+  session.start();
+  app.store = () => '[1]';
+  session.dispatch(1, 5, 0, 0);
+  assert.equal(saved, '[1]');
+  app.store = () => '[]';
+  session.dispatch(1, 2, 0, 0);
+  session.retry();
+  assert.equal(saved, '[]');
+  assert.equal(attempts, 2);
+  assert.equal(errors.length, 1);
+});
+
+test('例外の直前に書き込めていた内容は重ねて保存しない', () => {
+  const {app, storage, session, writes} = setup();
+  storage.read = () => writes.at(-1);
+  storage.write = json => {
+    writes.push(json);
+    throw new Error('書き込み結果が不明');
+  };
+  session.start();
+  app.store = () => '[1]';
+  session.dispatch(1, 5, 0, 0);
+  session.retry();
+  session.retry();
+  assert.deepEqual(writes, ['[1]']);
+});
+
+test('画面を作り直すときに保存先が復旧していればその場で再試行する', () => {
+  const {app, storage, session, writes} = setup();
+  const write = storage.write;
+  storage.write = () => { throw new Error('容量不足'); };
+  session.start();
+  app.store = () => '[1]';
+  session.dispatch(1, 5, 0, 0);
+  storage.write = write;
+  // 画面の再作成に未対応のアプリでも未保存のJSONを使う。
+  app.load = json => {
+    assert.equal(json, '[1]');
+    return [1];
+  };
+  session.start();
+  assert.deepEqual(writes, ['[1]']);
+  app.store = assert.fail;
+  session.retry();
+});

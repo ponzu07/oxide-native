@@ -50,10 +50,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.4
+npm install --save-exact oxide-native@0.2.5
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.4
+cargo add oxide-native@=0.2.5
 cargo add serde --features derive
 ```
 
@@ -145,7 +145,7 @@ See the [emulator tests](CONTRIBUTING.md#exercise-the-android-apps) to try both 
 
 ### Accessible buttons in a list
 
-In [ToDo](examples/todo/src/lib.rs), each Delete button includes the task name in its screen reader label. To use these button methods, update both the Rust crate and the npm package to v0.2.4.
+In [ToDo](examples/todo/src/lib.rs), each Delete button includes the task name in its screen reader label. To use these button methods, update both the Rust crate and the npm package to v0.2.4 or later.
 
 ```rust
 button("Delete", Msg::Delete(index))
@@ -158,7 +158,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.3 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.4 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

@@ -40,7 +40,9 @@ For UI changes, try both Expo Go and the [release APK](README.md#release-build).
 
   Add `--submit` to add and edit tasks with Enter. On a test emulator running the APK, add `--display` to verify that unsaved input survives changes to font size and display density. The test restores both settings.
 
-  For text input changes, use an empty ToDo list and the release APK built in the same checkout. The test sends the final characters of a Japanese task while Add or Save is pressed. It checks keyboard and accessibility focus when toggling completion, and keyboard focus when a filter empties or restores the list. It also covers composition, emoji, keyboard submission, editing after a restart and scrolling to the 21st task.
+  Use an empty ToDo list on a test emulator and the release APK built in the same checkout. The test sends the final characters of a Japanese task while Add or Save is pressed. It checks keyboard and accessibility focus when toggling completion, and keyboard focus when a filter empties or restores the list. It also covers composition, emoji, keyboard submission, editing after a restart and scrolling to the 21st task.
+
+  The storage test temporarily blocks SQLite writes for a test task. It recreates the activity, restores writes and checks that the task survives a process restart.
 
   ```sh
   podman exec oxide-native-dev nice -n 10 bash examples/todo/test/input.sh

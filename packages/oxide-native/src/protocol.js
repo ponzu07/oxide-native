@@ -8,6 +8,7 @@ exports.CANCEL = 3;
 exports.CHANGE = 4;
 exports.SUBMIT = 5;
 exports.END_REACHED = 6;
+exports.REMOUNT = 7;
 
 // 保存対象に変更がない場合だけ描画差分の先頭に付く。空の差分でも保存内容は変わり得る。
 exports.SKIP_STORE = 4;

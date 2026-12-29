@@ -1,6 +1,6 @@
 'use strict';
 
-const {UP, CHANGE, SUBMIT, END_REACHED, SKIP_STORE} = require('./protocol');
+const {UP, CHANGE, SUBMIT, END_REACHED, REMOUNT, SKIP_STORE} = require('./protocol');
 const updates = new Set([UP, CHANGE, SUBMIT, END_REACHED]);
 const unreadable = Symbol();
 
@@ -47,6 +47,10 @@ exports.createSession = function createSession(app, storage, render) {
     try {
       const json = app.store();
       if (!json) throw new Error('The Rust app did not produce JSON for storage.');
+      // 例外の直前に書き込まれていたら、その内容を基準に取り消しや再試行を判定する。
+      if (pending !== undefined && storage.read() === pending) {
+        last = source = pending;
+      }
       if (last !== undefined && json !== last) {
         pending = json;
         storage.write(json);
@@ -62,7 +66,19 @@ exports.createSession = function createSession(app, storage, render) {
   }
 
   return {
-    start,
+    start() {
+      if (writeFailed && last !== undefined) {
+        let changes = app.event(0, REMOUNT, 0, 0);
+        // 古いRustアプリでは書き込み待ちのJSONから復元する。
+        if (!changes.length && pending) changes = app.load(pending);
+        if (changes.length) {
+          render(changes, true);
+          sync();
+          return;
+        }
+      }
+      start();
+    },
     retry() {
       if (writeFailed) sync();
     },

@@ -206,6 +206,49 @@ test('アプリを離れる直前に失敗した書き込みだけを再試行�
   assert.equal(writes.length, 2);
 });
 
+for (const failure of ['書き込み', '変換']) {
+  test(failure + 'に失敗したまま画面を作り直しても最新のタスクを失わない', async t => {
+    const {ui, register, launch, stateListener} = registeredScreen(t);
+    const wasm = await import('../generated/app.mjs?remount-' + failure);
+    const writes = [];
+    const errors = [];
+    let blocked = false;
+    register({...wasm, oxide_store: () => blocked && failure === '変換' ? 0 : wasm.oxide_store()}, {
+      key: 'a',
+      read: () => writes.at(-1),
+      write(json) {
+        if (blocked) throw new Error('一時的に保存できません');
+        writes.push(json);
+      },
+      onError: action => errors.push(action),
+    });
+    launch({rootTag: 1});
+    ui.type('既存');
+    ui.submit();
+    blocked = true;
+    ui.type('追加');
+    ui.submit();
+    const previous = stateListener();
+    const late = ui.pendingChange('古い通知');
+    launch({rootTag: 11});
+    assert.ok(ui.labels().includes('追加'));
+    ui.tap('○');
+    launch({rootTag: 21});
+    assert.ok(ui.labels().includes('既存'));
+    assert.ok(ui.labels().includes('追加'));
+    late();
+    assert.equal(ui.field(), '');
+    blocked = false;
+    previous('background');
+    assert.equal(writes.length, 1);
+    stateListener()('background');
+    stateListener()('background');
+    assert.deepEqual(errors, ['write']);
+    assert.equal(writes.length, 2);
+    assert.deepEqual(JSON.parse(writes[1]), [{title: '追加', done: true}, {title: '既存', done: false}]);
+  });
+}
+
 test('登録し直した保存先にだけ書き込み、保存を外した場合は端末の内容を引き継がない', async t => {
   const {ui, register, launch} = registeredScreen(t);
   const writes = [];

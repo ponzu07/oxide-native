@@ -52,10 +52,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.4
+npm install --save-exact oxide-native@0.2.5
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.4
+cargo add oxide-native@=0.2.5
 cargo add serde --features derive
 ```
 
@@ -147,7 +147,7 @@ ToDoは最初に20件を表示します。`scroll(rows).on_end_reached(Msg::More
 
 ### 一覧のボタンを読み上げる
 
-[ToDo](examples/todo/src/lib.rs)では、同じ「削除」が並んでもタスク名で区別できます。以下のAPIを使うには、Rustのクレートとnpmパッケージを両方ともv0.2.4に更新してください。
+[ToDo](examples/todo/src/lib.rs)では、同じ「削除」が並んでもタスク名で区別できます。以下のAPIを使うには、Rustのクレートとnpmパッケージを両方ともv0.2.4以降に更新してください。
 
 ```rust
 button("削除", Msg::Delete(index))
@@ -160,7 +160,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.3で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.4で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

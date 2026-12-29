@@ -28,7 +28,7 @@ test('公開版でカードの登録、再起動、提示、残高、グルー�
   assert.match(a.image.uri, /^data:image\/png;base64,/);
   assert.equal(a.back(), true);
   assert.equal(a.image, undefined);
-  a.tap('☆');
+  a.tap('お気に入りに追加');
   a.tap('残高を変更');
   a.type('0', '4.25');
   a.tap('加算する');
@@ -48,6 +48,42 @@ test('公開版でカードの登録、再起動、提示、残高、グルー�
 });
 
 for (const platform of ['ios', 'android']) {
+  test(platform + 'で絞り込みと編集中のタブの選択状態を読み上げに伝える', async () => {
+    const app = await boot({value: JSON.stringify(fixture())}, undefined, {}, platform);
+    assert.equal(app.selected('すべて'), true);
+    assert.equal(app.selected('お気に入り'), false);
+    app.tap('お気に入り');
+    assert.equal(app.selected('すべて'), false);
+    assert.equal(app.selected('お気に入り'), true);
+    app.tap('＋ カードを追加');
+    assert.equal(app.selected('カード'), true);
+    app.tap('残高・期限・グループ');
+    assert.equal(app.selected('カード'), false);
+    assert.equal(app.selected('残高・期限・グループ'), true);
+    app.close();
+  });
+
+  test(platform + 'で保存を押している間に最後の文字が届いても一度で登録できる', async () => {
+    const db = {};
+    const app = await boot(db, undefined, {}, platform);
+    app.tap('＋ カードを追加');
+    app.type('店名またはカード名', '図書');
+    app.type('会員番号', '00031415');
+    app.touch('保存', {
+      beforeRelease() {
+        app.type('店名またはカード名', '図書館');
+        app.type('会員番号', '000314159');
+      },
+    });
+    assert.equal(app.state().page, 'Detail');
+    app.close();
+    const again = await boot(db, undefined, {}, platform);
+    again.tap('図書館');
+    assert.ok(again.labels().includes('000314159'));
+    assert.equal(again.state().wallet.cards.length, 1);
+    again.close();
+  });
+
   test(platform + 'で会員番号とバーコードの値を続けて入力し、再起動後も区別する', async () => {
     const db = {};
     const app = await boot(db, undefined, {}, platform);
@@ -78,7 +114,7 @@ test('iOS向けの入力欄と読み上げ操作で会員証を保存し、再�
   first.tap('バーコード形式    なし  ›');
   first.tap('QRコード');
   first.tap('保存');
-  first.tap('☆');
+  first.tap('お気に入りに追加');
   first.close();
   const again = await boot(db, undefined, {}, 'ios');
   again.tap('★ Bookshop');
@@ -208,7 +244,7 @@ test('読み込み失敗時に空の一覧を表示せず再読み込みで復�
   assert.equal(a.state().page, 'Home');
   assert.equal(a.state().wallet.cards.length, 8);
   a.tap('★ こもれび書店');
-  a.tap('★');
+  a.tap('お気に入りから外す');
   assert.equal(JSON.parse(db.value).cards[0].starstatus, false);
 });
 
@@ -217,7 +253,7 @@ test('並べ替えを再起動後も維持し、検索や絞り込みは初期�
   const a = await boot(db);
   a.tap('並べ替え');
   a.tap('有効期限順');
-  a.tap('★');
+  a.tap('お気に入り');
   a.type('店名・番号・メモを検索', '書店');
   const b = await boot(db);
   assert.equal(b.state().order, 2);
@@ -832,7 +868,7 @@ test('読み込みに失敗した状態で共有を受けても既存の保存�
 
 test('一覧の戻る操作は検索、絞り込みの順で解除する', async () => {
   const app = await boot({value: JSON.stringify(fixture())});
-  app.tap('★');
+  app.tap('お気に入り');
   app.type('店名・番号・メモを検索', '書店');
   assert.equal(app.back(), true);
   assert.equal(app.state().query, '');

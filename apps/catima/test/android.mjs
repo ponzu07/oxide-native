@@ -696,7 +696,8 @@ async function checkCard() {
   }
   await press('保存');
   await find(id);
-  await press('☆');
+  await press('お気に入りに追加');
+  await find('お気に入りから外す');
   await press('残高を変更');
   await type('0', '125');
   await press('加算する');
