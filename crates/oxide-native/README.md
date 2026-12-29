@@ -5,8 +5,8 @@ Define views and state transitions in Rust. The companion JavaScript package ren
 Install matching versions of this crate and the [npm package](https://www.npmjs.com/package/oxide-native) in your Expo app.
 
 ```sh
-cargo add oxide-native@=0.2.3
-npm install --save-exact oxide-native@0.2.3
+cargo add oxide-native@=0.2.4
+npm install --save-exact oxide-native@0.2.4
 ```
 
 See the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) or try the [counter](https://github.com/ponzu07/oxide-native/tree/main/examples/counter) and [ToDo app](https://github.com/ponzu07/oxide-native/tree/main/examples/todo).
@@ -29,6 +29,6 @@ Use `scroll(rows).on_end_reached(message)` to show more rows when the end is wit
 
 ## Accessible buttons
 
-See the [ToDo example](https://github.com/ponzu07/oxide-native#accessible-buttons-in-a-list) in the development checkout. Use `.accessibility_label(name)` to identify a button by its task, `.checked(done)` for a checkbox and `.selected(active)` for a filter. The app controls the visible text and state. Use `.disabled(true)` to prevent activation.
+In the [ToDo example](https://github.com/ponzu07/oxide-native#accessible-buttons-in-a-list), `.accessibility_label(name)` identifies a button by its task, `.checked(done)` exposes the checkbox state and `.selected(active)` marks the current filter. The app controls the visible text and state. Use `.disabled(true)` to prevent activation.
 
 Licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
