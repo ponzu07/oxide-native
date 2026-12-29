@@ -5,8 +5,8 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.3
-cargo add oxide-native@=0.2.3
+npm install --save-exact oxide-native@0.2.4
+cargo add oxide-native@=0.2.4
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.
@@ -25,7 +25,7 @@ Use `.on_submit(message)` on `input` or `identifier_input` to handle the keyboar
 
 ## Accessible buttons
 
-The [development version of ToDo](https://github.com/ponzu07/oxide-native#accessible-buttons-in-a-list) shows how to give each action a distinct screen reader label and expose checkbox, selection and disabled states from Rust.
+The [ToDo example](https://github.com/ponzu07/oxide-native#accessible-buttons-in-a-list) shows how to give each action a distinct screen reader label and expose checkbox and selection states from Rust. Use `.disabled(true)` to prevent activation.
 
 ## Hot reload
 

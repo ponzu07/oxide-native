@@ -29,7 +29,7 @@ fn view(s: &State) -> View<Msg> {
 
 どちらも共通のJavaScriptから画面の変更をFabricに伝えます。レイアウトはYogaが担当します。
 
-**実験的なプロジェクトです。** Expo SDK 58とReact Native 0.88.2を使い、Fabricの内部APIに依存しています。テスト環境は[Android7から17のエミュレーター](CONTRIBUTING.md#exercise-the-android-apps)とiOSシミュレーターです。実機は未確認です。
+**実験的なプロジェクトです。** Expo SDK 58とReact Native 0.88.2を使い、Fabricの内部APIに依存しています。[Android7から17のエミュレーター](CONTRIBUTING.md#exercise-the-android-apps)とiOSシミュレーターでテストしています。Android17の実機でもToDoの日本語入力とフォーカスを確認しました。iOSの実機は未確認です。
 
 ## iOSで動かす
 
@@ -52,10 +52,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.3
+npm install --save-exact oxide-native@0.2.4
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.3
+cargo add oxide-native@=0.2.4
 cargo add serde --features derive
 ```
 
@@ -147,7 +147,7 @@ ToDoは最初に20件を表示します。`scroll(rows).on_end_reached(Msg::More
 
 ### 一覧のボタンを読み上げる
 
-開発版の[ToDo](examples/todo/src/lib.rs)では、同じ「削除」が並んでもタスク名で区別できます。以下のAPIは公開版v0.2.3には含まれていません。
+[ToDo](examples/todo/src/lib.rs)では、同じ「削除」が並んでもタスク名で区別できます。以下のAPIを使うには、Rustのクレートとnpmパッケージを両方ともv0.2.4に更新してください。
 
 ```rust
 button("削除", Msg::Delete(index))

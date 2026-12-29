@@ -1,4 +1,4 @@
-# 次版の確認項目
+# v0.2.4の確認項目
 
 [v0.2.3の確認結果](https://github.com/ponzu07/oxide-native/blob/v0.2.3/TODO.md)
 
@@ -23,8 +23,8 @@
 ## 3. 既存アプリと配布物
 
 - [x] v0.2.3のサンプルを変更せずに動作確認
-- [x] v0.2.3のJavaScriptと開発版のRustでの数字と文字サイズの同時更新
-- [x] 公開版v0.2.3と開発版での[Catima](apps/catima/)の保存と復元
+- [x] v0.2.3のJavaScriptとv0.2.4のRustでの数字と文字サイズの同時更新
+- [x] v0.2.3とv0.2.4での[Catima](apps/catima/)の保存と復元
 - [x] カウンター、ToDo、CatimaのiOS向けRustライブラリの検査
 - [x] AndroidのExpo Goとリリース版での入力、絞り込み、削除と復元
 - [x] [配布物](docs/PUBLISHING.md)からToDoとCatimaへの導入

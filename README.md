@@ -27,7 +27,7 @@ fn view(s: &State) -> View<Msg> {
 - **In Expo Go**, the CLI compiles Rust to WebAssembly and converts it to JavaScript with Binaryen. Hot reload restores state when the new code can read it.
 - **In a release build**, a C++ TurboModule calls the compiled Rust library. Both builds use the same JavaScript bridge to send changes to Fabric. Yoga handles layout.
 
-**Experimental.** This project uses internal Fabric APIs in React Native 0.88.2 with Expo SDK 58. Testing covers [Android 7 through 17 emulators](CONTRIBUTING.md#exercise-the-android-apps) and the iOS Simulator. Physical devices are untested.
+**Experimental.** This project uses internal Fabric APIs in React Native 0.88.2 with Expo SDK 58. Testing covers [Android 7 through 17 emulators](CONTRIBUTING.md#exercise-the-android-apps) and the iOS Simulator. We also tested Japanese input and focus in ToDo on an Android 17 phone. Physical iOS devices are untested.
 
 ## Run on iOS
 
@@ -50,10 +50,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.3
+npm install --save-exact oxide-native@0.2.4
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.3
+cargo add oxide-native@=0.2.4
 cargo add serde --features derive
 ```
 
@@ -145,7 +145,7 @@ See the [emulator tests](CONTRIBUTING.md#exercise-the-android-apps) to try both 
 
 ### Accessible buttons in a list
 
-In the development version of [ToDo](examples/todo/src/lib.rs), each Delete button includes the task name in its screen reader label. These APIs are available in this checkout and are absent from v0.2.3.
+In [ToDo](examples/todo/src/lib.rs), each Delete button includes the task name in its screen reader label. To use these button methods, update both the Rust crate and the npm package to v0.2.4.
 
 ```rust
 button("Delete", Msg::Delete(index))
