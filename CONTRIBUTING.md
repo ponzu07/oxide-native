@@ -115,7 +115,7 @@ bash scripts/test-ios.sh catima release
 bash scripts/test-ios.sh catima expo-go
 ```
 
-Start with an empty ToDo list and an empty Catima wallet. XCUITest checks the counter buttons, task persistence and QR code presentation after restarting Catima. Test results appear under `target/ios/`.
+Start with an empty ToDo list and an empty Catima wallet. XCUITest checks the counter buttons, task persistence and QR code presentation after restarting Catima. Local runs attach screenshots to the test results under `target/ios/`. Set `OXIDE_IOS_SCREENSHOTS=0` to run the same checks without capturing screenshots, as GitHub Actions does.
 
 On pull requests, the iOS workflow installs the npm package and crate built from the proposed changes into Catima. On `main` it uses Catima's pinned releases.
 

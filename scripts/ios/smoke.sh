@@ -37,6 +37,7 @@ scheme.test_action.should_use_launch_scheme_args_env = false
 scheme.test_action.environment_variables = Xcodeproj::XCScheme::EnvironmentVariables.new([
   {key: 'OXIDE_BUNDLE_ID', value: bundle},
   {key: 'OXIDE_EXAMPLE', value: example},
+  {key: 'OXIDE_IOS_SCREENSHOTS', value: ENV.fetch('OXIDE_IOS_SCREENSHOTS', '1')},
 ])
 scheme.save_as(project.path, 'SmokeTests', true)
 RUBY

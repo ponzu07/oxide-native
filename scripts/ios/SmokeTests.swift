@@ -26,6 +26,13 @@ final class SmokeTests: XCTestCase {
             return element
         }
 
+        func attachScreenshot() {
+            guard env["OXIDE_IOS_SCREENSHOTS"] != "0" else { return }
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+
         try launch()
         switch try XCTUnwrap(env["OXIDE_EXAMPLE"]) {
         case "counter":
@@ -161,9 +168,7 @@ final class SmokeTests: XCTestCase {
             tapWhenReady("QRコード を表示")
             let barcode = find("提示用バーコード")
             find("000314159")
-            let code = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            code.lifetime = .keepAlways
-            add(code)
+            attachScreenshot()
             tapWhenReady("閉じる")
             XCTAssertTrue(barcode.wait(for: \.exists, toEqual: false, timeout: 15), app.debugDescription)
             tapWhenReady("削除")
@@ -174,8 +179,6 @@ final class SmokeTests: XCTestCase {
             XCTFail("Unknown example")
         }
 
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+        attachScreenshot()
     }
 }

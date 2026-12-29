@@ -27,6 +27,8 @@ jobs:
       CARGO_BUILD_JOBS: 2
       EXPO_NO_TELEMETRY: 1
       COCOAPODS_DISABLE_STATS: true
+      # 結果ファイルを保存しないため、記録用の画面撮影は省く。
+      OXIDE_IOS_SCREENSHOTS: '0'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

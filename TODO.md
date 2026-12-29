@@ -8,6 +8,7 @@
 - [x] 操作の取り消し、別の指、遅れて届く終了通知の区別
 - [x] [Androidの日本語入力](CONTRIBUTING.md#exercise-the-android-apps)での旧版との比較
 - [x] v0.2.3のToDoを上書き更新した後の復元と編集
+- [x] Android17の実機での日本語変換とフォーカスの維持
 
 ## 2. 一覧の操作と読み上げ
 
@@ -16,7 +17,7 @@
 - [x] Androidでのボタンの無効化と操作再開
 - [x] 完了状態の切り替えと絞り込み後のキーボードフォーカスの維持
 - [x] 日本語のTalkBackでの読み上げ文とフォーカス移動
-- [ ] [iOSのExpo Goとリリース版](CONTRIBUTING.md#exercise-the-ios-apps)での操作と復元
+- [x] [iOSのExpo Goとリリース版](CONTRIBUTING.md#exercise-the-ios-apps)でのToDoの操作と復元
 - [ ] 実機でのTalkBackとVoiceOverの音声確認、VoiceOverのフォーカス移動
 
 ## 3. 既存アプリと配布物
