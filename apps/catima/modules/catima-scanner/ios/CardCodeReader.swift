@@ -85,11 +85,27 @@ struct CardCodeReader {
         return image
     }
 
-    private mutating func scan(_ image: CGImage, page: Int? = nil) throws {
+    private static func detect(_ image: CGImage) throws -> [VNBarcodeObservation] {
+        let handler = VNImageRequestHandler(cgImage: image, options: [:])
+        func read(_ request: VNDetectBarcodesRequest) throws -> [VNBarcodeObservation] {
+            request.symbologies = try request.supportedSymbologies().filter { formats[$0] != nil }
+            try handler.perform([request])
+            return request.results ?? []
+        }
+
         let request = VNDetectBarcodesRequest()
-        request.symbologies = try request.supportedSymbologies().filter { Self.formats[$0] != nil }
-        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-        for result in request.results ?? [] {
+        let codes = try read(request)
+        // 標準の検出で見つからない画像やPDFのページだけ、以前の検出方式で読み直す。
+        guard codes.isEmpty, request.revision != VNDetectBarcodesRequestRevision1,
+              VNDetectBarcodesRequest.supportedRevisions.contains(Int(VNDetectBarcodesRequestRevision1))
+        else { return codes }
+        let fallback = VNDetectBarcodesRequest()
+        fallback.revision = VNDetectBarcodesRequestRevision1
+        return try read(fallback)
+    }
+
+    private mutating func scan(_ image: CGImage, page: Int? = nil) throws {
+        for result in try Self.detect(image) {
             guard let type = Self.formats[result.symbology],
                   let data = result.payloadStringValue, !data.isEmpty,
                   seen.insert(Code(type: type, data: data)).inserted else { continue }
