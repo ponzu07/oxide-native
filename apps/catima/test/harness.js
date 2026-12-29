@@ -79,16 +79,24 @@ async function boot(
   function nodes(n) {
     return [n, ...n.children.flatMap(nodes)];
   }
+  function button(label) {
+    const match = nodes(screen).find(n => n.props.accessibilityLabel === label);
+    assert.ok(match, 'ボタンが見つかりません ' + label);
+    return match;
+  }
+  function touch(label, {cancel = false} = {}) {
+    const {handle} = button(label);
+    const point = {identifier: 1, pageX: 2, pageY: 3};
+    manager.emit(handle, 'topTouchStart', point);
+    manager.emit(handle, cancel ? 'topTouchCancel' : 'topTouchEnd', point);
+  }
   return {
+    touch,
     tap(label) {
-      const match = nodes(screen).find(n => n.props.accessibilityLabel === label);
-      assert.ok(match, 'ボタンが見つかりません ' + label);
-      if (platform === 'ios') {
-        assert.equal(match.props.onAccessibilityTap, true);
-        return manager.emit(match.handle, 'topAccessibilityTap', {});
-      }
-      for (const type of ['topTouchStart', 'topTouchEnd'])
-        manager.emit(match.handle, type, {identifier: 1, pageX: 2, pageY: 3});
+      if (platform !== 'ios') return touch(label);
+      const match = button(label);
+      assert.equal(match.props.onAccessibilityTap, true);
+      return manager.emit(match.handle, 'topAccessibilityTap', {});
     },
     type(label, ...values) {
       const node = nodes(screen).find(n => n.props.editable && (n.props.accessibilityLabel ?? n.props.placeholder) === label);

@@ -95,6 +95,27 @@ test('iOS向けの入力欄と読み上げ操作で会員証を保存し、再�
   again.close();
 });
 
+test('iOSでQRを閉じて削除をタップし、確認画面で確定するまでカードを残す', async () => {
+  const db = {value: JSON.stringify(fixture())};
+  const app = await boot(db, undefined, {}, 'ios');
+  app.touch('★ こもれび書店');
+  app.touch('QRコード を表示');
+  assert.ok(app.image);
+  app.touch('閉じる');
+  assert.equal(app.image, undefined);
+  const saved = db.value;
+  app.touch('削除', {cancel: true});
+  assert.equal(app.state().page, 'Detail');
+  app.touch('削除');
+  assert.equal(app.state().page, 'Delete');
+  app.touch('削除する', {cancel: true});
+  assert.equal(db.value, saved);
+  const remaining = JSON.parse(saved).cards.filter(card => card.store !== 'こもれび書店');
+  app.touch('削除する');
+  assert.deepEqual(JSON.parse(db.value).cards, remaining);
+  app.close();
+});
+
 test('最初のカードは案内の見出しとプラスのどちらからでも追加できる', async () => {
   const app = await boot();
   for (const label of ['最初のカードを追加', '＋']) {
