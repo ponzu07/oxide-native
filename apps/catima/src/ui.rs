@@ -183,7 +183,7 @@ impl Theme {
     }
 
     fn choice(&self, title: impl ToString, msg: Msg, selected: bool) -> V {
-        let b = self.action(title, msg).size(14.);
+        let b = self.action(title, msg).size(14.).selected(selected);
         if selected {
             b.background(self.selected).color(self.on_selected)
         } else {
@@ -259,7 +259,8 @@ impl Theme {
                     !s.starred && !s.archived && s.group.is_empty(),
                 )
                 .padding(2.),
-                self.choice("★", Msg::Starred, s.starred),
+                self.choice("★", Msg::Starred, s.starred)
+                    .accessibility_label("お気に入り"),
                 self.chip(
                     if s.group.is_empty() {
                         "グループ".to_owned()
@@ -598,6 +599,11 @@ impl Theme {
                 self.action("戻る", Msg::Back),
                 self.label("カード").size(20.).grow().bold(),
                 self.action(if c.starstatus { "★" } else { "☆" }, Msg::ToggleStar(c.id))
+                    .accessibility_label(if c.starstatus {
+                        "お気に入りから外す"
+                    } else {
+                        "お気に入りに追加"
+                    })
                     .size(24.),
                 self.action("編集", Msg::Edit),
             ])
@@ -823,7 +829,8 @@ impl Theme {
             row([
                 self.action(format!("{g}   {count}"), Msg::Filter(g.clone()))
                     .grow(),
-                self.action("編集", Msg::Group(g.clone())),
+                self.action("編集", Msg::Group(g.clone()))
+                    .accessibility_label(format!("{g}を編集")),
             ])
             .gap(8.)
         }));

@@ -7,6 +7,7 @@ const MOVE: u32 = 1;
 const UP: u32 = 2;
 const SUBMIT: u32 = 5;
 const END_REACHED: u32 = 6;
+const REMOUNT: u32 = 7;
 const SKIP_STORE: f64 = 4.0;
 
 /// 操作を受け取った後の処理。更新関数の戻り値が`()`なら常に[`Update::Render`]になる。
@@ -149,6 +150,11 @@ where
     fn event(&mut self, id: u32, phase: u32, x: f64, y: f64) -> u32 {
         self.output.clear();
         let press = self.press.take();
+        if id == 0 && phase == REMOUNT {
+            // 保存用の変換ができなくても、現在の状態から新しい画面を作り直せる。
+            self.screen = None;
+            return self.render();
+        }
         // 次の操作のメッセージには、下書きの値が含まれることがある。
         if self.draft && matches!(phase, UP | SUBMIT | END_REACHED) {
             self.screen = Some((self.view)(&self.state));

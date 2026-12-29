@@ -160,8 +160,8 @@ final class SmokeTests: XCTestCase {
             }
             find("保存").tap()
             find("000314159")
-            find("☆").tap()
-            find("★")
+            find("お気に入りに追加").tap()
+            find("お気に入りから外す")
             app.terminate()
             try launch()
             tapWhenReady("★ Bookshop", timeout: 120)

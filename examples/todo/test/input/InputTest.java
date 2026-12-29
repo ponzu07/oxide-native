@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
 import android.content.Intent;
+import android.database.sqlite.SQLiteDatabase;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
@@ -51,6 +52,8 @@ public final class InputTest extends Instrumentation {
             else if ("edit".equals(stage)) editTask();
             else if ("list".equals(stage)) loadMore();
             else if ("overlap".equals(stage)) finishTypingDuringPress();
+            else if ("storage".equals(stage)) recreateDuringWriteFailure();
+            else if ("recovered".equals(stage)) confirmSavedTask();
             else throw new AssertionError("不明な操作 " + stage);
             result.putString("stream", progress + "\n入力検証完了 " + stage);
             finish(Activity.RESULT_OK, result);
@@ -58,6 +61,63 @@ public final class InputTest extends Instrumentation {
             result.putString("stream", progress + "\n" + android.util.Log.getStackTraceString(error));
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private static final String RETRY_TITLE = "保存の再試行📚";
+
+    private void recreateDuringWriteFailure() throws Exception {
+        await("タスクはまだありません");
+        String path = getTargetContext().getFilesDir() + "/SQLite/ExpoSQLiteStorage";
+        try (SQLiteDatabase db = SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE)) {
+            // 検証用のタスクを含む書き込みだけを失敗させる。
+            db.execSQL("CREATE TRIGGER oxide_test_write BEFORE INSERT ON storage " +
+                "WHEN NEW.key = 'oxide-todo.tasks.v1' AND instr(NEW.value, '" + RETRY_TITLE + "') > 0 " +
+                "BEGIN SELECT RAISE(ABORT, 'test write failure'); END");
+            try {
+                focus();
+                onMain(() -> ime.commitText(RETRY_TITLE, 1));
+                tap("追加");
+                dismissWriteError();
+                await(RETRY_TITLE);
+                ActivityMonitor next = addMonitor(app.getClass().getName(), null, false);
+                runOnMainSync(app::recreate);
+                Activity replacement = waitForMonitorWithTimeout(next, 20000);
+                check(replacement != null && replacement != app, "画面を作り直せません");
+                app = replacement;
+                await(RETRY_TITLE);
+                progress.append("\n保存に失敗したタスクを画面の再作成後も表示");
+            } finally {
+                db.execSQL("DROP TRIGGER oxide_test_write");
+            }
+        }
+        tap("完了");
+        await("完了したタスクはありません");
+        tap("すべて");
+        await(RETRY_TITLE);
+    }
+
+    private void dismissWriteError() {
+        UiAutomation reader = getUiAutomation();
+        String ok = getTargetContext().getString(android.R.string.ok);
+        long end = SystemClock.uptimeMillis() + 10000;
+        do {
+            AccessibilityNodeInfo root = reader.getRootInActiveWindow();
+            if (root != null && !root.findAccessibilityNodeInfosByText("タスクを保存できません").isEmpty()) {
+                for (AccessibilityNodeInfo button : root.findAccessibilityNodeInfosByText(ok)) {
+                    if (button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
+                }
+            }
+            SystemClock.sleep(100);
+        } while (SystemClock.uptimeMillis() < end);
+        throw new AssertionError("保存失敗の通知を確認できません");
+    }
+
+    private void confirmSavedTask() throws Exception {
+        await(RETRY_TITLE);
+        await("残り 1 件");
+        tap(RETRY_TITLE + "を削除");
+        await("タスクはまだありません");
+        progress.append("\n保存の再試行後にアプリを再起動して1件を復元");
     }
 
     private void finishTypingDuringPress() throws Exception {

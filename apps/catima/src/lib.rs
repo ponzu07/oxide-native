@@ -2,6 +2,7 @@
 mod ui;
 mod wallet;
 
+use oxide_native::prelude::Update;
 use serde::{Deserialize, Serialize};
 use wallet::{Card, Side, Wallet};
 
@@ -327,7 +328,7 @@ impl State {
             }
             Reply::Validated if effect == "validate" && self.page == Page::Editor => self.save(),
             Reply::Merge if effect == "merge" && self.page == Page::Preview => {
-                update(self, Msg::Import)
+                update(self, Msg::Import);
             }
             Reply::Notice { text } => {
                 if effect == "validate" {
@@ -352,7 +353,22 @@ impl State {
     }
 }
 
-fn update(s: &mut State, msg: Msg) {
+fn update(s: &mut State, msg: Msg) -> Update {
+    // 入力欄だけの変更なら、最後の文字が保存ボタンを押している間に届いても受け付ける。
+    let draft = s.notice.is_empty()
+        && matches!(
+            msg,
+            Msg::Store(_)
+                | Msg::Number(_)
+                | Msg::Code(_)
+                | Msg::Note(_)
+                | Msg::Balance(_)
+                | Msg::Currency(_)
+                | Msg::Start(_)
+                | Msg::End(_)
+                | Msg::Delta(_)
+                | Msg::GroupName(_)
+        );
     s.imported = false;
     s.notice.clear();
     // 検索中以外の操作ではカードが変わり得る。以前のメモは残さない。
@@ -559,6 +575,7 @@ fn update(s: &mut State, msg: Msg) {
             }
         }
     }
+    if draft { Update::Draft } else { Update::Render }
 }
 
 fn restore(mut state: State) -> State {
