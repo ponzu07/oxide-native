@@ -13,11 +13,18 @@ function measure(count) {
   let emit;
   let stores = 0;
   let rows = 0;
+  let nodes = 0;
+  let bytes = 0;
+  let toggle;
   const writes = [];
   const renderer = createRenderer((...args) => session.dispatch(...args), {
     createNode(tag, name, root, props, handle) {
+      nodes++;
       if (props.editable) field = handle;
-      if (props.accessibilityLabel === '編集') rows++;
+      if (props.accessibilityRole === 'checkbox') {
+        rows++;
+        if (props.accessibilityLabel === '予約する本📚 99を完了') toggle = handle;
+      }
       return {tag};
     },
     cloneNodeWithNewProps(node) { return node; },
@@ -32,7 +39,10 @@ function measure(count) {
     ...app,
     store() { stores++; return app.store(); },
   }, {read: () => data, write: json => writes.push(json), onError: assert.fail},
-  (changes, reset) => renderer.render(1, changes, reset));
+  (changes, reset) => {
+    bytes += changes.length * Float64Array.BYTES_PER_ELEMENT;
+    renderer.render(1, changes, reset);
+  });
   session.start();
   const initialRows = rows;
   const edit = i => emit(field, 'topChange', {text: '予約する本📚 ' + i, eventCount: field.eventCount + 1});
@@ -64,12 +74,16 @@ function measure(count) {
   }
   times.sort((a, b) => a - b);
   submits.sort((a, b) => a - b);
+  nodes = bytes = 0;
+  emit(toggle, 'topClick', {});
+  assert.deepEqual(JSON.parse(writes[5])[0], {title: '予約する本📚 99', done: true});
   return {
     tasks: count, initialRows, edits: times.length, conversions,
     'edit p50 (µs)': times[49].toFixed(2), 'edit p95 (µs)': times[94].toFixed(2),
     'submit p50 (ms)': submits[2].toFixed(2),
+    'toggle (bytes)': bytes, 'toggle (new nodes)': nodes,
   };
 }
 
-console.log('Node, edits and submissions through converted Rust, native views mocked');
+console.log('Node, edits, submissions and toggles through converted Rust, native views mocked');
 console.table([0, 50, 200, 1000, 2500].map(measure));

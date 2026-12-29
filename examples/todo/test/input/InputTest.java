@@ -1,16 +1,21 @@
 package dev.oxidenative.input;
 
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.app.UiAutomation;
 import android.content.Intent;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.Editable;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -45,6 +50,7 @@ public final class InputTest extends Instrumentation {
             if ("create".equals(stage)) createTask();
             else if ("edit".equals(stage)) editTask();
             else if ("list".equals(stage)) loadMore();
+            else if ("overlap".equals(stage)) finishTypingDuringPress();
             else throw new AssertionError("不明な操作 " + stage);
             result.putString("stream", progress + "\n入力検証完了 " + stage);
             finish(Activity.RESULT_OK, result);
@@ -52,6 +58,97 @@ public final class InputTest extends Instrumentation {
             result.putString("stream", progress + "\n" + android.util.Log.getStackTraceString(error));
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private void finishTypingDuringPress() throws Exception {
+        await("タスクはまだありません");
+        focus();
+        onMain(() -> ime.commitText("図書", 1));
+        verify("図書", 2, -1, -1);
+        tap("追加", "館📚");
+        await(TITLE);
+        await("残り 1 件");
+        verify("", 0, -1, -1);
+        tap(TITLE + "を編集");
+        await("編集中");
+        focus();
+        check(onMain(() -> ime.setSelection(TITLE.length(), TITLE.length())), "末尾へ移動できません");
+        verify(TITLE, TITLE.length(), -1, -1);
+        tap("保存", "へ行く");
+        await(TITLE + "へ行く");
+        await("残り 1 件");
+        progress.append("\n追加と保存のタップ中に届いた末尾の入力を1回だけ反映");
+        toggleTask(TITLE + "へ行く");
+        selectFilter("完了", "完了したタスクはありません");
+        selectFilter("すべて", TITLE + "へ行く");
+        progress.append("\n一覧が空になるときと戻るときに選んだ絞り込みのフォーカスを維持");
+        tap(TITLE + "へ行くを削除");
+        await("タスクはまだありません");
+    }
+
+    private void selectFilter(String label, String result) throws Exception {
+        View filter = await(label);
+        check(onMain(filter::requestFocusFromTouch), "絞り込みにフォーカスできません " + label);
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        await(result);
+        check(onMain(() -> filter == find(root(), label) && filter.isFocused() && filter.isSelected()),
+            "選んだ絞り込みからフォーカスが外れました " + label);
+    }
+
+    private void toggleTask(String title) throws Exception {
+        String label = title + "を完了";
+        View button = await(label);
+        check(onMain(button::requestFocusFromTouch), "完了ボタンにフォーカスできません");
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        await("残り 0 件");
+        check(onMain(() -> button == find(root(), label) && button.isFocused()),
+            "完了にした項目からフォーカスが外れました");
+        toggleWithAccessibility(label);
+        check(onMain(() -> button == find(root(), label) && button.isFocused()),
+            "未完了に戻した項目からフォーカスが外れました");
+        progress.append("\n完了を切り替えてもキーボードと読み上げのフォーカスを維持");
+    }
+
+    private void toggleWithAccessibility(String label) throws Exception {
+        UiAutomation reader = getUiAutomation();
+        AccessibilityServiceInfo service = reader.getServiceInfo();
+        int flags = service.flags;
+        try {
+            service.flags |= AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
+            reader.setServiceInfo(service);
+            AccessibilityNodeInfo task = awaitFocus(reader, AccessibilityNodeInfo.FOCUS_INPUT, label, true);
+            check(task.isAccessibilityFocused() ||
+                task.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS),
+                "完了したタスクに読み上げのフォーカスを移せません");
+            check(task.performAction(AccessibilityNodeInfo.ACTION_CLICK),
+                "読み上げから完了状態を切り替えられません");
+            await("残り 1 件");
+            check(task.equals(awaitFocus(reader, AccessibilityNodeInfo.FOCUS_ACCESSIBILITY, label, false)),
+                "未完了に戻した項目から読み上げのフォーカスが外れました");
+        } finally {
+            service.flags = flags;
+            reader.setServiceInfo(service);
+        }
+    }
+
+    private AccessibilityNodeInfo awaitFocus(UiAutomation reader, int type, String label, boolean checked) {
+        // サービス接続直後は、画面にフォーカスがあっても読み上げ側に届いていないことがある。
+        long end = SystemClock.uptimeMillis() + 5000;
+        do {
+            AccessibilityNodeInfo task = reader.findFocus(type);
+            if (task != null && task.refresh() && label.equals(String.valueOf(task.getContentDescription())) &&
+                hasCheckedState(task, checked)) return task;
+            SystemClock.sleep(100);
+        } while (SystemClock.uptimeMillis() < end);
+        throw new AssertionError("フォーカス中のタスクの完了状態を確認できません " + label);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static boolean hasCheckedState(AccessibilityNodeInfo task, boolean expected) {
+        if (!task.isCheckable()) return false;
+        if (Build.VERSION.SDK_INT < 36) return task.isChecked() == expected;
+        return task.getChecked() == (expected ? AccessibilityNodeInfo.CHECKED_STATE_TRUE
+                                             : AccessibilityNodeInfo.CHECKED_STATE_FALSE);
     }
 
     private void loadMore() throws Exception {
@@ -82,7 +179,7 @@ public final class InputTest extends Instrumentation {
         tap("すべて");
         await("さらに表示");
         for (int i = 20; i >= 0; i--) {
-            tap("削除");
+            tap("用事" + i + "を削除");
             await("残り " + i + " 件");
         }
         await("タスクはまだありません");
@@ -126,13 +223,13 @@ public final class InputTest extends Instrumentation {
         focus();
         onMain(() -> ime.commitText("次の本", 1));
         verify("次の本", 3, -1, -1);
-        tap("編集");
+        tap(TITLE + "を編集");
         await("編集中");
         verify(TITLE, TITLE.length(), -1, -1);
         tap("取消");
-        await("編集");
+        await(TITLE + "を編集");
         verify("次の本", 3, -1, -1);
-        tap("編集");
+        tap(TITLE + "を編集");
         await("編集中");
         focus();
         check(onMain(() -> ime.setSelection(2, 3)), "文字を選択できません");
@@ -141,7 +238,7 @@ public final class InputTest extends Instrumentation {
         check(onMain(() -> ime.performEditorAction(EditorInfo.IME_ACTION_DONE)), "決定キーで保存できません");
         await("図書室📚");
         verify("次の本", 3, -1, -1);
-        tap("削除");
+        tap("図書室📚を削除");
         await("タスクはまだありません");
         progress.append("\n再起動後に日本語と絵文字を復元。範囲選択、置換、編集取り消し、下書きの復帰と削除を確認");
     }
@@ -177,6 +274,10 @@ public final class InputTest extends Instrumentation {
     }
 
     private void tap(String name) throws Exception {
+        tap(name, null);
+    }
+
+    private void tap(String name, String lastInput) throws Exception {
         Rect box = new Rect();
         await(name, box);
         long start = SystemClock.uptimeMillis();
@@ -186,6 +287,9 @@ public final class InputTest extends Instrumentation {
             event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
             sendPointerSync(event);
             event.recycle();
+            if (action == MotionEvent.ACTION_DOWN && lastInput != null) {
+                check(onMain(() -> ime.commitText(lastInput, 1)), "タップ中の入力に失敗しました");
+            }
             SystemClock.sleep(70);
         }
     }

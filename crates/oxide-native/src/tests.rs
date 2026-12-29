@@ -59,6 +59,96 @@ fn updates_multiple_labels_in_one_batch_using_unicode_scalars() {
 }
 
 #[test]
+fn button_labels_and_states_are_optional() {
+    let mut output = Vec::new();
+    let plain = button("A", ());
+    let same = button("A", ()).accessibility_label("  ").disabled(false);
+    plain.encode(None, &mut output);
+    assert_eq!(output, [1., 4., 1., 0., 0., 16., 1., 65.]);
+    same.encode(Some(&plain), &mut output);
+    assert!(output.is_empty());
+
+    let check = button("A", 1)
+        .accessibility_label("📚")
+        .checked(false)
+        .selected(true)
+        .disabled(true);
+    check.encode(None, &mut output);
+    assert_eq!(
+        output,
+        [1., 8., 1., 0., 0., 16., 1., 65., 1., 128218., 0., 1., 1.]
+    );
+    assert_eq!(check.message(1), None);
+    let enabled = check.disabled(false);
+    assert_eq!(enabled.message(1), Some(&1));
+    let filter = button("すべて", ()).selected(false);
+    filter.encode(None, &mut output);
+    assert_eq!(&output[output.len() - 3..], &[-1., 0., 0.]);
+    text::<()>("A")
+        .accessibility_label("B")
+        .checked(true)
+        .disabled(true)
+        .selected(true)
+        .encode(Some(&text("A")), &mut output);
+    assert!(output.is_empty());
+}
+
+#[test]
+fn patches_keep_the_same_checkbox_and_restyle_its_title() {
+    let task = |icon, checked| {
+        button(icon, ())
+            .checked(checked)
+            .accessibility_label("返却")
+    };
+    let old = row([task("○", false), text("本")]);
+    let next = row([task("✓", true), text("本").strike()]);
+    let mut output = Vec::new();
+    next.encode(Some(&old), &mut output);
+    assert_eq!(&output[..3], &[5., 8., 2.]);
+    assert_eq!(&output[11..17], &[1., -1., 0., 5., 13., 3.]);
+    assert_eq!(&output[output.len() - 4..], &[1., 0., 1., 26412.]);
+    for replacement in [
+        button("○", ()).accessibility_label("返却"),
+        button("○", ()).checked(false).accessibility_label("予約"),
+    ] {
+        row([replacement, text("本")]).encode(Some(&old), &mut output);
+        assert_eq!(output[0], 1.);
+    }
+}
+
+#[test]
+fn disabled_buttons_cannot_send_messages() {
+    let mut app = runtime::<u32, _, (), _>(
+        |count, ()| *count += 1,
+        |count| button("保存", ()).disabled(*count > 0),
+        None,
+    );
+    app.start();
+    for _ in 0..2 {
+        app.event(1, 0, 0., 0.);
+        app.event(1, 2, 0., 0.);
+    }
+    app.save();
+    assert_eq!(app.state(), b"1");
+}
+
+#[test]
+fn text_style_changes_keep_the_old_format_without_button_options() {
+    let old = col([text(0).size(48.), button("+", ())]);
+    let next = col([text(1).size(96.), button("+", ())]);
+    let mut output = Vec::new();
+    next.encode(Some(&old), &mut output);
+    let mut full = Vec::new();
+    next.encode(None, &mut full);
+    assert_eq!(output, full);
+
+    let old = col([text(0).size(48.), button("+", ()).selected(false)]);
+    let next = col([text(1).size(96.), button("+", ()).selected(false)]);
+    next.encode(Some(&old), &mut output);
+    assert_eq!(&output[..3], &[5., 3., 2.]);
+}
+
+#[test]
 fn structural_changes_replace_pending_text_patches() {
     let old = col([text("a"), button("b", ())]);
     for next in [
@@ -327,6 +417,60 @@ fn drafts_skip_the_view_until_an_action_needs_its_latest_message() {
         assert_eq!(&app.output()[..3], &[3., 2., 0.]);
         app.store();
         assert_eq!(app.state(), format!("\"{word}\"").as_bytes());
+    }
+}
+
+#[test]
+fn only_draft_changes_keep_the_current_press() {
+    type State = (String, String);
+    #[derive(Clone)]
+    enum Msg {
+        Type(String),
+        Save(String),
+    }
+    let mut app = runtime::<State, Msg, String, _>(
+        |s, msg| match msg {
+            Msg::Type(input) => {
+                s.0 = input;
+                if s.0.is_empty() {
+                    Update::ViewOnly
+                } else {
+                    Update::Draft
+                }
+            }
+            Msg::Save(value) => {
+                s.1 = value;
+                Update::Render
+            }
+        },
+        |s| {
+            col([
+                input(&s.0, "名前", Msg::Type),
+                button("保存", Msg::Save(s.0.clone())),
+            ])
+        },
+        Some((|s| &s.1, |value| (String::new(), value))),
+    );
+    app.start();
+    app.event(3, 0, 10., 5.);
+    for &c in b"ab" {
+        app.input(1)[0] = c;
+        app.change(2, 1);
+    }
+    app.event(3, 2, 12., 5.);
+    app.store();
+    assert_eq!(app.state(), br#""b""#);
+
+    for (value, phase) in [("c", 3), ("d", 1), ("", 1)] {
+        app.event(3, 0, 10., 5.);
+        let len = value.len() as u32;
+        app.input(len).copy_from_slice(value.as_bytes());
+        app.change(2, len);
+        let x = if value == "d" { 40. } else { 10. };
+        app.event(3, phase, x, 5.);
+        app.event(3, 2, 10., 5.);
+        app.store();
+        assert_eq!(app.state(), br#""b""#);
     }
 }
 

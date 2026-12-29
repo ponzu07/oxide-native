@@ -179,6 +179,8 @@ fn task_row(index: usize, task: &Task, editing: Option<usize>) -> View<Msg> {
     }
     let mut cells = vec![
         button(if task.done { "✓" } else { "○" }, Msg::Toggle(index))
+            .accessibility_label(format!("{}を完了", task.title))
+            .checked(task.done)
             .size(24.0)
             .color(ACCENT)
             .background(PAPER)
@@ -188,9 +190,15 @@ fn task_row(index: usize, task: &Task, editing: Option<usize>) -> View<Msg> {
     if editing == Some(index) {
         cells.push(text("編集中").size(14.0).color(ACCENT));
     } else if editing.is_none() {
-        cells.push(action("編集", Msg::Edit(index), ACCENT));
+        cells.push(
+            action("編集", Msg::Edit(index), ACCENT)
+                .accessibility_label(format!("{}を編集", task.title)),
+        );
     }
-    cells.push(action("削除", Msg::Delete(index), RED));
+    cells.push(
+        action("削除", Msg::Delete(index), RED)
+            .accessibility_label(format!("{}を削除", task.title)),
+    );
     row(cells)
         .gap(4.0)
         .padding(6.0)
@@ -206,6 +214,7 @@ fn tabs(filter: Filter) -> View<Msg> {
     ]
     .map(|(value, label)| {
         let tab = button(label, Msg::Show(value))
+            .selected(filter == value)
             .grow()
             .radius(12.0)
             .size(14.0);

@@ -16,6 +16,7 @@ fn view(state: &State) -> View<Msg> {
         })
         .bold()
         .on_submit((2, state[2].trim().to_owned())),
+        button("商品コードを消去", (2, String::new())).disabled(state[2].is_empty()),
     ])
 }
 

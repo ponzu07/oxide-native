@@ -10,6 +10,7 @@ const center = {alignItems: 'center', justifyContent: 'center'};
 const alignments = ['center', 'flex-start', 'stretch'];
 const INPUT = 5;
 const IDENTIFIER = 7;
+const ACCESSIBLE_BUTTON = 8;
 
 function isInput(kind) {
   return kind === INPUT || kind === IDENTIFIER;
@@ -73,6 +74,20 @@ function readStyle(input, extended) {
   return {padding, gap, layout, label, align};
 }
 
+function readHeader(input) {
+  // 決定キーと末尾へのスクロールは、操作を登録した要素だけが通知する。
+  const encoded = input.number();
+  const action = encoded >= 20;
+  const code = action ? encoded - 20 : encoded;
+  const extended = code >= 10;
+  const kind = extended ? code - 10 : code;
+  if (action && kind !== 6 && !isInput(kind)) throw new Error('Unknown oxide-native view');
+  const id = input.number();
+  const style = readStyle(input, extended);
+  if (id === 1 && (style.layout.flex || kind === 6)) style.layout.alignSelf = 'stretch';
+  return {kind, id, action, extended, style};
+}
+
 function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, platform = 'android') {
   if (!fabric) throw new Error('Fabric is unavailable. Run the app on Android or iOS.');
 
@@ -122,7 +137,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       }
       return;
     }
-    if (!tree.buttons.has(target)) return;
+    if (!target || tree.buttons.get(target.id) !== target || target.props.accessibilityState.disabled) return;
     const {id, node} = target;
     // キーボードや読み上げ操作では、タッチを伴わない通知を1回のタップにする。
     const activate = ios
@@ -137,13 +152,22 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     if (phase === undefined) return;
     // iOSの同時タッチは別のボタンに触れた指もまとめて届く。
     const touch = ios && event.changedTouches?.length > 1
-      ? event.changedTouches.find(t => t.target === event.target && (pointer === null || pointer === t.identifier))
+      ? event.changedTouches.find(t => t.target === target.tag && (phase === DOWN || pointer?.identifier === t.identifier))
       : event;
     if (!touch) return;
     if (phase === DOWN) {
-      if (pointer !== null) return;
-      pointer = touch.identifier;
-    } else if (pointer !== touch.identifier) {
+      if (pointer) {
+        // 端末が終了通知を送らずに指の番号を再利用することがある。別の指の同時タッチは無視する。
+        const active = event.touches;
+        if (!active?.some(t => t.identifier === touch.identifier) ||
+            (pointer.identifier !== touch.identifier && active.some(t => t.identifier === pointer.identifier)) ||
+            touch.timestamp <= pointer.timestamp) return;
+        if (!ios) fabric.dispatchCommand(pointer.target.node, 'setPressed', [false]);
+        dispatch(pointer.target.id, CANCEL, 0, 0);
+      }
+      pointer = {target, identifier: touch.identifier, timestamp: touch.timestamp};
+    } else if (pointer?.target !== target || pointer.identifier !== touch.identifier ||
+               touch.timestamp < pointer.timestamp) {
       return;
     }
 
@@ -168,9 +192,73 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     return true;
   }
 
+  function setProps(item, props) {
+    const diff = {};
+    for (const key in props) {
+      if (props[key] !== item.props[key]) diff[key] = props[key];
+    }
+    for (const key in item.props) {
+      if (!(key in props)) diff[key] = null;
+    }
+    if (Object.keys(diff).length) item.node = fabric.cloneNodeWithNewProps(item.node, diff);
+    item.props = props;
+  }
+
+  function readLeaf(input, {kind, extended, style}) {
+    const {padding, layout, label, align} = style;
+    if (kind !== 3 && kind !== 4 && kind !== ACCESSIBLE_BUTTON) throw new Error('Unknown oxide-native view');
+    const text = input.string();
+    let button;
+    let buttonKind;
+    if (kind !== 3) {
+      const described = kind === ACCESSIBLE_BUTTON;
+      const name = described ? input.string() || text : text;
+      const checked = described ? input.number() : -1;
+      const selected = described ? input.number() : -1;
+      const disabled = described && !!input.number();
+      const state = {selected: selected === 1, disabled};
+      if (checked !== -1) state.checked = !!checked;
+      // 一覧が入れ替わっても同じ位置と名前の絞り込みにはフォーカスを残す。
+      else if (selected !== -1) buttonKind = 'selection';
+      button = {
+        ...center,
+        accessible: true,
+        accessibilityRole: checked === -1 ? 'button' : 'checkbox',
+        accessibilityLabel: name,
+        // Androidではnullに戻すと読み上げ側に以前の無効状態や選択が残る。
+        accessibilityState: state,
+        pointerEvents: 'box-only',
+        minWidth: extended ? 44 : 64,
+        minHeight: 48,
+        padding,
+        borderRadius: 24,
+        overflow: 'hidden',
+        backgroundColor: 0xff1759be | 0,
+        ...(disabled ? {opacity: 0.45} : ios ? {onAccessibilityTap: true} : {
+          focusable: true,
+          nativeForegroundAndroid: {
+            type: 'RippleAndroid',
+            color: 0x40000000 | ((label.color ?? -1) & 0xffffff),
+            borderless: false,
+          },
+        }),
+        ...layout,
+      };
+    }
+    const paragraph = {
+      ...(ios && {accessible: !button}),
+      padding: button ? 0 : padding,
+      color: button ? -1 : 0xff192637 | 0,
+      textAlign: align === 1 ? 'left' : 'center',
+      ...(!button && layout),
+      ...label,
+    };
+    return {button, buttonKind, paragraph, text};
+  }
+
   function build(rootTag, input) {
     const texts = new Map();
-    const buttons = new Set();
+    const buttons = new Map();
     const scrolls = new Set();
     const inputs = new Map();
 
@@ -193,23 +281,16 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
 
     function create(parent, name, props, kind, key, previous, value) {
       let item;
-      if (kind && previous?.kind === kind) {
+      if (kind && previous?.kind === kind && previous.key === key) {
         item = previous;
         item.previous = item.children;
         item.children = [];
         item.nextGroup = 0;
-        const diff = {};
-        for (const key in props) {
-          if (props[key] !== item.props[key]) diff[key] = props[key];
-        }
-        for (const key in item.props) {
-          if (!(key in props)) diff[key] = null;
-        }
-        if (Object.keys(diff).length) item.node = fabric.cloneNodeWithNewProps(item.node, diff);
+        setProps(item, props);
         if (isInput(kind)) setValue(item, value);
       } else {
         // Fabric側はイベントの宛先を弱参照で持つ。表示中はJS側で保持する。
-        item = {kind, key, parent, children: []};
+        item = {kind, key, tag: nextTag, parent, children: [], props};
         let initial = props;
         if (isInput(kind)) {
           item.value = value;
@@ -219,7 +300,6 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         item.node = fabric.createNode(nextTag, name, rootTag, initial, item);
         nextTag += 2;
       }
-      item.props = props;
       return item;
     }
 
@@ -258,16 +338,9 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     }
 
     function readView(parent) {
-      // 決定キーと末尾へのスクロールは、操作を登録した要素だけが通知する。
-      const encoded = input.number();
-      const action = encoded >= 20;
-      const code = action ? encoded - 20 : encoded;
-      const extended = code >= 10;
-      const kind = extended ? code - 10 : code;
-      if (action && kind !== 6 && !isInput(kind)) throw new Error('Unknown oxide-native view');
-      const id = input.number();
-      const {padding, gap, layout, label, align} = readStyle(input, extended);
-      if (parent === root && (layout.flex || kind === 6)) layout.alignSelf = 'stretch';
+      const header = readHeader(input);
+      const {kind, id, action, style} = header;
+      const {padding, gap, layout, label, align} = style;
       if (kind === 1 || kind === 2 || kind === 6) {
         const scroll = kind === 6;
         if (scroll) {
@@ -333,45 +406,16 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         parent.children.push(null);
         return;
       }
-      if (kind !== 3 && kind !== 4) throw new Error('Unknown oxide-native view');
-      const text = input.string();
-      const button = kind === 4;
+      const {button, buttonKind, paragraph, text} = readLeaf(input, header);
       if (button) {
-        parent = add(parent, 'RCTView', {
-          ...center,
-          accessible: true,
-          accessibilityRole: 'button',
-          accessibilityLabel: text,
-          pointerEvents: 'box-only',
-          minWidth: extended ? 44 : 64,
-          minHeight: 48,
-          padding,
-          borderRadius: 24,
-          overflow: 'hidden',
-          backgroundColor: 0xff1759be | 0,
-          ...(ios ? {onAccessibilityTap: true} : {
-            focusable: true,
-            nativeForegroundAndroid: {
-              type: 'RippleAndroid',
-              color: 0x40000000 | ((label.color ?? -1) & 0xffffff),
-              borderless: false,
-            },
-          }),
-          ...layout,
-        });
+        parent = add(parent, 'RCTView', button, buttonKind, button.accessibilityLabel);
         parent.id = id;
-        buttons.add(parent);
+        buttons.set(id, parent);
       }
-      const paragraph = add(parent, 'RCTText', {
-        ...(ios && {accessible: !button}),
-        padding: button ? 0 : padding,
-        color: button ? -1 : 0xff192637 | 0,
-        textAlign: align === 1 ? 'left' : 'center',
-        ...(!button && layout),
-        ...label,
-      });
-      const raw = add(paragraph, 'RCTRawText', {text});
-      if (!button) texts.set(id, raw);
+      const labelView = add(parent, 'RCTText', paragraph);
+      const raw = add(labelView, 'RCTRawText', {text});
+      if (button) parent.raw = raw;
+      else texts.set(id, raw);
     }
 
     const root = add(null, 'RCTSafeAreaView', {
@@ -387,16 +431,32 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     const parents = new Set();
     while (input.more()) {
       const op = input.number();
-      if (op !== 2 && op !== 3) throw new Error('Unknown oxide-native operation');
-      const item = (op === 2 ? tree.texts : tree.inputs).get(input.number());
-      if (!item) throw new Error('Unknown oxide-native text');
-      const text = input.string();
-      if (op === 2) item.node = fabric.cloneNodeWithNewProps(item.node, {text});
-      else if (!setValue(item, text)) continue;
+      let item;
+      if (op === 5) {
+        const header = readHeader(input);
+        const {button, buttonKind, paragraph, text} = readLeaf(input, header);
+        const target = (button ? tree.buttons : tree.texts).get(header.id);
+        if (!target) throw new Error('Unknown oxide-native leaf');
+        if (button) {
+          target.kind = buttonKind;
+          target.key = button.accessibilityLabel;
+          setProps(target, button);
+        }
+        item = button ? target.raw : target;
+        setProps(item.parent, paragraph);
+        setProps(item, {text});
+      } else {
+        if (op !== 2 && op !== 3) throw new Error('Unknown oxide-native operation');
+        item = (op === 2 ? tree.texts : tree.inputs).get(input.number());
+        if (!item) throw new Error('Unknown oxide-native text');
+        const text = input.string();
+        if (op === 2) setProps(item, {text});
+        else if (!setValue(item, text)) continue;
+      }
       for (let p = item.parent; p && !parents.has(p); p = p.parent) parents.add(p);
     }
 
-    // 変更した文字からルートまでを複製する。共通の親は1回だけ複製する。
+    // 変更した要素からルートまでを複製する。共通の親は1回だけ複製する。
     function clone(item) {
       if (parents.has(item)) {
         item.node = fabric.cloneNodeWithNewChildren(item.node, item.children.map(clone));
@@ -411,13 +471,16 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
   function render(rootTag, changes, reset = false) {
     const offset = changes[0] === SKIP_STORE ? 1 : 0;
     if (changes.length === offset) return;
+    if (pointer) {
+      if (!ios) fabric.dispatchCommand(pointer.target.node, 'setPressed', [false]);
+      pointer = null;
+    }
     const input = reader(changes, offset);
     if (changes[offset] === 1) {
       input.number();
       // 保存先が変わったら、古い入力欄に遅れて届く通知を新しい画面に渡さない。
       if (reset) tree = undefined;
       tree = build(rootTag, input);
-      pointer = null;
       fabric.registerEventHandler(onEvent);
     } else if (!update(input)) return;
     fabric.completeRoot(rootTag, [tree.root.node]);

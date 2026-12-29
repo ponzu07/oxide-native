@@ -8,10 +8,13 @@ const {createRenderer} = require('oxide-native/src/fabric');
 async function open(platform, saved) {
   const app = converted(await import(`../generated/app.mjs?${platform}-${!!saved}`));
   const fields = [];
+  let clear;
+  let presses = 0;
   let emit;
   const fabric = {
     createNode(tag, name, root, props, handle) {
       if (props.editable) fields.push({name, props, handle});
+      if (props.accessibilityRole === 'button') clear = handle;
       return {tag};
     },
     registerEventHandler(handler) { emit = handler; },
@@ -22,12 +25,18 @@ async function open(platform, saved) {
     completeRoot() {},
   };
   const renderer = createRenderer((id, phase, value, y) => {
-    assert.ok(phase === 4 || phase === 5);
+    assert.ok([0, 2, 4, 5].includes(phase));
+    if (phase === 2) presses++;
     renderer.render(1, phase === 4 ? app.change(id, value) : app.event(id, phase, value, y));
   }, fabric, platform);
   renderer.render(1, saved ? app.restore(saved) : app.start());
   return {
     fields,
+    canClear: () => !clear.props.accessibilityState.disabled,
+    clear() {
+      emit(clear, platform === 'ios' ? 'topAccessibilityTap' : 'topClick', {});
+      return presses;
+    },
     type(index, text) {
       const {handle} = fields[index];
       emit(handle, 'topChange', {text, eventCount: handle.eventCount + 1});
@@ -62,5 +71,20 @@ for (const platform of ['android', 'ios']) {
     assert.equal(fields[0].props.accessibilityLabel, '会員番号');
     assert.equal(fields[2].props.accessibilityLabel, '商品コード');
     assert.deepEqual(fields.map(f => f.props.text), [id, '本屋📚', 'BK-000159']);
+  });
+
+  test(`${platform}の配布版で商品コードがあるときだけ消去できる`, async () => {
+    const app = await open(platform);
+    assert.equal(app.canClear(), false);
+    assert.equal(app.clear(), 0);
+    for (const count of [1, 2]) {
+      app.type(2, 'ab');
+      assert.equal(app.canClear(), true);
+      assert.equal(app.clear(), count);
+      assert.equal(app.fields[2].handle.value, '');
+      assert.equal(app.canClear(), false);
+      assert.equal(app.clear(), count);
+    }
+    assert.equal(app.fields.length, 3);
   });
 }
