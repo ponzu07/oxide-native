@@ -131,3 +131,50 @@ test('出力先のシンボリックリンクをたどらない', t => {
   assert.equal(run('alias').status, 1);
   assert.deepEqual(readdirSync(shared), []);
 });
+
+test('同じ名前のメモを別の識別子で作ると、両OSの識別子と保存先が分かれる', t => {
+  const {run, read} = sandbox(t);
+  const a = run('仕事/メモ', '--app-id', 'jp.example.work1', '--template', 'notes');
+  const b = run('家/メモ', '--template', 'notes', '--app-id', 'jp.example.home');
+  for (const [dir, id, result] of [['仕事', 'jp.example.work1', a], ['家', 'jp.example.home', b]]) {
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /replace .* in app\.json/);
+    const {expo} = JSON.parse(read(dir + '/メモ/app.json'));
+    assert.equal(expo.name, 'メモ');
+    assert.equal(expo.android.package, id);
+    assert.equal(expo.ios.bundleIdentifier, id);
+    assert.ok(read(dir + '/メモ/index.js').includes("'" + id + ".note.v1'"));
+  }
+  assert.equal(run('Counter', '--app-id', 'app.Demo2').status, 0);
+  assert.equal(JSON.parse(read('Counter/app.json')).expo.android.package, 'app.Demo2');
+});
+
+test('両OSで使えない識別子や重複した指定ではファイルを作らない', t => {
+  const {root, run} = sandbox(t);
+  for (const id of ['', 'app', '.jp.app', 'jp..app', 'jp.app.', 'jp.2app', 'jp.a_b', 'jp.a-b',
+    'jp.本', 'jp.example app', 'jp.example\n', 'jp.class', 'jp.when.memo', 'jp.null']) {
+    const result = run('invalid', '--app-id', id);
+    assert.equal(result.status, 1, id);
+    assert.match(result.stderr, /--app-id/);
+  }
+  for (const args of [
+    ['--app-id'], ['--app-id', 'jp.app', '--app-id', 'org.demo'],
+    ['--template', 'notes', '--template', 'form'], ['--app-id', 'jp.app', '--typo', 'form'],
+  ]) {
+    assert.equal(run('invalid', ...args).status, 1);
+  }
+  assert.deepEqual(readdirSync(root), []);
+});
+
+test('Androidの識別子は223文字まで作成し、上限を超えた場合は作成前に知らせる', t => {
+  const {root, run, read} = sandbox(t);
+  const id = 'jp.example.'.padEnd(223, 'a');
+  const valid = run('notes', '--app-id', id);
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(JSON.parse(read('notes/app.json')).expo.android.package, id);
+
+  const invalid = run('invalid', '--app-id', id + 'a');
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /--app-id.*223/);
+  assert.deepEqual(readdirSync(root), ['notes']);
+});

@@ -10,7 +10,7 @@ enum Kind<M> {
     Column(usize),
     Row(usize),
     Scroll(usize, u32, Option<M>),
-    Text(String),
+    Text(String, TextOptions),
     Button(String, M, ButtonOptions),
     Input {
         value: String,
@@ -43,6 +43,12 @@ impl<M> Submit<M> {
             Self::Next => 40,
         }
     }
+}
+
+#[derive(Default, PartialEq)]
+struct TextOptions {
+    selectable: bool,
+    max_lines: u16,
 }
 
 #[derive(Default, PartialEq)]
@@ -135,7 +141,7 @@ pub fn scroll<M>(children: impl IntoIterator<Item = View<M>>) -> View<M> {
 
 /// 値を文字列として表示する。
 pub fn text<M>(value: impl ToString) -> View<M> {
-    View::new(Kind::Text(value.to_string()))
+    View::new(Kind::Text(value.to_string(), TextOptions::default()))
 }
 
 /// タップが成立したらメッセージを送る。
@@ -227,7 +233,8 @@ impl<M> Node<M> {
         let kind = match &self.kind {
             Kind::Column(_) => 1.0,
             Kind::Row(_) => 2.0,
-            Kind::Text(_) => 3.0,
+            Kind::Text(_, options) if *options != TextOptions::default() => 61.0,
+            Kind::Text(..) => 3.0,
             Kind::Button(_, _, options) if !options.is_plain() => 8.0,
             Kind::Button(..) => 4.0,
             Kind::Scroll(_, _, Some(_)) => 26.0,
@@ -257,7 +264,12 @@ impl<M> Node<M> {
         match &self.kind {
             Kind::Column(n) | Kind::Row(n) => out.push(*n as f64),
             Kind::Scroll(n, key, _) => out.extend([*key as f64, *n as f64]),
-            Kind::Text(value) => encode_string(value, out),
+            Kind::Text(value, options) => {
+                encode_string(value, out);
+                if *options != TextOptions::default() {
+                    out.extend([f64::from(options.selectable), f64::from(options.max_lines)]);
+                }
+            }
             Kind::Button(value, _, options) => {
                 encode_string(value, out);
                 if !options.is_plain() {
@@ -403,6 +415,23 @@ impl<M> View<M> {
     pub fn disabled(mut self, disabled: bool) -> Self {
         if let Kind::Button(_, _, options) = &mut self.0[0].kind {
             options.disabled = disabled;
+        }
+        self
+    }
+
+    /// [文章](text)を長押ししてコピーできるようにする。iOSでは文章全体をコピーする。
+    pub fn selectable(mut self) -> Self {
+        if let Kind::Text(_, options) = &mut self.0[0].kind {
+            options.selectable = true;
+        }
+        self
+    }
+
+    /// [文章](text)の表示行数を制限し、収まらない末尾を省略する。0で制限を解除する。
+    /// 元の文章は保持するため、非表示にしたい情報は渡さないこと。
+    pub fn max_lines(mut self, lines: u16) -> Self {
+        if let Kind::Text(_, options) = &mut self.0[0].kind {
+            options.max_lines = lines;
         }
         self
     }
@@ -642,7 +671,7 @@ impl<M> View<M> {
                     new.encode(index, out);
                     continue;
                 }
-                (Kind::Text(_), Kind::Text(_)) if !same_style => {
+                (Kind::Text(_, a), Kind::Text(_, b)) if !same_style || a != b => {
                     restyled_text = true;
                     out.push(5.0);
                     new.encode(index, out);
@@ -657,8 +686,8 @@ impl<M> View<M> {
                 {
                     continue;
                 }
-                (Kind::Text(a), Kind::Text(b)) if a == b => continue,
-                (Kind::Text(value), Kind::Text(_)) => (2.0, value),
+                (Kind::Text(a, _), Kind::Text(b, _)) if a == b => continue,
+                (Kind::Text(value, _), Kind::Text(..)) => (2.0, value),
                 (
                     Kind::Input {
                         value,

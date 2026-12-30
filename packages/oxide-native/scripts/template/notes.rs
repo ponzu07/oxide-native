@@ -61,41 +61,53 @@ fn field(input: View<Msg>) -> View<Msg> {
 
 fn view(state: &State) -> View<Msg> {
     let note = &state.note;
-    let content = if state.reading {
-        let title = note.title.trim();
-        vec![
-            text(if title.is_empty() { "Untitled" } else { title })
-                .size(26.)
-                .align_start()
-                .bold()
-                .color(INK),
-            text(&note.body).align_start().size(18.).color(INK),
-            button("Edit", Msg::Edit).background(BLUE),
-        ]
-    } else {
-        vec![
-            text("Notebook").align_start().bold().size(26.).color(INK),
-            text("Autosaves on this device")
-                .align_start()
-                .size(15.)
-                .color(0xff455777),
-            field(
-                input(&note.title, "Title", Msg::Title)
-                    .accessibility_label("Title")
-                    .focus_next(),
-            ),
-            field(text_area(&note.body, "Write a note", Msg::Body).accessibility_label("Body")),
-            button("Read", Msg::Read)
-                .background(BLUE)
-                .disabled(note.is_empty()),
-        ]
-    };
-    let page = scroll(content).stretch().padding(24.).gap(14.);
     if state.reading {
-        page.on_back(Msg::Edit)
-    } else {
-        page
+        let title = note.title.trim();
+        return col([
+            row([
+                text(if title.is_empty() { "Untitled" } else { title })
+                    .grow()
+                    .max_lines(2)
+                    .size(26.)
+                    .align_start()
+                    .bold()
+                    .color(INK),
+                button("Edit", Msg::Edit).padding(12.).background(BLUE),
+            ])
+            .gap(12.),
+            scroll([text(&note.body)
+                .selectable()
+                .align_start()
+                .size(18.)
+                .color(INK)])
+            .stretch()
+            .grow(),
+        ])
+        .stretch()
+        .grow()
+        .padding(24.)
+        .gap(14.)
+        .on_back(Msg::Edit);
     }
+    scroll([
+        text("Notebook").align_start().bold().size(26.).color(INK),
+        text("Autosaves on this device")
+            .align_start()
+            .size(15.)
+            .color(0xff455777),
+        field(
+            input(&note.title, "Title", Msg::Title)
+                .accessibility_label("Title")
+                .focus_next(),
+        ),
+        field(text_area(&note.body, "Write a note", Msg::Body).accessibility_label("Body")),
+        button("Read", Msg::Read)
+            .background(BLUE)
+            .disabled(note.is_empty()),
+    ])
+    .stretch()
+    .padding(24.)
+    .gap(14.)
 }
 
 fn persist(state: &State) -> &Note {

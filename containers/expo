@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
   cat <<'HELP'
 Usage
-  containers/expo init <directory> [--template counter|form|notes]
+  containers/expo init <directory> [--template counter|form|notes] [--app-id <id>]
   containers/expo install <directory>
   containers/expo test <directory>
   containers/expo start <directory> <host-ipv4> [--port <number>]
@@ -13,6 +13,24 @@ HELP
 
 fail() { echo "$*" >&2; exit 1; }
 invalid() { usage >&2; exit 2; }
+
+check_init_options() {
+  local template= app_id=
+  while (( $# )); do
+    (( $# >= 2 )) || invalid
+    case $1 in
+      --template)
+        [[ -z $template && ( $2 == counter || $2 == form || $2 == notes ) ]] || invalid
+        template=$2 ;;
+      --app-id)
+        (( ${#2} <= 223 )) || fail 'Use --app-id with at most 223 characters.'
+        [[ -z $app_id && $2 =~ ^[a-zA-Z][a-zA-Z0-9]*(\.[a-zA-Z][a-zA-Z0-9]*)+$ ]] || invalid
+        app_id=$2 ;;
+      *) invalid ;;
+    esac
+    shift 2
+  done
+}
 
 action=${1:-}
 if [[ $action == --help || $action == -h ]]; then usage; exit; fi
@@ -24,9 +42,7 @@ extra=()
 
 case $action in
   init)
-    if (( $# != 2 )); then
-      [[ $# == 4 && $3 == --template && ( $4 == counter || $4 == form || $4 == notes ) ]] || invalid
-    fi
+    check_init_options "${@:3}"
     # 既存アプリでnpxを実行する前に、隠しファイルも含めて確認する。
     if [[ -e $2 || -L $2 ]]; then
       [[ -d $2 && ! -L $2 ]] || fail 'Choose a new or empty directory.'

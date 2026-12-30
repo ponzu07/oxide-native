@@ -13,6 +13,7 @@ const IDENTIFIER = 7;
 const ACCESSIBLE_BUTTON = 8;
 const NAMED_INPUT = 9;
 const TEXT_AREA = 60;
+const PARAGRAPH = 61;
 
 function isInput(kind) {
   return kind === INPUT || kind === IDENTIFIER || kind === NAMED_INPUT || kind === TEXT_AREA;
@@ -246,11 +247,12 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
 
   function readLeaf(input, {kind, extended, style}) {
     const {padding, layout, label, align} = style;
-    if (kind !== 3 && kind !== 4 && kind !== ACCESSIBLE_BUTTON) throw new Error('Unknown oxide-native view');
+    const isText = kind === 3 || kind === PARAGRAPH;
+    if (!isText && kind !== 4 && kind !== ACCESSIBLE_BUTTON) throw new Error('Unknown oxide-native view');
     const text = input.string();
     let button;
     let buttonKind;
-    if (kind !== 3) {
+    if (!isText) {
       const described = kind === ACCESSIBLE_BUTTON;
       const name = described ? input.string() || text : text;
       const checked = described ? input.number() : -1;
@@ -295,6 +297,11 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       ...(!button && layout),
       ...label,
     };
+    if (kind === PARAGRAPH) {
+      if (input.number()) paragraph.selectable = true;
+      const lines = input.number();
+      if (lines) Object.assign(paragraph, {numberOfLines: lines, ellipsizeMode: 'tail'});
+    }
     return {button, buttonKind, paragraph, text};
   }
 
@@ -440,7 +447,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           ...(identifier && {autoCorrect: false}),
           ...(area && {
             submitBehavior: 'newline',
-            ...(ios ? {scrollEnabled: true} : {textAlignVertical: 'top'}),
+            ...(ios ? {scrollEnabled: true, smartInsertDelete: false} : {textAlignVertical: 'top'}),
             maxHeight: 196,
           }),
           ...(submit && {onSubmitEditing: true, returnKeyType: 'done'}),

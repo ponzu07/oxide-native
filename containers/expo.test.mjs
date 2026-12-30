@@ -96,3 +96,29 @@ linuxTest('イメージを作成できないときは空のフォルダーも残
   assert.deepEqual(calls.map(call => call[0]), ['image', 'build']);
   assert.ok(!existsSync(path));
 });
+
+linuxTest('作成時に識別子とひな形を渡し、指定が不正なら起動しない', t => {
+  const {run, app} = fixture(t);
+  for (const options of [
+    ['--app-id', 'jp.example.work1'],
+    ['--app-id', 'jp.example.work1', '--template', 'notes'],
+    ['--template', 'form', '--app-id', 'jp.example.work1'],
+  ]) {
+    const [, init] = run(['init', app, ...options]);
+    assert.deepEqual(init.slice(-options.length - 1), ['init', ...options]);
+  }
+  for (const options of [
+    ['--app-id'], ['--app-id', 'jp.2wrong'], ['--app-id', 'jp.some app'],
+    ['--template', 'notes', '--template', 'form'], ['--app-id', 'org.a', '--app-id', 'org.b'],
+    ['--app-id', 'jp.app', '--other', 'notes'],
+  ]) assert.deepEqual(run(['init', app, ...options], 2), []);
+});
+
+linuxTest('識別子が長すぎる場合は出力先を作らず、Podmanを起動しない', t => {
+  const {run, path, app} = fixture(t);
+  const id = 'jp.example.'.padEnd(223, 'a');
+  assert.deepEqual(run(['init', app, '--app-id', id + 'a'], 1), []);
+  assert.equal(existsSync(path), false);
+  const [, init] = run(['init', app, '--app-id', id]);
+  assert.deepEqual(init.slice(-2), ['--app-id', id]);
+});

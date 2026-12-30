@@ -464,7 +464,10 @@ impl Theme {
                     )
                     .focus_next(),
                 ),
-                self.field("メモ", &c.note, "メモを入力", Msg::Note),
+                self.labeled_field(
+                    "メモ",
+                    text_area(&c.note, "メモを入力", Msg::Note).accessibility_label("メモ"),
+                ),
                 self.action("写真・アイコン", Msg::Show(Page::Photos)),
                 self.hint("カードの色").bold(),
             ]

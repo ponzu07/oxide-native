@@ -1,6 +1,55 @@
 use crate::{prelude::*, runtime};
 
 #[test]
+fn paragraphs_keep_the_complete_text_and_update_only_the_changed_properties() {
+    let mut out = vec![];
+    let normal = text::<()>("A").max_lines(2).max_lines(0);
+    normal.encode(None, &mut out);
+    assert_eq!(out, [1., 3., 1., 0., 0., 16., 1., 65.]);
+    let line = |value| text::<()>(value).selectable().max_lines(2);
+    let first = line("A\n📚");
+    first.encode(None, &mut out);
+    assert_eq!(
+        out,
+        [
+            1.,
+            61.,
+            1.,
+            0.,
+            0.,
+            16.,
+            3.,
+            65.,
+            10.,
+            '📚' as u32 as f64,
+            1.,
+            2.
+        ]
+    );
+    line("B").encode(Some(&first), &mut out);
+    assert_eq!(out, [2., 1., 1., 66.]);
+    let page = |title| col([title, button("ok", 1).selected(true)]);
+    let plain = page(text("A"));
+    let rich = page(text("A").selectable().max_lines(1).bold());
+    rich.encode(Some(&plain), &mut out);
+    assert_eq!(&out[..3], &[5., 71., 2.]);
+    assert_eq!(&out[out.len() - 4..], &[1., 65., 1., 1.]);
+    plain.encode(Some(&rich), &mut out);
+    assert_eq!(out, [5., 3., 2., 0., 0., 16., 1., 65.]);
+    page(text("A").max_lines(2)).encode(Some(&plain), &mut out);
+    assert_eq!(out, [5., 61., 2., 0., 0., 16., 1., 65., 0., 2.]);
+}
+
+#[test]
+fn paragraph_options_do_not_change_the_copy_or_tap_behavior_of_buttons() {
+    let mut out = vec![];
+    let button = button("A", 7).selectable().max_lines(1);
+    button.encode(None, &mut out);
+    assert_eq!(out, [1., 4., 1., 0., 0., 16., 1., 65.]);
+    assert_eq!(button.message(1), Some(&7));
+}
+
+#[test]
 fn multiline_preserves_newlines_and_keeps_its_label_and_keyboard_action() {
     let mut out = vec![];
     let area = |value: &str| text_area(value, "例", |s| s).accessibility_label("本文");

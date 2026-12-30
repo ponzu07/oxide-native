@@ -2,7 +2,7 @@
 
 **English** | [日本語](README.md)
 
-This unofficial [Catima](https://github.com/CatimaLoyalty/Android) port stores loyalty cards, balances and photos on your phone. The app uses the published npm and crates.io packages for [oxide-native 0.2.9](../../README.md). Its interface is in Japanese.
+This unofficial [Catima](https://github.com/CatimaLoyalty/Android) port stores loyalty cards, balances and photos on your phone. The app uses the published npm and crates.io packages for [oxide-native 0.2.10](../../README.md). Its interface is in Japanese.
 
 [Android demo (34s MP4)](docs/demo.mp4?raw=true) | [Filter cards and show a QR code in landscape (18s MP4)](docs/demo-wide.mp4?raw=true)
 
@@ -30,6 +30,8 @@ adb -e push test/demo.csv test/demo.pdf /sdcard/Download/
 3. Return to the list with **戻る**. Open **メニュー**, tap **PDFから読取** and select [demo.pdf](test/demo.pdf) to try picking one of the two distinct codes on its three pages.
 
 For iOS, follow the [Mac setup](../../README.md#run-on-ios) and run `npm ci` and `npm run ios` in this directory.
+
+Use Next on the keyboard to move between fields. In the note field, Return starts a new line. Backups preserve blank lines.
 
 ## Backups and sharing
 

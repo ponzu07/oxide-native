@@ -36,3 +36,18 @@ test('画面操作後の失敗、別のエラー、再起動後の失敗は再�
   verify(1, open, query);
   verify(1, open, wait, check);
 });
+
+test('XCTestで操作前のアクセシビリティ情報の準備が時間切れになった場合だけ再実行する', () => {
+  const startup = 'SmokeTests-Runner (11430) encountered an error (The test runner failed to initialize for UI testing. (Underlying Error: Timed out while loading Accessibility.))';
+  verify(0, '\t' + startup, '** TEST FAILED **', 'Testing started');
+  verify(1, 'Test Case testExample started.', startup);
+  verify(1, 'Test Suite SmokeTests started.', startup);
+  verify(1, open, startup);
+  verify(1, 't=33.00s Type 2028', startup);
+  verify(1, startup, startup);
+  verify(1, startup, 'error: Unexpected exit');
+  verify(1, startup, 'Another test encountered an error');
+  verify(1, startup.replace('Accessibility', 'Application'));
+  verify(1, startup.replace('SmokeTests-Runner', 'Other-Runner'));
+  verify(1, 'Failed to initialize for UI testing');
+});
