@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.7 init my-app
+npx oxide-native@0.2.8 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -23,6 +23,11 @@ npm start
 ```
 
 QRコードをExpo Goで開きます。+ボタンを押してから`src/lib.rs`の文字サイズを変更して保存すると、カウントを保ったまま数字の大きさが変わります。アプリを配布する前に`app.json`でAndroidとiOSの識別子を変更してください。
+作成したディレクトリで`npm test`を実行すると、端末を起動せずに`src/lib.rs`の処理をテストできます。
+
+[カード入力フォーム](packages/oxide-native/scripts/template/form.rs)を試す場合は、最初のコマンドを`npx oxide-native@0.2.8 init my-app --template form`に変えます。「次へ」でカード名から番号、メモへ進み、決定キーでプレビューを開けます。
+
+[Androidで入力からプレビュー、再編集までの操作を見る(19秒、MP4)](docs/assets/card-form.mp4?raw=true)
 
 <details>
 <summary>Podmanでアプリを作成し、Expo Goで開く(x86_64 Linux)</summary>
@@ -36,7 +41,7 @@ podman run --rm --init --cpus=2 --security-opt label=disable \
   -v oxide-my-app-cargo:/cache -e CARGO_HOME=/cache \
   -v "$PWD/../my-app:/work/my-app" -w /work/my-app \
   localhost/oxide-native-expo nice -n 10 sh -ec '
-    npx --yes oxide-native@0.2.7 init .
+    npx --yes oxide-native@0.2.8 init .
     npm install --ignore-scripts
     npm run build:js
     npx oxide-native doctor
@@ -98,10 +103,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.7
+npm install --save-exact oxide-native@0.2.8
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.7
+cargo add oxide-native@=0.2.8
 cargo add serde --features derive
 ```
 
@@ -110,6 +115,8 @@ cargo add serde --features derive
 3. `npx oxide-native start --ios`または`npx oxide-native start --android`でビルドしてExpo Goを起動します。`generated/app.mjs`の生成だけなら`npx oxide-native build`を実行します。
 
 アプリのディレクトリで`npx oxide-native doctor`を実行すると、Rustとnpmの版違い、Expoの設定漏れ、WebAssemblyの準備不足をビルド前に確認できます。
+
+Rustとnpmの版が異なると、ビルドが成功しても新しい入力欄を表示できないことがあります。版違いの警告が出たら両方を同じ版にそろえてください。
 
 起動中はアプリとローカル依存先のRustコードや`Cargo.toml`を保存すると再ビルドします。`include_str!`や`include_bytes!`で埋め込んだファイルの変更も反映します。`start`は初回のコンパイルに失敗しても修正を待ち、成功するとExpoを起動します。TypeScriptからは[起動と保存処理の型](packages/oxide-native/src/index.d.ts)を参照できます。
 
@@ -121,13 +128,15 @@ cargo add serde --features derive
 
 ### 会員番号や商品コードの入力
 
-`identifier_input`は先頭の0や英字、記号を文字列のまま受け取り、自動修正を無効にします。iOSでは数字と記号のキーボードで始まり、改行キーで編集を終えます。
+`identifier_input`は先頭の0や英字、記号を文字列のまま受け取り、自動修正を無効にします。iOSでは数字と記号のキーボードで始まります。
 
 ```rust
 identifier_input(&s.number, "会員番号", "例 0012-AB", Msg::Number)
 ```
 
 読み上げ名は欄ごとに異なる固定の名前にし、空欄に表示する入力例は別に指定します。書式はアプリ側で検証してください。
+
+通常の入力欄にも`.accessibility_label("開始日")`で名前を付けられます。`.focus_next()`は画面の定義順に次の入力欄へ移り、最後の欄では編集を終えます。決定時に送信する欄には`.on_submit(Msg::Save)`を指定します。
 
 ## カウンターを動かす
 
@@ -185,9 +194,7 @@ input(&s.draft, "新しいタスク", Msg::Type).on_submit(Msg::Submit)
 
 [ToDoの更新処理](examples/todo/src/lib.rs)では、入力をそのまま下書きに入れるときに`Update::Draft`を返し、一覧の再構築と保存用JSONの作成を省きます。絞り込みなど画面だけが変わるときは`Update::ViewOnly`、保存内容も変わるときは`Update::Render`を返します。
 
-ToDoは最初に20件を表示します。`scroll(rows).on_end_reached(Msg::More)`で末尾が近づいたことを受け取り、続きの20件を表示します。絞り込みと保存は全件が対象です。
-
-続きは追加する行だけをRustから送ります。[Nodeでの計測](CONTRIBUTING.md#run-the-checks)では、1000件を最後までスクロールしたときの初回表示を除く描画命令が、v0.2.6の29.87MBから1.16MBに減りました。計測には描画処理のモックを使っています。
+ToDoは100件ごとにページを分けます。各ページの先頭は20件です。`scroll(rows).on_end_reached(Msg::More)`で末尾が近づいたことを受け取り、Rustから次の20件だけを送ります。ページ移動中も下書きが残り、絞り込みと保存は全件が対象です。[描画量の計測手順](CONTRIBUTING.md#run-the-checks)もあります。
 
 開発中に[保存先を切り替える](docs/DESIGN.md#保存と再読み込み)ときは、読み書きに使うキーを`register`の第2引数の`key`にも指定します。
 
@@ -208,7 +215,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.6で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.7で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

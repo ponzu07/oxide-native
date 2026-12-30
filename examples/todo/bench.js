@@ -15,6 +15,7 @@ function measure(count) {
   let rows = 0;
   let nodes = 0;
   let scroll;
+  let next;
   let lastRow;
   let bytes = 0;
   let toggle;
@@ -23,6 +24,7 @@ function measure(count) {
     createNode(tag, name, root, props, handle) {
       nodes++;
       if (name === 'RCTScrollView') scroll = handle;
+      if (props.accessibilityLabel === '次のページ') next = handle;
       if (props.editable) field = handle;
       if (props.accessibilityRole === 'checkbox') {
         rows++;
@@ -90,12 +92,20 @@ function measure(count) {
   session.start();
   nodes = bytes = stores = rows = 0;
   const elapsed = [];
+  let pageRows = initialRows;
   for (let shown = initialRows; shown < count; shown += initialRows) {
-    const height = shown * 64;
+    const height = pageRows * 64;
     const start = performance.now();
-    emit(scroll, 'topScroll', {
-      contentOffset: {y: height - 450}, contentSize: {height}, layoutMeasurement: {height: 300},
-    });
+    if (pageRows === 100) {
+      emit(next, 'topClick', {});
+      pageRows = initialRows;
+    } else {
+      emit(scroll, 'topScroll', {
+        contentOffset: {y: height - 450}, contentSize: {height}, layoutMeasurement: {height: 300},
+      });
+      pageRows += initialRows;
+    }
+    assert.equal(lastRow, '図書館で本を借りる📚 ' + (Math.min(shown + initialRows, count) - 1) + 'を完了');
     elapsed.push(performance.now() - start);
   }
   if (count) assert.equal(lastRow, '図書館で本を借りる📚 ' + (count - 1) + 'を完了');
@@ -112,5 +122,5 @@ function measure(count) {
 console.log('Node, edits, submissions and toggles through converted Rust, native views mocked');
 const results = [0, 50, 200, 1000, 2500].map(measure);
 console.table(results.map(result => result.edits));
-console.log('Scroll to the end, totals after the first page');
+console.log('Scroll and turn pages to the end, totals after the first batch');
 console.table(results.map(result => result.pages));

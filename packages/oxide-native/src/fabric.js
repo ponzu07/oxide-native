@@ -11,9 +11,10 @@ const alignments = ['center', 'flex-start', 'stretch'];
 const INPUT = 5;
 const IDENTIFIER = 7;
 const ACCESSIBLE_BUTTON = 8;
+const NAMED_INPUT = 9;
 
 function isInput(kind) {
-  return kind === INPUT || kind === IDENTIFIER;
+  return kind === INPUT || kind === IDENTIFIER || kind === NAMED_INPUT;
 }
 
 function uniqueValues(fields) {
@@ -31,8 +32,8 @@ function matchFields(old, next) {
   }
   const groups = new Map();
   function group({kind, props}) {
-    // 番号欄は入力例が変わっても読み上げ名で同じ欄を追跡する。
-    const key = kind === IDENTIFIER ? 'id:' + props.accessibilityLabel : 'text:' + props.placeholder;
+    // 名前付きの欄は入力例が変わっても読み上げ名で追跡する。
+    const key = kind + ':' + (kind === INPUT ? props.placeholder : props.accessibilityLabel);
     if (!groups.has(key)) groups.set(key, {before: [], after: []});
     return groups.get(key);
   }
@@ -77,15 +78,16 @@ function readStyle(input, extended) {
 function readHeader(input) {
   // 決定キーと末尾へのスクロールは、操作を登録した要素だけが通知する。
   const encoded = input.number();
-  const action = encoded >= 20;
-  const code = action ? encoded - 20 : encoded;
+  const advance = encoded >= 40;
+  const action = !advance && encoded >= 20;
+  const code = advance ? encoded - 40 : action ? encoded - 20 : encoded;
   const extended = code >= 10;
   const kind = extended ? code - 10 : code;
-  if (action && kind !== 6 && !isInput(kind)) throw new Error('Unknown oxide-native view');
+  if ((advance || (action && kind !== 6)) && !isInput(kind)) throw new Error('Unknown oxide-native view');
   const id = input.number();
   const style = readStyle(input, extended);
   if (id === 1 && (style.layout.flex || kind === 6)) style.layout.alignSelf = 'stretch';
-  return {kind, id, action, extended, style};
+  return {kind, id, action, advance, extended, style};
 }
 
 function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, platform = 'android') {
@@ -120,6 +122,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       const submit = type === 'topSubmitEditing' && target.props.onSubmitEditing;
       if (!submit && type !== 'topChange') return;
       if (typeof event.text !== 'string' || event.eventCount < target.eventCount) return;
+      const next = target.next;
       if (event.eventCount > target.eventCount) {
         target.eventCount = event.eventCount;
         if (!submit || event.text !== target.value) {
@@ -127,13 +130,24 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           dispatch(target.id, CHANGE, event.text);
           // Rustが入力を整形しても、端末が整形前の文字で決定を通知することがある。
           target.unformatted = target.props.onSubmitEditing && target.value !== event.text ? event.text : undefined;
+          if (ios && tree.inputs.get(target.id) === target) {
+            const patch = {};
+            if (updateInputLabel(target, patch)) {
+              target.node = fabric.cloneNodeWithNewProps(target.node, patch);
+              rebuildPath(target.parent);
+              fabric.completeRoot(tree.rootTag, [tree.root.node]);
+            }
+          }
         }
       }
       // Androidの決定通知には編集番号がない。編集後に戻した下書きへ古い決定を適用しない。
       if (submit && (event.text === target.value || event.text === target.unformatted) &&
           tree.inputs.get(target.id) === target && target.props.onSubmitEditing) {
         target.unformatted = undefined;
-        dispatch(target.id, SUBMIT, 0, 0);
+        // 最後の文字で画面が切り替わったら、新しい入力先には移動しない。
+        if (next !== target.next) return;
+        if (next) fabric.dispatchCommand(next.node, 'focus', []);
+        else dispatch(target.id, SUBMIT, 0, 0);
       }
       return;
     }
@@ -179,12 +193,30 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     dispatch(id, phase, touch.pageX, touch.pageY);
   }
 
+  function rebuildPath(parent) {
+    for (let p = parent; p; p = p.parent) {
+      p.node = fabric.cloneNodeWithNewChildren(p.node, p.children.map(child => child.node));
+    }
+  }
+
+  // iOSのUITextViewは空の間だけ入力例を読み上げ名に加える。
+  // 欄の照合には元の名前を使い、端末に渡す名前だけを調整する。
+  function updateInputLabel(item, patch) {
+    const {accessibilityLabel, placeholder} = item.props;
+    const label = !item.value && accessibilityLabel === placeholder ? null : accessibilityLabel;
+    if (item.nativeLabel === label) return false;
+    item.nativeLabel = label;
+    patch.accessibilityLabel = label;
+    return true;
+  }
+
   function setValue(item, text) {
     // 変換中の文字を書き戻すと、変換やカーソル位置が失われる。
     if (item.value === text) return false;
     item.unformatted = undefined;
     item.value = text;
     const props = {text, mostRecentEventCount: item.eventCount};
+    if (ios) updateInputLabel(item, props);
     item.node = fabric.cloneNodeWithNewProps(item.node, props);
     fabric.dispatchCommand(item.node, 'setTextAndSelection', [
       item.eventCount, text, text.length, text.length,
@@ -200,8 +232,12 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     for (const key in item.props) {
       if (!(key in props)) diff[key] = null;
     }
-    if (Object.keys(diff).length) item.node = fabric.cloneNodeWithNewProps(item.node, diff);
     item.props = props;
+    if (ios && isInput(item.kind)) {
+      delete diff.accessibilityLabel;
+      updateInputLabel(item, diff);
+    }
+    if (Object.keys(diff).length) item.node = fabric.cloneNodeWithNewProps(item.node, diff);
   }
 
   function readLeaf(input, {kind, extended, style}) {
@@ -295,6 +331,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           item.value = value;
           item.eventCount = 0;
           initial = {...props, text: value, mostRecentEventCount: 0};
+          if (ios) updateInputLabel(item, initial);
         }
         item.node = fabric.createNode(nextTag, name, rootTag, initial, item);
         nextTag += 2;
@@ -311,12 +348,21 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     function attachFields() {
       // 行ごとに1欄だけのフォームでも、行の削除を入力先の変更と取り違えない。
       if (tree?.inputs.size) matchFields([...tree.inputs.values()], [...inputs.values()]);
-      for (const [id, {parent, index, kind, props, value, previous}] of inputs) {
+      let link;
+      let remaining = inputs.size;
+      for (const [id, {parent, index, kind, props, value, previous, advance}] of inputs) {
+        const hasNext = --remaining > 0 && advance;
+        if (hasNext) {
+          Object.assign(props, {onSubmitEditing: true, returnKeyType: 'next', submitBehavior: 'submit'});
+        }
         const name = ios ? 'RCTMultilineTextInputView' : 'AndroidTextInput';
         // Fabricのノードは別の親に移さない。
         const kept = previous?.parent === parent ? previous : undefined;
         const field = create(parent, name, props, kind, undefined, kept, value);
         field.id = id;
+        if (link) link.next = field;
+        field.next = undefined;
+        link = hasNext ? field : undefined;
         parent.children[index] = field;
         inputs.set(id, field);
       }
@@ -375,12 +421,13 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         const value = input.string();
         const placeholder = input.string();
         const identifier = kind === IDENTIFIER;
-        const accessibilityLabel = identifier ? input.string() : placeholder;
+        const accessibilityLabel = kind === INPUT ? placeholder : input.string();
         const props = {
           placeholder,
-          placeholderTextColor: 0xff69798b | 0,
+          placeholderTextColor: 0xff5d6d7f | 0,
           ...(!ios && {underlineColorAndroid: 0, focusable: true}),
-          ...((ios || identifier) && {accessibilityLabel, autoCapitalize: 'none'}),
+          ...((ios || kind !== INPUT) && {accessibilityLabel}),
+          ...((ios || identifier) && {autoCapitalize: 'none'}),
           ...(identifier && {autoCorrect: false}),
           ...(submit && {onSubmitEditing: true, returnKeyType: 'done'}),
           // iOSの1行入力も連続入力で文字が抜けないようにUITextViewで受け、改行キーで確定する。
@@ -401,7 +448,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           ...layout,
           ...label,
         };
-        inputs.set(id, {parent, index: parent.children.length, kind, props, value});
+        inputs.set(id, {parent, index: parent.children.length, kind, props, value, advance: header.advance});
         parent.children.push(null);
         return;
       }
@@ -438,9 +485,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         readView(content);
         assemble(content.children.at(-1));
       }
-      for (let p = content; p; p = p.parent) {
-        p.node = fabric.cloneNodeWithNewChildren(p.node, p.children.map(child => child.node));
-      }
+      rebuildPath(content);
       return tree;
     }
 
@@ -450,7 +495,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     readView(root);
     if (inputs.size) attachFields();
     assemble(root);
-    return {root, texts, buttons, inputs, scrolls};
+    return {rootTag, root, texts, buttons, inputs, scrolls};
   }
 
   function update(input) {

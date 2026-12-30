@@ -1,7 +1,8 @@
 use oxide_native::prelude::*;
 use serde::{Deserialize, Serialize};
 
-const PAGE_SIZE: usize = 20;
+const BATCH_SIZE: usize = 20;
+const PAGE_SIZE: usize = 100;
 
 #[derive(Serialize, Deserialize)]
 struct Task {
@@ -34,6 +35,8 @@ struct State {
     list_key: u32,
     #[serde(default)]
     visible: usize,
+    #[serde(default)]
+    page: usize,
     draft: String,
     pending: String,
     editing: Option<usize>,
@@ -52,12 +55,29 @@ enum Msg {
     Undo,
     Show(Filter),
     More,
+    Page(usize),
 }
 
 impl State {
-    fn show_from_top(&mut self) {
+    fn show_page(&mut self, page: usize) {
+        self.page = page;
         self.list_key = self.list_key.wrapping_add(1);
         self.visible = 0;
+    }
+
+    fn keep_page_in_range(&mut self) {
+        if self.page == 0 {
+            return;
+        }
+        let count = self
+            .tasks
+            .iter()
+            .filter(|t| self.filter.includes(t))
+            .count();
+        let last = count.saturating_sub(1) / PAGE_SIZE;
+        if self.page > last {
+            self.show_page(last);
+        }
     }
 
     fn finish_editing(&mut self) {
@@ -87,7 +107,7 @@ fn update(s: &mut State, msg: Msg) -> Update {
                 s.tasks[i].title = title;
             } else {
                 s.tasks.insert(0, Task { title, done: false });
-                s.show_from_top();
+                s.show_page(0);
                 if s.filter == Filter::Done {
                     s.filter = Filter::All;
                 }
@@ -111,6 +131,7 @@ fn update(s: &mut State, msg: Msg) -> Update {
         }
         Msg::Toggle(i) => {
             s.tasks[i].done = !s.tasks[i].done;
+            s.keep_page_in_range();
             Update::Render
         }
         Msg::Delete(i) => {
@@ -120,12 +141,20 @@ fn update(s: &mut State, msg: Msg) -> Update {
                 Some(index) if index > i => s.editing = Some(index - 1),
                 _ => {}
             }
+            s.keep_page_in_range();
             Update::Render
         }
         Msg::Undo => {
             if let Some((i, task)) = s.deleted.take() {
                 if let Some(index) = s.editing.as_mut().filter(|index| **index >= i) {
                     *index += 1;
+                }
+                if s.filter.includes(&task) {
+                    let position = s.tasks[..i].iter().filter(|t| s.filter.includes(t)).count();
+                    if position / PAGE_SIZE != s.page {
+                        s.show_page(position / PAGE_SIZE);
+                    }
+                    s.visible = s.visible.max(position % PAGE_SIZE + 1);
                 }
                 s.tasks.insert(i, task);
             }
@@ -134,12 +163,16 @@ fn update(s: &mut State, msg: Msg) -> Update {
         Msg::Show(filter) => {
             if s.filter != filter {
                 s.filter = filter;
-                s.show_from_top();
+                s.show_page(0);
             }
             Update::ViewOnly
         }
         Msg::More => {
-            s.visible = s.visible.max(PAGE_SIZE).saturating_add(PAGE_SIZE);
+            s.visible = (s.visible.clamp(BATCH_SIZE, PAGE_SIZE) + BATCH_SIZE).min(PAGE_SIZE);
+            Update::ViewOnly
+        }
+        Msg::Page(page) => {
+            s.show_page(page);
             Update::ViewOnly
         }
     }
@@ -256,14 +289,23 @@ fn view(s: &State) -> View<Msg> {
     if editing {
         editor.push(action("取消", Msg::Cancel, MUTED));
     }
+    let total = match s.filter {
+        Filter::All => s.tasks.len(),
+        Filter::Open => open,
+        Filter::Done => s.tasks.len() - open,
+    };
+    let pages = total.div_ceil(PAGE_SIZE);
+    let current = s.page.min(pages.saturating_sub(1));
     let mut filtered = s
         .tasks
         .iter()
         .enumerate()
-        .filter(|(_, task)| s.filter.includes(task));
+        .filter(|(_, task)| s.filter.includes(task))
+        .skip(current * PAGE_SIZE)
+        .take(PAGE_SIZE);
     let mut rows: Vec<_> = filtered
         .by_ref()
-        .take(s.visible.max(PAGE_SIZE))
+        .take(s.visible.max(BATCH_SIZE))
         .map(|(index, task)| task_row(index, task, s.editing))
         .collect();
     let more = filtered.next().is_some();
@@ -302,6 +344,25 @@ fn view(s: &State) -> View<Msg> {
         );
     }
     page.push(tabs(s.filter));
+    if pages > 1 {
+        page.push(
+            row([
+                action("前へ", Msg::Page(current.saturating_sub(1)), ACCENT)
+                    .accessibility_label("前のページ")
+                    .disabled(current == 0)
+                    .grow(),
+                text(format!("{} / {pages}", current + 1))
+                    .color(INK)
+                    .size(14.0)
+                    .grow(),
+                action("次へ", Msg::Page(current + 1), ACCENT)
+                    .accessibility_label("次のページ")
+                    .disabled(current + 1 == pages)
+                    .grow(),
+            ])
+            .gap(8.0),
+        );
+    }
     let mut list = scroll(rows)
         .scroll_key(s.list_key)
         .stretch()

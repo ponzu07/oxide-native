@@ -7,7 +7,7 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 Start in a new or empty directory with Node.js, npm and rustup installed.
 
 ```sh
-npx oxide-native@0.2.7 init my-app
+npx oxide-native@0.2.8 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -15,14 +15,17 @@ npm start
 ```
 
 Open the QR code in Expo Go and edit `src/lib.rs`. Replace both example identifiers in `app.json` before distribution.
+Run `npm test` in the new directory to try the Rust test in `src/lib.rs`. No device or simulator is required.
+
+For a three-field form with keyboard navigation, use `npx oxide-native@0.2.8 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
 
 ## Add to an Expo app
 
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.7
-cargo add oxide-native@=0.2.7
+npm install --save-exact oxide-native@0.2.8
+cargo add oxide-native@=0.2.8
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.
@@ -32,6 +35,8 @@ Add `"oxide-native"` to [Expo's plugins](https://github.com/ponzu07/oxide-native
 ## Check your setup
 
 Run `npx oxide-native doctor` in the app directory to check the npm and Rust versions, the Expo plugin and the WebAssembly target. The check runs offline and leaves lockfiles untouched. If Cargo cannot resolve dependencies locally, run `cargo fetch` first. Check dynamic Expo configurations manually.
+
+If you see a version warning, update the Rust crate and npm package to the same version. A build can succeed even when an older renderer cannot display a new input field.
 
 ## Membership numbers and product codes
 

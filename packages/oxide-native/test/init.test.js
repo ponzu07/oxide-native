@@ -30,6 +30,8 @@ test('依存先をインストールせずに両OSのアプリを作り、npmと
   assert.equal(pkg.private, true);
   assert.equal(pkg.dependencies['oxide-native'], version);
   assert.equal(pkg.scripts.start, 'oxide-native start');
+  assert.equal(pkg.scripts.test, 'cargo test --lib');
+  assert.match(result.stdout, /npm test/);
   assert.match(read(base + pkg.main), /register\(__DEV__/);
   assert.equal(expo.slug, 'my-app');
   assert.equal(expo.name, 'My App');
@@ -43,6 +45,22 @@ test('依存先をインストールせずに両OSのアプリを作り、npmと
   assert.match(read(base + '.gitignore'), /generated\//);
   assert.deepEqual(readdirSync(join(root, base)).sort(),
     ['.gitignore', 'Cargo.toml', 'app.json', 'index.js', 'package.json', 'src']);
+});
+
+test('フォームを指定したときだけ入力欄を作り、ひな形の指定が違う場合は何も作らない', t => {
+  const {root, run, read} = sandbox(t);
+  for (const name of ['unknown', '../form', '']) {
+    const result = run('app', '--template', name);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--template form/);
+    assert.deepEqual(readdirSync(root), []);
+  }
+  assert.equal(run('cards', '--template', 'form').status, 0);
+  assert.match(read('cards/src/lib.rs'), /focus_next\(\)/);
+  assert.match(read('cards/src/lib.rs'), /on_submit\(Msg::Preview\)/);
+  assert.equal(run('example', '--template', 'counter').status, 0);
+  assert.equal(run('standard').status, 0);
+  assert.equal(read('example/src/lib.rs'), read('standard/src/lib.rs'));
 });
 
 test('空のディレクトリに作成し、同じ場所での再実行は既存のファイルを残す', t => {

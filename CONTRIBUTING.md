@@ -50,6 +50,8 @@ On Android 16, allow three CPUs for the container to reduce startup delays. Wait
   podman exec oxide-native-dev nice -n 10 bash examples/todo/test/input.sh
   ```
 
+  Add `--pages` to enter 101 tasks on an empty test emulator, switch pages with a draft, delete and restore the last task, then mark it complete. The test checks the filter after a restart and leaves the 101 tasks on the emulator.
+
   To check spoken labels on a test emulator with TalkBack, turn on **Display speech output** in TalkBack's advanced developer settings. Use the directional pad to move between a task's checkbox, Edit and Delete. Each label should include the task title. Complete the only task and select the incomplete filter. As in the [demo](docs/assets/todo-talkback.mp4?raw=true), focus should stay on the checkbox when toggled and on the filter when the list empties.
 
 - Start Catima Oxide with an empty wallet. Follow the [Android test instructions](apps/catima/README.en.md#development) to exercise sharing, backup import, scanning and presentation.
@@ -119,9 +121,13 @@ bash scripts/test-ios.sh catima release
 bash scripts/test-ios.sh catima expo-go
 ```
 
-Start with an empty ToDo list and an empty Catima wallet. XCUITest checks the counter buttons, task persistence and QR code presentation after restarting Catima. Local runs attach screenshots to the test results under `target/ios/`. Set `OXIDE_IOS_SCREENSHOTS=0` to run the same checks without capturing screenshots, as GitHub Actions does.
+Start with an empty ToDo list and an empty Catima wallet. XCUITest checks the counter buttons, task persistence and QR code presentation after restarting Catima.
+
+Local runs attach screenshots to the test results under `target/ios/`. Set `OXIDE_IOS_SCREENSHOTS=0` to skip them or `OXIDE_IOS_SCREENSHOTS=export` to extract the PNGs. Pull requests keep the release screenshots for one day in the iOS workflow's artifacts.
 
 On pull requests, the iOS workflow installs the npm package and crate built from the proposed changes into Catima. On `main` it uses Catima's pinned releases.
+
+To test keyboard navigation, [create a form](README.md#create-an-app) in `target/OxideForm` and install its dependencies. Run `bash scripts/test-ios.sh form expo-go` and `bash scripts/test-ios.sh form release`. The iOS workflow generates this app from both package archives.
 
 ## Share a change
 

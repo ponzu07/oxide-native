@@ -107,7 +107,7 @@ async function boot(
       if (platform === 'ios') {
         assert.equal(node.name, node.props.multiline ? 'RCTMultilineTextInputView' : 'RCTSinglelineTextInputView');
         if (number) assert.equal(node.props.keyboardType, 'numbers-and-punctuation');
-        assert.equal(node.props.accessibilityLabel, label);
+        assert.equal(node.props.accessibilityLabel ?? (!node.handle.value && node.props.placeholder), label);
       }
       if (number) assert.equal(node.props.autoCorrect, false);
       // 同じ入力欄に届く連続した通知を、途中の再描画後も送り続ける。
