@@ -16,6 +16,7 @@ const legacy = require('expo-sqlite/kv-store').default;
 const {createStorage} = require('./lib/storage');
 const {createRenderer} = require('oxide-native/src/fabric');
 const {createController} = require('./lib/controller');
+const {register} = require('./lib/register');
 const {presentation} = require('./lib/presentation');
 const {barcodePng} = require('./lib/barcode');
 const {perform, cancelScan, capabilities, takeShare, listenForDocuments} = require('./lib/device');
@@ -97,16 +98,5 @@ function start(rootTag, previous) {
   };
 }
 
-let running = module.hot?.data?.running;
-if (__DEV__ && running) running.controller.replace(engine);
-AppRegistry.registerRunnable('main', ({rootTag}) => {
-  if (rootTag === running?.rootTag) return;
-  const previous = running?.close();
-  running = start(rootTag, previous);
-});
-if (__DEV__ && module.hot) {
-  module.hot.dispose(data => {
-    data.running = running;
-  });
-  module.hot.accept();
-}
+register(AppRegistry, engine, start);
+if (__DEV__ && module.hot) module.hot.accept();
