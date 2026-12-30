@@ -51,9 +51,14 @@ async function open(platform, saved) {
 for (const platform of ['android', 'ios']) {
   test(`${platform}の配布版で同じ入力例の番号欄と店名を個別に復元できる`, async () => {
     const app = await open(platform);
-    const number = platform === 'ios' ? 'RCTMultilineTextInputView' : 'AndroidTextInput';
-    const name = platform === 'ios' ? 'RCTSinglelineTextInputView' : 'AndroidTextInput';
-    assert.deepEqual(app.fields.map(f => f.name), [number, name, number]);
+    const type = platform === 'ios' ? 'RCTMultilineTextInputView' : 'AndroidTextInput';
+    assert.deepEqual(app.fields.map(f => f.name), [type, type, type]);
+    if (platform === 'ios') {
+      assert.equal(app.fields[0].props.keyboardType, 'numbers-and-punctuation');
+      assert.equal(app.fields[1].props.keyboardType, undefined);
+      assert.equal(app.fields[1].props.numberOfLines, 1);
+      assert.equal(app.fields[1].props.submitBehavior, 'blurAndSubmit');
+    }
     const id = '000314159';
     for (let i = 1; i <= id.length; i++) app.type(0, id.slice(0, i));
     app.type(1, '本屋📚');

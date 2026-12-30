@@ -105,7 +105,8 @@ async function boot(
       assert.ok(node, '入力欄が見つかりません ' + label);
       const number = label === '会員番号' || label === 'バーコードの値';
       if (platform === 'ios') {
-        assert.equal(node.name, number ? 'RCTMultilineTextInputView' : 'RCTSinglelineTextInputView');
+        assert.equal(node.name, node.props.multiline ? 'RCTMultilineTextInputView' : 'RCTSinglelineTextInputView');
+        if (number) assert.equal(node.props.keyboardType, 'numbers-and-punctuation');
         assert.equal(node.props.accessibilityLabel, label);
       }
       if (number) assert.equal(node.props.autoCorrect, false);

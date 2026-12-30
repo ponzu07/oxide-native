@@ -173,7 +173,7 @@ In the [same container](#run-the-counter), stop Metro with Ctrl+C, then run the 
 npm run todo -- --localhost --android --port 8081 --max-workers 1
 ```
 
-Use the on-screen button or the keyboard's Return key to add or edit a task. You can scroll through the list, filter by completion and undo the last deletion. Task titles and completion status survive restarts. Hot reload also preserves the draft, filter and last deleted task.
+Use the on-screen button or the keyboard's Return key to add or edit a task. You can scroll through the list, filter by completion and undo the last deletion. Task titles and completion status survive restarts. Hot reload also preserves the draft, filter and last deleted task. If Android recreates the screen while the same app session is running, you can continue editing. Changes to the stored tasks take precedence.
 
 Use `.on_submit(message)` on `input` or `identifier_input` to handle the keyboard’s Done action. In ToDo, pressing Return sends the same message as tapping the button.
 

@@ -86,6 +86,11 @@ if [[ $status == 65 && $bundle == host.exp.Exponent ]] &&
     [[ $(grep -Fc 'error:' "$launch") == 1 ]] &&
     grep -Fq 'error: -[SmokeTests.SmokeTests testExample] : Failed to launch host.exp.Exponent: Timed out while opening an application with a url.' "$launch"; then
   echo "Expo Go timed out before the first interaction. Retrying once." >&2
+  # 起動に失敗した直後は、XCTestが読み上げ用の情報を取得できないことがある。
+  if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
+    xcrun simctl shutdown "$udid"
+    xcrun simctl bootstatus "$udid" -b
+  fi
   bash scripts/ios/smoke.sh "$udid" "$bundle" "$example"
 else
   exit "$status"

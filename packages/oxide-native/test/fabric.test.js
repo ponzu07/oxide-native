@@ -406,7 +406,9 @@ test('iOSの入力中も同じ欄を保ち、一覧のスクロールでキー�
   const {render, frames, fabric, events, commands, fitKeyboard} = sample('ios');
   render(list());
   const [field, scroll] = frames[0].children[0].children;
-  assert.equal(field.name, 'RCTSinglelineTextInputView');
+  assert.equal(field.name, 'RCTMultilineTextInputView');
+  assert.equal(field.props.numberOfLines, 1);
+  assert.equal(field.props.submitBehavior, 'blurAndSubmit');
   assert.equal(field.props.accessible, true);
   assert.equal(field.props.accessibilityLabel, '追加');
   assert.ok(!('underlineColorAndroid' in field.props));
@@ -541,8 +543,10 @@ test('iOSでは番号欄だけ数字と記号から始め、改行キーで編�
     assert.equal(number.props[prop], false);
     assert.ok(!(prop in text.props));
   }
-  assert.equal(text.name, 'RCTSinglelineTextInputView');
-  assert.equal(text.props.multiline, false);
+  assert.equal(text.name, 'RCTMultilineTextInputView');
+  assert.equal(text.props.multiline, true);
+  assert.equal(text.props.numberOfLines, 1);
+  assert.equal(text.props.submitBehavior, 'blurAndSubmit');
   assert.ok(!('keyboardType' in text.props));
 });
 
@@ -590,6 +594,8 @@ for (const platform of ['android', 'ios']) {
       assert.equal(field.props.returnKeyType, 'done');
       assert.equal(field.props.submitBehavior, 'blurAndSubmit');
     }
+    assert.equal(name.props.multiline, platform === 'ios');
+    assert.equal(name.props.numberOfLines, 1);
     assert.equal(note.props.onSubmitEditing, undefined);
     fabric.emit(note.handle, 'topSubmitEditing', {text: ''});
     fabric.emit(name.handle, 'topChange', {text: '書店', eventCount: 2});

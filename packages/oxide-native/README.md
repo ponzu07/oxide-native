@@ -61,7 +61,7 @@ Pass a [synchronous storage adapter](https://github.com/ponzu07/oxide-native/blo
 - `write(json)` runs when the selected data changes. Throw if the write fails.
 - `onError(action, error)` receives `'read'` or `'write'`. A failed read blocks writes until the app starts again. A failed write is retried on the next input, tap or transition to the background.
 
-When switching storage locations during hot reload, set the optional `key` to the identifier used by your callbacks. Changing it reloads the selected data and clears drafts. Without a key, two locations with identical contents are indistinguishable.
+When switching storage locations during hot reload, set the optional `key` to the identifier used by your callbacks. Changing it reloads the selected data and clears drafts. When the app recreates a screen in the same session, it can keep drafts if the key and the saved content are unchanged. Without a key it reloads the saved content.
 
 TypeScript declarations for `register`, `Storage` and `GeneratedApp` are included.
 

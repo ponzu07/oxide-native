@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
 import android.content.Intent;
+import android.database.DatabaseUtils;
 import android.database.sqlite.SQLiteDatabase;
 import android.graphics.Rect;
 import android.os.Build;
@@ -16,6 +17,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
@@ -55,8 +57,11 @@ public final class InputTest extends Instrumentation {
             else if ("edit".equals(stage)) editTask();
             else if ("list".equals(stage)) loadMore();
             else if ("overlap".equals(stage)) finishTypingDuringPress();
-            else if ("storage".equals(stage)) recreateDuringWriteFailure();
-            else if ("recovered".equals(stage)) confirmSavedTask();
+            else if ("draft".equals(stage)) recreateWhileTyping();
+            else if ("storage".equals(stage)) recreateDuringWriteFailure(false);
+            else if ("recovered".equals(stage)) confirmSavedTask(RETRY_TITLE);
+            else if ("conflict".equals(stage)) recreateDuringWriteFailure(true);
+            else if ("external".equals(stage)) confirmSavedTask(EXTERNAL_TITLE);
             else throw new AssertionError("不明な操作 " + stage);
             result.putString("stream", progress + "\n入力検証完了 " + stage);
             finish(Activity.RESULT_OK, result);
@@ -87,9 +92,37 @@ public final class InputTest extends Instrumentation {
         }
     }
 
+    private void recreateWhileTyping() throws Exception {
+        await("タスクはまだありません");
+        tap("未完了");
+        await("未完了のタスクはありません");
+        focus();
+        onMain(() -> ime.commitText("図書📚", 1));
+        onMain(() -> ime.setSelection(2, 2));
+        onMain(() -> ime.setComposingText("かん", 1));
+        verify("図書かん📚", 4, 2, 4);
+        app = recreateApp();
+        field = (EditText) await(null);
+        String draft = onMain(() -> field.getText().toString());
+        check("図書かん📚".equals(draft), "画面の再作成で下書きが変わりました [" + draft + "]");
+        await("未完了のタスクはありません");
+        focus();
+        check(onMain(() -> ime.setSelection(2, 4)), "入力中の文字を選択できません");
+        check(onMain(() -> ime.commitText("館", 1)), "再作成後に入力できません");
+        verify(TITLE, 3, -1, -1);
+        tap("追加");
+        await(TITLE);
+        tap(TITLE + "を削除");
+        tap("すべて");
+        await("タスクはまだありません");
+        progress.append("\n画面を作り直しても入力途中の日本語、絵文字と絞り込みを維持。編集再開と追加を確認");
+    }
+
     private static final String RETRY_TITLE = "保存の再試行📚";
 
-    private void recreateDuringWriteFailure() throws Exception {
+    private static final String EXTERNAL_TITLE = "別の接続で追加";
+
+    private void recreateDuringWriteFailure(boolean external) throws Exception {
         await("タスクはまだありません");
         String path = getTargetContext().getFilesDir() + "/SQLite/ExpoSQLiteStorage";
         try (SQLiteDatabase db = SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE)) {
@@ -103,11 +136,29 @@ public final class InputTest extends Instrumentation {
                 tap("追加");
                 dismissWriteError();
                 await(RETRY_TITLE);
-                app = recreateApp();
-                await(RETRY_TITLE);
-                progress.append("\n保存に失敗したタスクを画面の再作成後も表示");
+                if (!external) {
+                    app = recreateApp();
+                    await(RETRY_TITLE);
+                    progress.append("\n保存に失敗したタスクを画面の再作成後も表示");
+                }
             } finally {
                 db.execSQL("DROP TRIGGER oxide_test_write");
+            }
+            if (external) {
+                String json = "[{\"title\":\"" + EXTERNAL_TITLE + "\",\"done\":false}]";
+                String key = "oxide-todo.tasks.v1";
+                db.execSQL("INSERT OR REPLACE INTO storage (key, value) VALUES (?, ?)", new Object[]{key, json});
+                // 絞り込みで保存を再試行させ、画面と端末の内容を別々に確認する。
+                tap("完了");
+                await("完了したタスクはありません");
+                String saved = DatabaseUtils.stringForQuery(db,
+                    "SELECT value FROM storage WHERE key = ?", new String[]{key});
+                check(json.equals(saved), "再試行が外部の変更を上書きしました");
+                app = recreateApp();
+                await(EXTERNAL_TITLE);
+                await("残り 1 件");
+                progress.append("\n別の接続から保存したタスクを再試行後も維持し、画面に反映");
+                return;
             }
         }
         tap("完了");
@@ -132,12 +183,12 @@ public final class InputTest extends Instrumentation {
         throw new AssertionError("保存失敗の通知を確認できません");
     }
 
-    private void confirmSavedTask() throws Exception {
-        await(RETRY_TITLE);
+    private void confirmSavedTask(String title) throws Exception {
+        await(title);
         await("残り 1 件");
-        tap(RETRY_TITLE + "を削除");
+        tap(title + "を削除");
         await("タスクはまだありません");
-        progress.append("\n保存の再試行後にアプリを再起動して1件を復元");
+        progress.append("\n保存の再試行後にアプリを再起動して1件を復元 ").append(title);
     }
 
     private void finishTypingDuringPress() throws Exception {
@@ -196,9 +247,16 @@ public final class InputTest extends Instrumentation {
         try {
             service.flags |= AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
             reader.setServiceInfo(service);
+            // タッチ探索がアプリに反映される前は、入力フォーカスがあっても読み上げに移れない。
+            AccessibilityManager manager = getTargetContext().getSystemService(AccessibilityManager.class);
+            long end = SystemClock.uptimeMillis() + 5000;
+            while (!manager.isTouchExplorationEnabled() && SystemClock.uptimeMillis() < end) {
+                SystemClock.sleep(50);
+            }
+            check(manager.isTouchExplorationEnabled(), "タッチ探索が有効になりません");
             AccessibilityNodeInfo task = awaitFocus(reader, AccessibilityNodeInfo.FOCUS_INPUT, label, true);
-            check(task.isAccessibilityFocused() ||
-                task.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS),
+            if (!task.isAccessibilityFocused()) task.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS);
+            check(task.equals(awaitFocus(reader, AccessibilityNodeInfo.FOCUS_ACCESSIBILITY, label, true)),
                 "完了したタスクに読み上げのフォーカスを移せません");
             check(task.performAction(AccessibilityNodeInfo.ACTION_CLICK),
                 "読み上げから完了状態を切り替えられません");

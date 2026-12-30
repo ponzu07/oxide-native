@@ -15,7 +15,7 @@ fi
 cd android
 ./gradlew --max-workers 1 -I ../test/input.gradle :app:assembleReleaseAndroidTest
 adb -e install -r -t --no-streaming app/build/outputs/apk/androidTest/release/app-release-androidTest.apk
-for stage in overlap storage recovered create edit list; do
+for stage in overlap draft storage recovered conflict external create edit list; do
   adb -e shell am force-stop "$pkg"
   output=$(adb -e shell am instrument -w -r -e stage "$stage" "$runner")
   printf '%s\n' "$output"

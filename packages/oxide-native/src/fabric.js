@@ -312,8 +312,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       // 行ごとに1欄だけのフォームでも、行の削除を入力先の変更と取り違えない。
       if (tree?.inputs.size) matchFields([...tree.inputs.values()], [...inputs.values()]);
       for (const [id, {parent, index, kind, props, value, previous}] of inputs) {
-        const name = !ios ? 'AndroidTextInput'
-          : kind === IDENTIFIER ? 'RCTMultilineTextInputView' : 'RCTSinglelineTextInputView';
+        const name = ios ? 'RCTMultilineTextInputView' : 'AndroidTextInput';
         // Fabricのノードは別の親に移さない。
         const kept = previous?.parent === parent ? previous : undefined;
         const field = create(parent, name, props, kind, undefined, kept, value);
@@ -383,9 +382,9 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           ...(!ios && {underlineColorAndroid: 0, focusable: true}),
           ...((ios || identifier) && {accessibilityLabel, autoCapitalize: 'none'}),
           ...(identifier && {autoCorrect: false}),
-          // iOSで番号を続けて入力すると桁が抜けるため、UITextViewで受けて改行キーで確定する。
           ...(submit && {onSubmitEditing: true, returnKeyType: 'done'}),
-          ...((submit || (ios && identifier)) && {submitBehavior: 'blurAndSubmit'}),
+          // iOSの1行入力も連続入力で文字が抜けないようにUITextViewで受け、改行キーで確定する。
+          ...((submit || ios) && {submitBehavior: 'blurAndSubmit'}),
           ...(ios && identifier && {
             keyboardType: 'numbers-and-punctuation',
             spellCheck: false,
@@ -394,7 +393,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           accessible: true,
           editable: true,
           numberOfLines: 1,
-          multiline: ios && identifier,
+          multiline: ios,
           onChange: true,
           minHeight: 48,
           padding,

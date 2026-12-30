@@ -210,6 +210,34 @@ test('アプリを離れる直前に失敗した書き込みだけを再試行�
   assert.equal(writes.length, 2);
 });
 
+test('画面の再作成で入力途中の日本語と絞り込みを残し、古い画面からの確定を無視する', async t => {
+  const {ui, register, launch} = registeredScreen(t);
+  const writes = [];
+  register(await import('../generated/app.mjs?draft-remount'), {
+    key: 'tasks',
+    read: () => writes.at(-1),
+    write: data => writes.push(data),
+    onError: assert.fail,
+  });
+  launch({rootTag: 1});
+  ui.type('既存');
+  ui.submit();
+  ui.tap('完了');
+  ui.type('図書かん📚');
+  const late = ui.pendingChange('前の画面');
+  const previous = ui.pendingTap('追加');
+  launch({rootTag: 11});
+  late();
+  previous();
+  assert.equal(ui.field(), '図書かん📚');
+  assert.ok(ui.labels().includes('完了したタスクはありません'));
+  assert.equal(writes.length, 1);
+  ui.type('図書館📚');
+  ui.submit();
+  ui.tap('すべて');
+  assert.deepEqual(JSON.parse(writes[1]).map(task => task.title), ['図書館📚', '既存']);
+});
+
 for (const failure of ['書き込み', '変換']) {
   test(failure + 'に失敗したまま画面を作り直しても最新のタスクを失わない', async t => {
     const {ui, register, launch, stateListener} = registeredScreen(t);

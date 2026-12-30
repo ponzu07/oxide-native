@@ -7,6 +7,8 @@
 - [x] [先頭のタスクと追加した行の操作](examples/todo/test/converted.test.js)
 - [x] [連続スクロール後の21件目の表示](examples/todo/test/input/InputTest.java)
 - [x] 入力中の日本語と追加表示後のフォーカス
+- [x] [iOSの連続入力、確定と21件目までの表示](scripts/ios/SmokeTests.swift)
+- [x] [Androidでタッチ探索の開始後に完了状態を切り替えたときの読み上げフォーカス](examples/todo/test/input/InputTest.java)
 - [x] タスクを編集、絞り込み、削除したときの再表示
 - [x] [1,000件を20件ずつ表示したときの描画量](examples/todo/bench.js)
 
@@ -16,6 +18,12 @@
 - [x] Android16での上書き更新とSQLiteの書き込み失敗からの復帰
 - [x] 16KBページのAndroid16とAndroid17での上書き後の入力と保存
 - [x] [Android7での保存失敗後の画面再作成と再起動](examples/todo/test/input/InputTest.java)
+
+## 画面の再作成
+
+- [x] [日本語の下書きと絞り込み、閉じた画面の通知](examples/todo/test/converted.test.js)
+- [x] [保存失敗後の更新や削除の保護と復旧後の再試行](packages/oxide-native/test/session.test.js)
+- [x] [Android7とAndroid16での日本語入力、絞り込みと保存の復旧](examples/todo/test/input/InputTest.java)
 
 ## 編集と再読み込み
 

@@ -44,11 +44,11 @@ final class SmokeTests: XCTestCase {
         case "todo":
             find("マイタスク", timeout: 120)
             find("タスクはまだありません")
-            let field = app.textFields.firstMatch
+            let field = app.textViews.firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
 
             // Expo Goの起動直後は、入力欄が見えてもキーボードの準備が終わっていない。
-            let focused = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
+            let focused = app.textViews.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
             func focusField() {
                 if focused.exists { return }
                 field.tap()
@@ -120,9 +120,12 @@ final class SmokeTests: XCTestCase {
             // 追加表示された最後の行の操作が、先頭の行に届かないことも確認する。
             for n in 1...21 {
                 focusField()
-                field.typeText(String(1000 + n))
+                let task = String(1000 + n)
+                field.typeText(task)
+                XCTAssertEqual(field.value as? String, task)
                 submit()
                 find("残り \(n) 件")
+                find(task + "を完了")
             }
             let list = app.scrollViews.firstMatch
             XCTAssertTrue(list.waitForExistence(timeout: 10), app.debugDescription)
@@ -171,15 +174,18 @@ final class SmokeTests: XCTestCase {
             // 一覧内と画面下部の両方の入口を試す。
             tapWhenReady(expoGo ? "最初のカードを追加" : "＋ カードを追加")
             if !expoGo { find("PDFから読取") }
-            let fields = [
-                (app.textFields, "店名またはカード名", "Bookshop"),
-                (app.textViews, "会員番号", "000314159"),
-            ]
             func editorField(_ inputs: XCUIElementQuery, _ name: String) -> XCUIElement {
                 let field = inputs.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
                 XCTAssertTrue(field.waitForExistence(timeout: 15), app.debugDescription)
                 return field
             }
+            // 公開済みのv0.2.6は店名にUITextFieldを使う。
+            _ = editorField(app.textViews, "会員番号")
+            let names = app.textFields.firstMatch.exists ? app.textFields : app.textViews
+            let fields = [
+                (names, "店名またはカード名", "Bookshop"),
+                (app.textViews, "会員番号", "000314159"),
+            ]
             for (inputs, name, value) in fields {
                 let field = editorField(inputs, name)
                 field.tap()
