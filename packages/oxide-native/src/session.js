@@ -27,10 +27,33 @@ exports.createSession = function createSession(app, storage, render) {
     return data !== unreadable && data !== source && data !== attempted;
   }
 
-  function recover(data) {
+  function needsSnapshot() {
+    return retryAfter === 'encode' && last !== undefined;
+  }
+
+  function recover(data, previous) {
+    if (needsSnapshot()) {
+      // 古い保存内容を使う前に、失敗した画面で最新のJSONを作り直す。
+      let json;
+      try {
+        json = (previous ?? app).store();
+      } catch {
+        // 最初の変換失敗で通知済み。
+      }
+      if (json) pending = json;
+      else if (previous) return [];
+      else if (app.save && app.restore) {
+        // 画面の再作成に未対応の開発版でも、同じ型の画面は復元できる。
+        const current = app.restore(app.save());
+        if (current.length) return current;
+      }
+    }
     // 画面の型が変わっても保存形式が同じなら、確定済みの内容を引き継ぐ。
     const saved = pending ?? (writable && data === unreadable ? last ?? source : undefined);
-    return saved ? app.load(saved) : [];
+    if (saved) return app.load(saved);
+    // 空だった保存先を一時的に読めなくても、復旧後は初回の編集を保存できるようにする。
+    if (writable && data === unreadable && source === null && last === undefined) return app.start();
+    return [];
   }
 
   function start(data = read()) {
@@ -57,8 +80,9 @@ exports.createSession = function createSession(app, storage, render) {
   function sync(resetBaseline = false) {
     if (!writable || storage.key !== sourceKey) return;
     if (resetBaseline) last = undefined;
+    let json;
     try {
-      const json = app.store();
+      json = app.store();
       if (!json) throw new Error('The Rust app did not produce JSON for storage.');
       if (resetBaseline) {
         last = json;
@@ -83,8 +107,8 @@ exports.createSession = function createSession(app, storage, render) {
       last = json;
       retryAfter = null;
     } catch (error) {
-      if (retryAfter !== 'write') storage.onError('write', error);
-      retryAfter = 'write';
+      if (retryAfter !== 'write' && retryAfter !== 'encode') storage.onError('write', error);
+      retryAfter = json ? 'write' : 'encode';
     }
   }
 
@@ -125,8 +149,14 @@ exports.createSession = function createSession(app, storage, render) {
         return start(data);
       }
       let changes = app.restore(previous.save());
-      if (!changes.length) changes = recover(data);
-      if (!changes.length) return start(data);
+      if (!changes.length) changes = recover(data, previous);
+      if (!changes.length) {
+        if (!pending && !needsSnapshot()) return start(data);
+        // 新しいコードで読めない未保存の変更がある間は、元の画面で編集と保存を続ける。
+        app = previous;
+        storage = oldStorage;
+        return false;
+      }
       render(changes);
       // 新しい保存形式を比較の基準にし、保存を保留した変更だけは再試行する。
       if (!retryAfter || (retryAfter === 'read' && !pending)) sync(true);
@@ -143,11 +173,12 @@ exports.createSession = function createSession(app, storage, render) {
       // 保存処理でもRustのメモリが移動するので、先に画面の変更を読み切る。
       const viewOnly = changes[0] === SKIP_STORE;
       if (changes[0] !== BACK_HANDLED && (!viewOnly || changes.length > 1)) render(changes);
-      if (viewOnly) {
-        if (retryAfter && last !== undefined) sync();
-      } else if (persist) {
+      // 自動保存するメモでは、画面を作り直さない文字入力でも保存対象を比較する。
+      if (persist && (!viewOnly || (phase === CHANGE && storage.saveOnEdit))) {
         // 更新前に比較用のJSONを作れなかった場合は端末から読んだ内容と比較する。
         if (last === undefined) last = source;
+        sync();
+      } else if (viewOnly && retryAfter && last !== undefined) {
         sync();
       }
       if (phase === BACK) return true;

@@ -1,9 +1,27 @@
 'use strict';
 
-const {AppRegistry, AppState, BackHandler, Dimensions, Keyboard, Platform} = require('react-native');
+const {Alert, AppRegistry, AppState, BackHandler, Dimensions, Keyboard, Platform} = require('react-native');
 const {createRenderer} = require('./fabric');
 const {BACK} = require('./protocol');
 const {createSession} = require('./session');
+
+// アプリの再読み込みをまたいで、未表示の警告を1件だけ残す。
+let pendingAlert;
+exports.showStorageError = function showStorageError(title, message) {
+  pendingAlert?.remove();
+  pendingAlert = undefined;
+  if (AppState.currentState === 'active') {
+    Alert.alert(title, message);
+    return;
+  }
+  const subscription = AppState.addEventListener('change', state => {
+    if (state !== 'active' || pendingAlert !== subscription) return;
+    pendingAlert = undefined;
+    subscription.remove();
+    Alert.alert(title, message);
+  });
+  pendingAlert = subscription;
+};
 
 let entry;
 let active;
@@ -15,7 +33,9 @@ exports.register = function register(wasm, storage) {
   if (!app) throw new Error('Rebuild the native app with the oxide-native plugin.');
 
   if (__DEV__ && active) {
-    active.session.replace(app, storage ?? null);
+    if (active.session.replace(app, storage ?? null) === false) {
+      console.warn('oxide-native kept the current screen because the new code could not restore unsaved edits. Save your changes and reload again.');
+    }
     return;
   }
   // 同じアプリの画面を作り直しても、失敗した保存を再試行できるようにする。

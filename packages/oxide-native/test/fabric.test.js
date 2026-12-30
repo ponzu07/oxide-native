@@ -95,7 +95,6 @@ test('同じ指の座標をRustに渡し、波紋にはボタン内の座標を�
   const {render, frames, fabric, events, commands} = sample();
   render(initial);
   const button = frames[0].children[0].children[1].children[1];
-  assert.equal(button.props.pointerEvents, 'box-only');
   assert.equal(button.props.nativeForegroundAndroid.type, 'RippleAndroid');
   const touch = {identifier: 0, locationX: 7, locationY: 8, pageX: 107, pageY: 208};
   fabric.emit(button.handle, 'topTouchStart', touch);
@@ -615,6 +614,53 @@ test('Androidの番号欄で英字や記号を入力でき、タップすると�
 });
 
 for (const platform of ['android', 'ios']) {
+  test(`${platform}の複数行入力では改行を保ち、入力中のカーソルを移さない`, () => {
+    const {render, frames, fabric, commands, events} = sample(platform);
+    const body = '図書館📚\n\n返却日';
+    const field = (code, text) => [
+      1, code, 1, 6, 0, 16, ...string(text), ...string('記入'), ...string('メモ'),
+    ];
+    render(field(60, ''));
+    const note = frames.at(-1).children[0];
+    assert.equal(note.name, platform === 'ios' ? 'RCTMultilineTextInputView' : 'AndroidTextInput');
+    assert.equal(note.props.multiline, true);
+    assert.equal(note.props.accessibilityLabel, 'メモ');
+    assert.equal(note.props.numberOfLines, 4);
+    assert.equal(note.props.submitBehavior, 'newline');
+    assert.equal(note.props.onSubmitEditing, undefined);
+    assert.equal(note.props.keyboardType, undefined);
+    assert.equal(note.props.autoCorrect, undefined);
+    if (platform === 'android') assert.equal(note.props.textAlignVertical, 'top');
+    fabric.emit(note.handle, 'topChange', {text: body, eventCount: 2});
+    fabric.emit(note.handle, 'topChange', {text: '古い', eventCount: 1});
+    fabric.emit(note.handle, 'topSubmitEditing', {text: body});
+    render(field(60, body));
+    assert.equal(frames.at(-1).children[0].handle, note.handle);
+    assert.deepEqual(events, [[1, 4, body]]);
+    assert.deepEqual(commands, []);
+    render(field(9, body));
+    assert.notEqual(frames.at(-1).children[0].handle, note.handle);
+    fabric.emit(note.handle, 'topChange', {text: '遅れて到着', eventCount: 3});
+    assert.equal(events.length, 1);
+  });
+
+  test(`${platform}の複数行入力で決定時の移動と送信を指定できる`, () => {
+    const {render, frames, fabric, commands, events} = sample(platform);
+    const note = (code, id, name) => [code, id, 0, 0, 16, 0, 0, ...string(name)];
+    render([1, 1, 1, 0, 0, 16, 2, ...note(100, 2, '住所'), ...note(80, 3, '備考')]);
+    const [first, last] = frames.at(-1).children[0].children;
+    assert.equal(first.props.returnKeyType, 'next');
+    assert.equal(first.props.submitBehavior, 'submit');
+    assert.equal(last.props.returnKeyType, 'done');
+    assert.equal(last.props.submitBehavior, 'blurAndSubmit');
+    fabric.emit(first.handle, 'topSubmitEditing', {text: ''});
+    assert.deepEqual(commands, [[last, 'focus', []]]);
+    fabric.emit(last.handle, 'topSubmitEditing', {text: ''});
+    assert.deepEqual(events, [[3, 5, 0, 0]]);
+    render([1, ...note(100, 1, '住所')]);
+    assert.equal(frames.at(-1).children[0].props.submitBehavior, 'blurAndSubmit');
+  });
+
   test(`${platform}で読み上げ名で同じ日付欄を区別し、確定した文字を反映して次の欄に進む`, () => {
     const {render, frames, fabric, commands, events} = sample(platform);
     const date = (id, label, value = '') => [
@@ -878,4 +924,37 @@ test('iOSで決定通知が最後の編集通知より先に届いても、文�
   fabric.emit(field.handle, 'topSubmitEditing', final);
   fabric.emit(field.handle, 'topChange', final);
   assert.deepEqual(events, [[2, 4, '書'], [2, 4, '書店'], [2, 5, 0, 0]]);
+});
+
+test('Androidのボタンは文字の上でも余白でもボタン全体を操作する', () => {
+  const {render, frames} = sample('android');
+  render([
+    1, 1, 1, 0, 0, 16, 4,
+      3, 2, 0, 0, 16, ...string('注文'),
+      4, 3, 0, 0, 16, ...string('戻る'),
+      8, 4, 0, 0, 16, ...string('✓'), ...string('受け取る'), 1, 0, 0,
+      8, 5, 0, 0, 16, ...string('次へ'), ...string(''), -1, 0, 1,
+  ]);
+  const [text, back, check, next] = frames[0].children[0].children;
+  assert.equal(text.props.disabled, undefined);
+  for (const button of [back, check, next]) {
+    assert.equal(button.props.pointerEvents ?? 'auto', 'auto');
+    assert.equal(button.props.accessible, true);
+    assert.equal(button.children[0].props.disabled, true);
+  }
+  assert.equal(check.props.accessibilityLabel, '受け取る');
+  assert.equal(check.props.accessibilityState.disabled, false);
+  assert.equal(next.props.accessibilityState.disabled, true);
+});
+
+test('iOSではボタンの文字を読み上げの対象から外し、操作をボタンにまとめる', () => {
+  const {render, frames} = sample('ios');
+  render(initial);
+  const [text, row] = frames[0].children[0].children;
+  assert.equal(text.props.accessible, true);
+  for (const button of row.children) {
+    assert.equal(button.props.pointerEvents, 'box-only');
+    assert.equal(button.children[0].props.accessible, false);
+    assert.equal(button.children[0].props.disabled, undefined);
+  }
 });

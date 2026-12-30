@@ -12,9 +12,10 @@ const INPUT = 5;
 const IDENTIFIER = 7;
 const ACCESSIBLE_BUTTON = 8;
 const NAMED_INPUT = 9;
+const TEXT_AREA = 60;
 
 function isInput(kind) {
-  return kind === INPUT || kind === IDENTIFIER || kind === NAMED_INPUT;
+  return kind === INPUT || kind === IDENTIFIER || kind === NAMED_INPUT || kind === TEXT_AREA;
 }
 
 function uniqueValues(fields) {
@@ -77,12 +78,15 @@ function readStyle(input, extended) {
 
 function readHeader(input) {
   // 決定キーと末尾へのスクロールは、操作を登録した要素だけが通知する。
-  const encoded = input.number();
+  // 0から59までは従来の種類と装飾、決定キーの組み合わせ。
+  const tag = input.number();
+  const base = tag >= TEXT_AREA ? TEXT_AREA : 0;
+  const encoded = tag - base;
   const advance = encoded >= 40;
   const action = !advance && encoded >= 20;
   const code = advance ? encoded - 40 : action ? encoded - 20 : encoded;
   const extended = code >= 10;
-  const kind = extended ? code - 10 : code;
+  const kind = base + (extended ? code - 10 : code);
   if ((advance || (action && kind !== 6)) && !isInput(kind)) throw new Error('Unknown oxide-native view');
   const id = input.number();
   const style = readStyle(input, extended);
@@ -263,7 +267,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         accessibilityLabel: name,
         // Androidではnullに戻すと読み上げ側に以前の無効状態や選択が残る。
         accessibilityState: state,
-        pointerEvents: 'box-only',
+        ...(ios && {pointerEvents: 'box-only'}),
         minWidth: extended ? 44 : 64,
         minHeight: 48,
         padding,
@@ -283,6 +287,8 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     }
     const paragraph = {
       ...(ios && {accessible: !button}),
+      // Androidで親をbox-onlyにするとTalkBackが指の位置を拾えない。文字だけタッチの対象から外す。
+      ...(!ios && button && {disabled: true}),
       padding: button ? 0 : padding,
       color: button ? -1 : 0xff192637 | 0,
       textAlign: align === 1 ? 'left' : 'center',
@@ -354,6 +360,8 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         const hasNext = --remaining > 0 && advance;
         if (hasNext) {
           Object.assign(props, {onSubmitEditing: true, returnKeyType: 'next', submitBehavior: 'submit'});
+        } else if (advance && kind === TEXT_AREA) {
+          Object.assign(props, {returnKeyType: 'done', submitBehavior: 'blurAndSubmit'});
         }
         const name = ios ? 'RCTMultilineTextInputView' : 'AndroidTextInput';
         // Fabricのノードは別の親に移さない。
@@ -421,6 +429,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         const value = input.string();
         const placeholder = input.string();
         const identifier = kind === IDENTIFIER;
+        const area = kind === TEXT_AREA;
         const accessibilityLabel = kind === INPUT ? placeholder : input.string();
         const props = {
           placeholder,
@@ -429,9 +438,14 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           ...((ios || kind !== INPUT) && {accessibilityLabel}),
           ...((ios || identifier) && {autoCapitalize: 'none'}),
           ...(identifier && {autoCorrect: false}),
+          ...(area && {
+            submitBehavior: 'newline',
+            ...(ios ? {scrollEnabled: true} : {textAlignVertical: 'top'}),
+            maxHeight: 196,
+          }),
           ...(submit && {onSubmitEditing: true, returnKeyType: 'done'}),
           // iOSの1行入力も連続入力で文字が抜けないようにUITextViewで受け、改行キーで確定する。
-          ...((submit || ios) && {submitBehavior: 'blurAndSubmit'}),
+          ...((submit || (ios && !area)) && {submitBehavior: 'blurAndSubmit'}),
           ...(ios && identifier && {
             keyboardType: 'numbers-and-punctuation',
             spellCheck: false,
@@ -439,10 +453,10 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           }),
           accessible: true,
           editable: true,
-          numberOfLines: 1,
-          multiline: ios,
+          numberOfLines: area ? 4 : 1,
+          multiline: area || ios,
           onChange: true,
-          minHeight: 48,
+          minHeight: area ? 112 : 48,
           padding,
           color: 0xff192637 | 0,
           ...layout,

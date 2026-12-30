@@ -86,6 +86,32 @@ final class SmokeTests: XCTestCase {
                 let filled = NSPredicate(format: "label BEGINSWITH %@ AND value == %@", name, text)
                 XCTAssertTrue(query.matching(filled).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
             }
+        case "notes":
+            find("Notebook", timeout: 120)
+            func noteField(_ name: String) -> XCUIElementQuery {
+                app.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", name))
+            }
+            let title = noteField("Title").firstMatch
+            let body = noteField("Body").firstMatch
+            let hasFocus = NSPredicate(format: "hasKeyboardFocus == 1")
+            let focused = noteField("Title").matching(hasFocus).firstMatch
+            title.tap()
+            if !focused.waitForExistence(timeout: 5) { title.tap() }
+            XCTAssertTrue(focused.waitForExistence(timeout: 10), app.debugDescription)
+            title.typeText("2028\n")
+            XCTAssertTrue(noteField("Body").matching(hasFocus).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+            let lines = "314\n\n159"
+            body.typeText(lines)
+            let saved = NSPredicate(format: "label BEGINSWITH %@ AND value == %@", "Body", lines)
+            XCTAssertTrue(app.textViews.matching(saved).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+            find("Read").tap()
+            find("Edit")
+            find("2028")
+            app.terminate()
+            try launch()
+            find("Notebook", timeout: 120)
+            XCTAssertEqual(title.value as? String, "2028")
+            XCTAssertTrue(app.textViews.matching(saved).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
         case "todo":
             find("マイタスク", timeout: 120)
             find("タスクはまだありません")

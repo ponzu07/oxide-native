@@ -9,8 +9,8 @@ const json = data => JSON.stringify(data, null, 2) + '\n';
 const template = name => readFileSync(join(__dirname, 'template', name), 'utf8');
 
 exports.init = function init(destination, example = 'counter') {
-  if (example !== 'counter' && example !== 'form') {
-    throw new Error('Choose --template counter or --template form.');
+  if (!['counter', 'form', 'notes'].includes(example)) {
+    throw new Error('Choose --template counter, --template form or --template notes.');
   }
   const dir = resolve(destination);
   const existing = lstatSync(dir, {throwIfNoEntry: false});
@@ -40,6 +40,7 @@ exports.init = function init(destination, example = 'counter') {
       },
       dependencies: {
         expo: '58.1.5',
+        ...(example === 'notes' && {'expo-sqlite': '58.0.20'}),
         'oxide-native': version,
         react: '19.3.0',
         'react-native': '0.88.2',
@@ -75,8 +76,10 @@ codegen-units = 1
 panic = "abort"
 strip = "debuginfo"
 `,
-    'src/lib.rs': template(example === 'form' ? 'form.rs' : 'lib.rs'),
-    'index.js': template('index.js'),
+    'src/lib.rs': template(example === 'counter' ? 'lib.rs' : example + '.rs'),
+    'index.js': example === 'notes'
+      ? template('notes.js').replace('__APP_KEY__', slug + '.' + suffix)
+      : template('index.js'),
     '.gitignore': 'node_modules/\ntarget/\ngenerated/\n.expo/\ndist/\n/android/\n/ios/\n*.log\n.env*.local\n',
   };
 

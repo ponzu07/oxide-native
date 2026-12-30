@@ -6,7 +6,8 @@ case "${1:-}" in
   todo) scheme=OxideTasks ;;
   catima) scheme=CatimaOxide ;;
   form) scheme=OxideForm ;;
-  *) echo 'Usage: bash scripts/test-ios.sh counter|todo|catima|form release|expo-go' >&2; exit 2 ;;
+  notes) scheme=OxideNotes ;;
+  *) echo 'Usage: bash scripts/test-ios.sh counter|todo|catima|form|notes release|expo-go' >&2; exit 2 ;;
 esac
 mode=${2:-release}
 [[ "$mode" == release || "$mode" == expo-go ]] || exit 2
@@ -38,7 +39,7 @@ fi
 
 case "$1" in
   catima) cd apps/catima ;;
-  form) cd target/OxideForm ;;
+  form|notes) cd "target/$scheme" ;;
   *) cd "examples/$1" ;;
 esac
 bundle_id=$(node -p 'require("./app.json").expo.ios.bundleIdentifier')

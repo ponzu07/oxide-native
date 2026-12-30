@@ -46,16 +46,27 @@ linuxTest('作成したアプリのキャッシュを再利用し、指定した
   const [, install] = run(['install', app]);
   assert.ok(install.includes(cache));
   mkdirSync(join(path, 'node_modules/.bin'), {recursive: true});
-  writeFileSync(join(path, 'node_modules/.bin/oxide-native'), '', {mode: 0o755});
+  writeFileSync(join(path, 'node_modules/.bin/oxide-native'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', {mode: 0o755});
+  function forwarded(args) {
+    const result = spawnSync('sh', args.slice(args.indexOf('sh') + 1), {cwd: path, encoding: 'utf8'});
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim().split('\n');
+  }
   const [, start] = run(['start', './' + app, '192.168.1.21']);
   assert.ok(start.includes(cache));
   assert.equal(start[start.indexOf('-p') + 1], '192.168.1.21:8081:8081');
   assert.ok(start.includes('EXPO_PACKAGER_PROXY_URL=http://192.168.1.21:8081'));
+  const [, otherPort] = run(['start', app, '127.0.0.1', '--port', '18083']);
+  assert.equal(otherPort[otherPort.indexOf('-p') + 1], '127.0.0.1:18083:18083');
+  assert.ok(otherPort.includes('EXPO_PACKAGER_PROXY_URL=http://127.0.0.1:18083'));
+  assert.deepEqual(forwarded(start), ['start', '--max-workers', '1']);
+  assert.deepEqual(forwarded(otherPort), ['start', '--max-workers', '1', '--port', '18083']);
   const [, check] = run(['test', app]);
   assert.ok(check.includes('--network=none') && !check.includes('-p'));
   const missing = run(['test', app], 1, {MISSING: '1'});
   assert.deepEqual(missing.map(call => call[0]), ['image']);
-  const [, other] = run(['init', '別のアプリ']);
+  const [, other] = run(['init', '別のアプリ', '--template', 'notes']);
+  assert.deepEqual(other.slice(-3), ['init', '--template', 'notes']);
   assert.ok(!other.includes(cache));
 });
 
@@ -68,6 +79,13 @@ linuxTest('作成先にファイルがある場合と無効な引数ではPodman
   assert.equal(readFileSync(file, 'utf8'), 'keep');
   for (const ip of ['0.0.0.0', '256.1.2.3', '10.0.0.02', '1.2', '127.0.0.1:80']) {
     assert.deepEqual(run(['start', app, ip], 2), []);
+  }
+  for (const args of [
+    ['--port'], ['8082'], ['--port', ''], ['--port', '0'], ['--port', '-1'],
+    ['--port', '08082'], ['--port', '65536'], ['--port', '8081:8082'],
+    ['--port', '8082', '--port', '8083'], ['--other', '8082'],
+  ]) {
+    assert.deepEqual(run(['start', app, '127.0.0.1', ...args], 2), []);
   }
   assert.deepEqual(run(['init', 'new', '--template', 'other'], 2), []);
 });

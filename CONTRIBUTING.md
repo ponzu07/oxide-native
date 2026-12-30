@@ -127,7 +127,7 @@ Local runs attach screenshots to the test results under `target/ios/`. Set `OXID
 
 On pull requests, the iOS workflow installs the npm package and crate built from the proposed changes into Catima. On `main` it uses Catima's pinned releases.
 
-To test keyboard navigation, [create a form](README.md#create-an-app) in `target/OxideForm` and install its dependencies. Run `bash scripts/test-ios.sh form expo-go` and `bash scripts/test-ios.sh form release`. The iOS workflow generates this app from both package archives.
+To test a [template](README.md#create-an-app), generate it in `target/OxideForm` or `target/OxideNotes` and install its dependencies. Run `bash scripts/test-ios.sh form expo-go` and `bash scripts/test-ios.sh form release`. Use `notes` in place of `form` for the multiline editor. The iOS workflow generates both apps from the package archives.
 
 ## Share a change
 

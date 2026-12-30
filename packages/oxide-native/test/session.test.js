@@ -25,6 +25,55 @@ function setup(json = '[]') {
   return {app, session, storage, errors, writes};
 }
 
+test('入力ごとの自動保存を指定したときだけ下書きの保存対象を比較する', () => {
+  for (const saveOnEdit of [true, false, undefined]) {
+    const {app, storage, writes, errors} = setup();
+    storage.saveOnEdit = saveOnEdit;
+    const frames = [];
+    const session = createSession(app, storage, changes => frames.push(changes));
+    let value = '[]';
+    let conversions = 0;
+    app.store = () => { conversions++; return value; };
+    app.change = (id, text) => {
+      value = JSON.stringify([text]);
+      return [4];
+    };
+    app.event = () => [4];
+    session.start();
+    session.dispatch(1, 4, '📚\n');
+    session.dispatch(1, 4, '📚\n');
+    session.dispatch(1, 4, '📚\n返却');
+    session.dispatch(1, 2, 0, 0);
+    assert.equal(conversions, saveOnEdit ? 4 : 1);
+    assert.deepEqual(writes, saveOnEdit ? [JSON.stringify(['📚\n']), value] : []);
+    assert.deepEqual(frames, [[1]]);
+    assert.deepEqual(errors, []);
+  }
+});
+
+test('下書きを保存できなければ最新の内容を再試行し、読み込めないときは上書きしない', () => {
+  const {app, session, storage, errors, writes} = setup();
+  storage.saveOnEdit = true;
+  app.change = () => [4];
+  session.start();
+  const write = storage.write;
+  storage.write = () => { throw new Error('保存できません'); };
+  app.store = () => '["下書き"]';
+  session.dispatch(1, 4, '下書き');
+  app.store = () => '["下書き2"]';
+  session.dispatch(1, 4, '下書き2');
+  assert.deepEqual(errors.map(([action]) => action), ['write']);
+  storage.write = write;
+  session.retry();
+  assert.deepEqual(writes, ['["下書き2"]']);
+  storage.read = () => { throw new Error('読み込めません'); };
+  session.start();
+  app.store = () => '["別の内容"]';
+  session.dispatch(1, 4, '別の内容');
+  assert.deepEqual(writes, ['["下書き2"]']);
+  assert.deepEqual(errors.map(([action]) => action), ['write', 'read']);
+});
+
 test('戻る処理がない旧版ではOSに戻し、画面に出ない変更も保存できる', () => {
   const {app, storage, writes, errors} = setup();
   const renders = [];
@@ -590,5 +639,135 @@ test('失敗した保存を取り消した後に画面の型が変わっても�
     assert.equal(app.store(), '[]');
     session.retry();
     assert.deepEqual(writes, saved === '[]' ? [] : ['[]']);
+  }
+});
+
+test('JSON変換の復旧後は古い保存内容で直前の編集を戻さない', () => {
+  for (const remount of [true, false]) {
+    for (const interrupted of [false, true]) {
+      const {app, session, storage, errors, writes} = setup();
+      storage.key = 'notes';
+      storage.saveOnEdit = true;
+      const latest = '["追記📚"]';
+      let data;
+      app.load = json => { data = json; return [1]; };
+      app.store = () => data;
+      app.change = (_, text) => { data = text; return [4]; };
+      session.start();
+      if (interrupted) {
+        const write = storage.write;
+        storage.write = () => { throw new Error('空き容量不足'); };
+        session.dispatch(1, 4, '["途中"]');
+        storage.write = write;
+      }
+      const store = app.store;
+      app.store = () => {
+        if (interrupted) throw new Error('変換失敗');
+        return '';
+      };
+      session.dispatch(1, 4, latest);
+      app.store = store;
+      if (remount) {
+        session.start();
+      } else {
+        session.replace({...app, restore: () => []});
+      }
+      assert.equal(data, latest);
+      session.retry();
+      session.retry();
+      assert.deepEqual(writes, [latest]);
+      assert.deepEqual(errors.map(([action]) => action), ['write']);
+    }
+  }
+});
+
+test('変換失敗後に別の更新があれば再読み込みで端末の内容を優先する', () => {
+  const {app, session, storage, errors, writes} = setup();
+  storage.key = 'tasks';
+  session.start();
+  app.store = () => '';
+  session.dispatch(1, 5, 0, 0);
+  let conversions = 0;
+  app.store = () => { conversions++; return '["前の画面"]'; };
+  storage.read = () => '["外部の変更"]';
+  let loaded;
+  session.replace({...app, load(json) { loaded = json; return [1]; }, store: () => loaded});
+  session.retry();
+  assert.equal(conversions, 0);
+  assert.equal(loaded, '["外部の変更"]');
+  assert.deepEqual(writes, []);
+  assert.deepEqual(errors.map(([action]) => action), ['write']);
+});
+
+test('変換失敗が続いても旧版の画面を開発中の状態から再作成できる', () => {
+  const {app, session, storage, errors, writes} = setup();
+  storage.key = 'notes';
+  let value;
+  let current;
+  app.load = json => { value = json; return [1]; };
+  app.store = () => value;
+  app.save = () => value;
+  app.restore = state => { current = state; return [1]; };
+  session.start();
+  const store = app.store;
+  app.store = () => '';
+  value = '["追記"]';
+  session.dispatch(1, 5, 0, 0);
+  session.start();
+  assert.equal(current, '["追記"]');
+  app.store = store;
+  session.retry();
+  assert.deepEqual(writes, [current]);
+  assert.deepEqual(errors.map(([action]) => action), ['write']);
+});
+
+test('新しい画面で未保存の内容を読めなければ、元の画面で編集と保存を続ける', () => {
+  for (const invalid of [true, false]) {
+    const {app, session, storage, errors, writes} = setup();
+    storage.key = 'tasks';
+    let value = '[]';
+    const store = () => value;
+    app.store = store;
+    app.event = () => { value = '["追加"]'; return [1]; };
+    session.start();
+    const write = storage.write;
+    if (invalid) app.store = () => '';
+    else storage.write = () => { throw new Error('空き容量不足'); };
+    session.dispatch(1, 5, 0, 0);
+    const next = {...app, restore: () => [], load: () => [], start: () => assert.fail('編集を破棄')};
+    assert.equal(session.replace(next, {...storage}), false);
+    storage.write = write;
+    app.store = store;
+    app.event = () => { value = '["追加","追記"]'; return [1]; };
+    session.dispatch(1, 5, 0, 0);
+    session.retry();
+    assert.deepEqual(writes, ['["追加","追記"]']);
+    assert.deepEqual(errors.map(([action]) => action), ['write']);
+  }
+});
+
+test('初期状態の変換と空の保存先の再読み込みが続けて失敗しても次の編集を保存する', () => {
+  for (const remount of [true, false]) {
+    for (const other of [null, '["別の更新"]']) {
+      const {app, session, storage, errors, writes} = setup(null);
+      storage.key = 'notes';
+      let value = '';
+      app.store = () => value;
+      app.event = (_, phase) => {
+        if (phase !== 5) return [];
+        value = '["入力"]';
+        return [1];
+      };
+      session.start();
+      value = '[]';
+      storage.read = () => { throw new Error('読めません'); };
+      if (remount) session.start();
+      else session.replace({...app, restore: () => []});
+      storage.read = () => other;
+      session.dispatch(1, 5, 0, 0);
+      session.retry();
+      assert.deepEqual(writes, other ? [] : [value]);
+      assert.deepEqual(errors.map(([action]) => action), ['write', 'read']);
+    }
   }
 });

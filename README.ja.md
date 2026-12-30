@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.9 init my-app
+npx oxide-native@0.2.10 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -25,9 +25,14 @@ npm start
 QRコードをExpo Goで開きます。+ボタンを押してから`src/lib.rs`の文字サイズを変更して保存すると、カウントを保ったまま数字の大きさが変わります。アプリを配布する前に`app.json`でAndroidとiOSの識別子を変更してください。
 作成したディレクトリで`npm test`を実行すると、端末を起動せずに`src/lib.rs`の処理をテストできます。
 
-[カード入力フォーム](packages/oxide-native/scripts/template/form.rs)を試す場合は、最初のコマンドを`npx oxide-native@0.2.9 init my-app --template form`に変えます。「次へ」でカード名から番号、メモへ進み、決定キーでプレビューを開けます。
+最初のコマンドの末尾にオプションを付けると、別のアプリを作れます。
 
-[Androidで入力からプレビュー、再編集までの操作を見る(19秒、MP4)](docs/assets/card-form.mp4?raw=true)
+| オプション | ひな形 | 試せる操作 |
+| --- | --- | --- |
+| `--template form` | [カード入力](packages/oxide-native/scripts/template/form.rs) | 「次へ」でカード名から番号、メモへ移動し、決定キーでプレビューを開く |
+| `--template notes` | [メモ](packages/oxide-native/scripts/template/notes.rs) | 複数行の本文を入力し、[端末に自動保存](packages/oxide-native/scripts/template/notes.js)した続きを再起動後に書く |
+
+Androidのデモ(MP4) | [カード入力と再編集(19秒)](docs/assets/card-form.mp4?raw=true) | [メモの保存、再起動と追記(21秒)](docs/assets/notes.mp4?raw=true)
 
 <details>
 <summary>Podmanで作成してExpo Goで開く(x86_64 Linux)</summary>
@@ -39,7 +44,9 @@ containers/expo init ../my-app
 containers/expo start ../my-app 192.168.1.20
 ```
 
-カード入力を試すには作成時に`--template form`を付けます。PCとスマートフォンを信頼できる同じネットワークにつなぎ、`192.168.1.20`をPCのIPv4アドレスに変えてください。Expo GoでQRコードを開き、`../my-app/src/lib.rs`を編集します。Ctrl+Cで終了し、次回は2行目だけで起動できます。
+最初のコマンドに`--template form`を付けるとカード入力、`--template notes`を付けるとメモを作れます。PCとスマートフォンを信頼できる同じネットワークにつなぎ、`192.168.1.20`をPCのIPv4アドレスに変えてください。Expo GoでQRコードを開き、`../my-app/src/lib.rs`を編集します。Ctrl+Cで終了し、次回は2行目だけで起動できます。
+
+8081番を使っている場合は、起動コマンドの末尾に`--port 8082`を付けます。
 
 `containers/expo test ../my-app`で通信せずにビルドとテストをやり直せます。依存パッケージの導入を中断したときや保存先を移した後は、`containers/expo install ../my-app`で準備し直せます。
 
@@ -87,10 +94,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.9
+npm install --save-exact oxide-native@0.2.10
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.9
+cargo add oxide-native@=0.2.10
 cargo add serde --features derive
 ```
 
@@ -121,6 +128,8 @@ identifier_input(&s.number, "会員番号", "例 0012-AB", Msg::Number)
 読み上げ名は欄ごとに異なる固定の名前にし、空欄に表示する入力例は別に指定します。書式はアプリ側で検証してください。
 
 通常の入力欄にも`.accessibility_label("開始日")`で名前を付けられます。`.focus_next()`は画面の定義順に次の入力欄へ移り、最後の欄では編集を終えます。決定時に送信する欄には`.on_submit(Msg::Save)`を指定します。
+
+複数行のメモには`text_area(&state.note, "メモを入力", Msg::Note)`を使います。改行キーで行を追加でき、変更のたびに改行を含む全文を受け取ります。`.focus_next()`や`.on_submit(...)`を指定すると、改行キーの動作が切り替わります。
 
 ## カウンターを動かす
 
@@ -178,6 +187,8 @@ input(&s.draft, "新しいタスク", Msg::Type).on_submit(Msg::Submit)
 
 [ToDoの更新処理](examples/todo/src/lib.rs)では、入力をそのまま下書きに入れるときに`Update::Draft`を返し、一覧の再構築と保存用JSONの作成を省きます。絞り込みなど画面だけが変わるときは`Update::ViewOnly`、保存内容も変わるときは`Update::Render`を返します。
 
+再起動後も続きを書けるようにするには、[Rustの保存対象](packages/oxide-native/scripts/template/notes.rs)に下書きを含め、[保存処理](packages/oxide-native/scripts/template/notes.js)で`saveOnEdit: true`を指定します。画面を作り直さない入力でも、編集のたびに保存内容を比較します。
+
 ToDoは100件ごとにページを分けます。各ページの先頭は20件です。`scroll(rows).on_end_reached(Msg::More)`で末尾が近づいたことを受け取り、Rustから次の20件だけを送ります。ページ移動中も下書きが残り、絞り込みと保存は全件が対象です。[描画量の計測手順](CONTRIBUTING.md#run-the-checks)もあります。
 
 開発中に[保存先を切り替える](docs/DESIGN.md#保存と再読み込み)ときは、読み書きに使うキーを`register`の第2引数の`key`にも指定します。
@@ -203,7 +214,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.8で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.9で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">
