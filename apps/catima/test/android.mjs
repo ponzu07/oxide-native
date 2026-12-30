@@ -597,7 +597,7 @@ async function checkShare() {
     await find('Shared');
   }
   await press('＋ カードを追加');
-  await type('店名またはカード名', 'Draft');
+  await type('店名', 'Draft');
   await send();
   await press('戻る');
   await find('Draft');
@@ -677,6 +677,41 @@ async function checkCameraRotation(id) {
   console.log('横向きでスキャンした番号とQR形式を縦向きでも保持');
 }
 
+async function checkKeyboard() {
+  async function enterFields(entries) {
+    const first = await find(entries[0][0], 5, isInput);
+    shell('input', 'tap', first.x, first.y);
+    for (const [label, value] of entries) {
+      const focused = n => isInput(n) && n.focused === 'true';
+      await find(label, 6, focused);
+      console.log('入力先を確認', label);
+      if (value) {
+        shell('input', 'text', value);
+        await find(value, 6, focused);
+      }
+      shell('input', 'keyevent', 'KEYCODE_ENTER');
+    }
+  }
+  await press('最初のカードを追加');
+  await enterFields([
+    ['店名', 'Library'], ['会員番号', '000314159'], ['バーコードの値', ''], ['メモ', 'Books'],
+  ]);
+  await press('残高・期限・グループ');
+  await enterFields([
+    ['残高', '28'], ['通貨コード', 'JPY'], ['有効開始日', '2028-02-29'],
+    ['有効期限', '2029-02-28'], ['新しいグループ', 'Reading'],
+  ]);
+  await find('✓ Reading');
+  await find('2028-02-29', 5, isInput);
+  await find('2029-02-28', 5, isInput);
+  await press('カード');
+  await find('000314159', 5, isInput);
+  await press('戻る');
+  await press('破棄する');
+  await find('最初のカードを追加');
+  console.log('決定キーで入力欄を移動し、2つの日付とグループを下書きに追加');
+}
+
 async function checkCard() {
   const id = '000314159';
   if (camera) {
@@ -688,7 +723,7 @@ async function checkCard() {
   } else {
     await press('最初のカードを追加');
   }
-  await type('店名またはカード名', 'Bookshop');
+  await type('店名', 'Bookshop');
   if (!camera) {
     await type('会員番号', id);
     await press('バーコード形式    なし  ›');
@@ -699,7 +734,7 @@ async function checkCard() {
   await press('お気に入りに追加');
   await find('お気に入りから外す');
   await press('残高を変更');
-  await type('0', '125');
+  await type('増減する金額・ポイント', '125');
   await press('加算する');
   await find('125 pt');
   console.log('カード登録・お気に入り・残高の加算');
@@ -752,6 +787,7 @@ try {
   if (process.argv.includes('--codes')) await checkCodes();
   if (process.argv.includes('--pdf')) await checkPdf();
   if (process.argv.includes('--formats')) await checkFormats();
+  if (process.argv.includes('--keyboard')) await checkKeyboard();
   await checkCard();
   if (process.argv.includes('--large')) await checkLargeBackup();
 } finally {

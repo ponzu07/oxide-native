@@ -2,7 +2,7 @@
 
 [English](README.en.md) | **日本語**
 
-[Catima](https://github.com/CatimaLoyalty/Android)の会員証管理を[oxide-native](../../README.ja.md)で作り直した非公式アプリです。npmとcrates.ioの公開版0.2.7を使います。
+[Catima](https://github.com/CatimaLoyalty/Android)の会員証管理を[oxide-native](../../README.ja.md)で作り直した非公式アプリです。npmとcrates.ioの公開版0.2.8を使います。
 
 [Androidの操作動画(34秒、MP4)](docs/demo.mp4?raw=true) | [横画面で絞り込みとQR提示(18秒、MP4)](docs/demo-wide.mp4?raw=true)
 
@@ -49,6 +49,8 @@ AndroidのAPKでは、ほかのアプリで共有先にCatima Oxideを選べま�
 Code 39は読み取り機の設定で同じバーが標準の`+X`にも拡張の`x`にも読めます。登録時に元のカードと番号を照合してください。
 
 ## 保存と復元
+
+実行中に画面が作り直されても、編集中の会員証と選択済みの写真は残ります。アプリを終了する前にカードを保存してください。
 
 カード、グループ、写真は端末のSQLiteに保存します。「メニュー」→「ZIPを保存」でバックアップできます。Androidでは保存先に専用のフォルダーを選んでください。通常のZIPは暗号化されません。
 

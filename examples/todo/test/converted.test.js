@@ -147,6 +147,7 @@ function registeredScreen(t) {
   const ui = screen('android');
   let launch;
   let notify;
+  let back;
   const rn = require.resolve('react-native');
   const previous = require.cache[rn];
   t.after(() => {
@@ -158,6 +159,12 @@ function registeredScreen(t) {
   });
   require.cache[rn] = {loaded: true, exports: {
     AppRegistry: {registerRunnable(name, run) { assert.equal(name, 'main'); launch = run; }},
+    BackHandler: {addEventListener(name, fn) {
+      assert.equal(name, 'hardwareBackPress');
+      assert.equal(back, undefined);
+      back = fn;
+      return {remove() { back = undefined; }};
+    }},
     AppState: {addEventListener(name, fn) {
       assert.equal(name, 'change');
       assert.equal(notify, undefined);
@@ -169,8 +176,37 @@ function registeredScreen(t) {
   globalThis.__DEV__ = true;
   globalThis.nativeFabricUIManager = ui.fabric;
   const {register} = require('oxide-native');
-  return {ui, register, launch: args => launch(args), stateListener: () => notify};
+  return {ui, register, launch: args => launch(args), stateListener: () => notify, backListener: () => back};
 }
+
+test('Androidの戻る操作で編集と絞り込みを順番に解除し、最初の画面ではOSに任せる', async t => {
+  const {ui, register, launch, backListener} = registeredScreen(t);
+  register(await import('../generated/app.mjs?back'));
+  launch({rootTag: 1});
+  const back = backListener();
+  assert.equal(back(), false);
+  ui.type('本を返す');
+  ui.submit();
+  ui.tap('未完了');
+  ui.type('予約');
+  ui.tap('編集');
+  ui.type('編集を取り消す');
+  register(await import('../generated/app.mjs?back-reload'));
+  assert.equal(back(), true);
+  assert.equal(ui.field(), '予約');
+  assert.ok(ui.labels().includes('本を返す'));
+  assert.equal(ui.button('未完了').props.accessibilityState.selected, true);
+  assert.equal(back(), true);
+  assert.equal(ui.button('すべて').props.accessibilityState.selected, true);
+  assert.equal(back(), false);
+  assert.equal(ui.field(), '予約');
+  launch({rootTag: 2});
+  ui.tap('完了');
+  assert.equal(back(), false);
+  assert.equal(ui.button('完了').props.accessibilityState.selected, true);
+  assert.equal(backListener()(), true);
+  assert.equal(ui.button('すべて').props.accessibilityState.selected, true);
+});
 
 test('アプリを離れる直前に失敗した書き込みだけを再試行し、古い画面の通知は無視する', async t => {
   const {ui, register, launch, stateListener} = registeredScreen(t);
@@ -288,7 +324,9 @@ test('登録し直した保存先にだけ書き込み、保存を外した場�
   register(await import('../generated/app.mjs?register'), a);
   launch({rootTag: 1});
   ui.type('引き継ぐ');
-  register(await import('../generated/app.mjs?same-key'), {...a, read: assert.fail, write: json => writes.push(json)});
+  const read = t.mock.fn(a.read);
+  register(await import('../generated/app.mjs?same-key'), {...a, read, write: json => writes.push(json)});
+  assert.equal(read.mock.callCount(), 1);
   assert.equal(ui.field(), '引き継ぐ');
   ui.submit();
   assert.deepEqual(writes.map(JSON.parse), [[{title: '引き継ぐ', done: false}]]);
@@ -724,3 +762,108 @@ test('未保存の変更を取り消すと、次の変更での保存失敗を�
   assert.equal(writes, 2);
   assert.deepEqual(errors, ['write', 'write']);
 });
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'の再読み込みで同じ保存先の更新や削除を以前の一覧で上書きしない', async () => {
+    const initial = {title: '変更前', done: false};
+    const edited = {title: '変更後', done: true};
+    for (const changed of [[edited], []]) {
+      let data = JSON.stringify([initial]);
+      const writes = [];
+      const storage = {
+        key: 'tasks',
+        read: () => data,
+        write(json) { writes.push(JSON.parse(json)); data = json; },
+        onError: assert.fail,
+      };
+      const id = platform + '-' + changed.length;
+      const app = open(await import('../generated/app.mjs?before-' + id), storage, platform);
+      app.type('下書き');
+      const lateChange = app.pendingChange('前の入力');
+      const lateTap = app.pendingTap('○');
+      data = changed.length ? JSON.stringify(changed) : null;
+      const updated = changed.length ? {...storage} : storage;
+      app.replace(await import('../generated/app.mjs?after-' + id), updated);
+      lateChange();
+      lateTap();
+      assert.equal(app.field(), '');
+      assert.deepEqual(writes, []);
+      app.type('追加分');
+      app.submit();
+      assert.deepEqual(writes, [[{title: '追加分', done: false}, ...changed]]);
+      assert.ok(!app.labels().includes('変更前'));
+    }
+  });
+}
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'の再読み込みで読めなかった保存先が元のままなら保存を再開する', async () => {
+    for (const external of [false, true]) {
+      const original = {title: '既存', done: false};
+      let data = JSON.stringify([original]);
+      let blocked = false;
+      const writes = [];
+      const errors = [];
+      const storage = {
+        key: 'tasks',
+        read() {
+          if (blocked) throw new Error('使用中');
+          return data;
+        },
+        write(json) { writes.push(JSON.parse(json)); data = json; },
+        onError: action => errors.push(action),
+      };
+      const id = platform + '-' + external;
+      const app = open(await import('../generated/app.mjs?locked-' + id), storage, platform);
+      app.type('編集中');
+      blocked = true;
+      app.replace(await import('../generated/app.mjs?locked-again-' + id), {...storage});
+      assert.equal(app.field(), '編集中');
+      app.submit();
+      assert.deepEqual(writes, []);
+      if (external) data = null;
+      blocked = false;
+      app.tap('○');
+      assert.deepEqual(errors, ['read']);
+      assert.deepEqual(writes, external ? [] : [[{title: '編集中', done: true}, original]]);
+      if (external) assert.equal(data, null);
+    }
+  });
+
+  test(platform + 'で保存先を読めず以前の画面も復元できないとき、確定済みの一覧を引き継ぐ', async () => {
+    for (const add of [false, true]) {
+      const original = {title: '図書館', done: false};
+      let data = JSON.stringify([original]);
+      let busy = false;
+      const writes = [];
+      const storage = {
+        key: 'tasks',
+        read() {
+          if (busy) throw new Error('使用中');
+          return data;
+        },
+        write(json) { writes.push(JSON.parse(json)); data = json; },
+        onError: action => assert.equal(action, 'read'),
+      };
+      const id = platform + '-' + add;
+      const old = await import('../generated/app.mjs?tasks-before-' + id);
+      const app = open({...old, oxide_save: () => 0}, storage, platform);
+      busy = true;
+      if (add) {
+        const next = await import('../generated/app.mjs?tasks-busy-' + id);
+        app.replace({...next, oxide_save: () => 0});
+        app.type('返却📚');
+        app.submit();
+      }
+      app.replace(await import('../generated/app.mjs?tasks-after-' + id));
+      assert.ok(app.labels().includes('図書館'));
+      assert.equal(app.labels().includes('返却📚'), add);
+      assert.deepEqual(writes, []);
+      busy = false;
+      app.tap('○');
+      assert.deepEqual(writes, [add
+        ? [{title: '返却📚', done: true}, original]
+        : [{...original, done: true}]]);
+    }
+  });
+}

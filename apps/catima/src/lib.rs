@@ -343,6 +343,8 @@ impl State {
 
     fn blank(&self) -> Card {
         Card {
+            // 新規入力では0をヒントだけに表示し、空欄で保存したときに0にする。
+            balance: String::new(),
             groups: (!self.group.is_empty())
                 .then(|| self.group.clone())
                 .into_iter()

@@ -82,6 +82,20 @@ items = await screen(edited, buttonFor('✓', edited));
 assert.equal(find('完了').selected, 'true');
 console.log(app, submit ? '決定キーで編集・完了・絞り込み' : 'ボタンで編集・完了・絞り込み');
 await restart(buttonFor('✓', edited));
+if (process.argv.includes('--back')) {
+  press('完了');
+  items = await screen(edited, buttonFor('編集', edited));
+  assert.equal(find('完了').selected, 'true');
+  press('編集', edited);
+  await screen('保存');
+  shell('input', 'keyevent', 'KEYCODE_BACK');
+  items = await screen('追加', buttonFor('編集', edited));
+  assert.equal(find('完了').selected, 'true');
+  shell('input', 'keyevent', 'KEYCODE_BACK');
+  items = await screen('すべて', nodes => nodes.some(n =>
+    n['content-desc'] === 'すべて' && n.selected === 'true'));
+  console.log(app, '戻る操作で編集と絞り込みを順番に解除');
+}
 press('✓', edited);
 items = await screen(edited, buttonFor('○', edited));
 console.log(app, '再起動後の復元・未完了に戻す');

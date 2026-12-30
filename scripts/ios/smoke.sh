@@ -87,5 +87,5 @@ nice -n 10 xcodebuild test -project "$work/Smoke.xcodeproj" -scheme SmokeTests \
 
 if [[ ${OXIDE_IOS_SCREENSHOTS:-} == export ]]; then
   xcrun xcresulttool export attachments --path "$result" --output-path "$work/attachments"
-  node scripts/ios/preview.mjs "$work/attachments" "target/ios/$example-preview"
+  node scripts/ios/preview.mjs "$work/attachments" "target/ios/$example-preview" "$example"
 fi

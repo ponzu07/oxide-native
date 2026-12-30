@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.8 init my-app
+npx oxide-native@0.2.9 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -25,39 +25,23 @@ npm start
 QRコードをExpo Goで開きます。+ボタンを押してから`src/lib.rs`の文字サイズを変更して保存すると、カウントを保ったまま数字の大きさが変わります。アプリを配布する前に`app.json`でAndroidとiOSの識別子を変更してください。
 作成したディレクトリで`npm test`を実行すると、端末を起動せずに`src/lib.rs`の処理をテストできます。
 
-[カード入力フォーム](packages/oxide-native/scripts/template/form.rs)を試す場合は、最初のコマンドを`npx oxide-native@0.2.8 init my-app --template form`に変えます。「次へ」でカード名から番号、メモへ進み、決定キーでプレビューを開けます。
+[カード入力フォーム](packages/oxide-native/scripts/template/form.rs)を試す場合は、最初のコマンドを`npx oxide-native@0.2.9 init my-app --template form`に変えます。「次へ」でカード名から番号、メモへ進み、決定キーでプレビューを開けます。
 
 [Androidで入力からプレビュー、再編集までの操作を見る(19秒、MP4)](docs/assets/card-form.mp4?raw=true)
 
 <details>
-<summary>Podmanでアプリを作成し、Expo Goで開く(x86_64 Linux)</summary>
+<summary>Podmanで作成してExpo Goで開く(x86_64 Linux)</summary>
 
-リポジトリのルートで実行します。Rust、Node.js、npmはコンテナ内で動きます。ソースは`../my-app`に残り、次回からは`oxide-my-app-cargo`に保存したRustの依存パッケージを使います。
-
-```sh
-podman build -f containers/Containerfile.expo -t localhost/oxide-native-expo containers
-mkdir ../my-app
-podman run --rm --init --cpus=2 --security-opt label=disable \
-  -v oxide-my-app-cargo:/cache -e CARGO_HOME=/cache \
-  -v "$PWD/../my-app:/work/my-app" -w /work/my-app \
-  localhost/oxide-native-expo nice -n 10 sh -ec '
-    npx --yes oxide-native@0.2.8 init .
-    npm install --ignore-scripts
-    npm run build:js
-    npx oxide-native doctor
-  '
-```
-
-スマートフォンとPCを同じ信頼できるネットワークにつなぎ、`ip`をPCのIPv4アドレスに変更します。起動したらQRコードをExpo Goで開きます。次回からはこのコマンドだけで起動できます。終了はCtrl+Cです。
+GitHubから取得したリポジトリのルートで実行します。RustとNode.jsはコンテナ内で動きます。初回は開発用イメージを作り、アプリをビルドしてテストします。
 
 ```sh
-ip=192.168.1.20
-podman run --rm --init -it --cpus=2 --security-opt label=disable \
-  -v oxide-my-app-cargo:/cache -e CARGO_HOME=/cache \
-  -v "$PWD/../my-app:/work/my-app" -w /work/my-app \
-  -p "$ip:8081:8081" -e EXPO_PACKAGER_PROXY_URL="http://$ip:8081" \
-  localhost/oxide-native-expo nice -n 10 ./node_modules/.bin/oxide-native start --max-workers 1
+containers/expo init ../my-app
+containers/expo start ../my-app 192.168.1.20
 ```
+
+カード入力を試すには作成時に`--template form`を付けます。PCとスマートフォンを信頼できる同じネットワークにつなぎ、`192.168.1.20`をPCのIPv4アドレスに変えてください。Expo GoでQRコードを開き、`../my-app/src/lib.rs`を編集します。Ctrl+Cで終了し、次回は2行目だけで起動できます。
+
+`containers/expo test ../my-app`で通信せずにビルドとテストをやり直せます。依存パッケージの導入を中断したときや保存先を移した後は、`containers/expo install ../my-app`で準備し直せます。
 
 </details>
 
@@ -103,10 +87,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.8
+npm install --save-exact oxide-native@0.2.9
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.8
+cargo add oxide-native@=0.2.9
 cargo add serde --features derive
 ```
 
@@ -184,7 +168,7 @@ podman exec oxide-native-dev adb -e exec-out screencap -p > counter.png
 npm run todo -- --localhost --android --port 8081 --max-workers 1
 ```
 
-タスクの追加と編集は、画面のボタンかキーボードの決定キーで確定します。一覧をスクロールしたり、完了状態で絞り込んだり、直前の削除を取り消したりできます。タスク名と完了状態は再起動後も残ります。ホットリロードでは下書き、絞り込み、直前に削除したタスクも引き継ぎます。同じアプリの実行中にAndroidが画面を作り直した場合も、保存内容が変わっていれば読み直し、同じなら入力を続けられます。
+タスクの追加と編集は、画面のボタンかキーボードの決定キーで確定します。一覧をスクロールしたり、完了状態で絞り込んだり、直前の削除を取り消したりできます。タスク名と完了状態は再起動後も残ります。ホットリロード時やAndroidが画面を作り直したときは、保存内容が変わっていれば端末から読み直します。同じなら下書き、絞り込み、直前に削除したタスクも引き継ぎます。
 
 `input`と`identifier_input`に決定キーの操作を指定できます。ToDoではボタンと同じメッセージを送ります。
 
@@ -199,6 +183,10 @@ ToDoは100件ごとにページを分けます。各ページの先頭は20件�
 開発中に[保存先を切り替える](docs/DESIGN.md#保存と再読み込み)ときは、読み書きに使うキーを`register`の第2引数の`key`にも指定します。
 
 両サンプルをターミナルから操作するには、[エミュレーターでのテスト手順](CONTRIBUTING.md#exercise-the-android-apps)を参照してください。
+
+### Androidの戻る操作
+
+画面全体に`.on_back(Msg::Cancel)`を指定すると、Androidの「戻る」でメッセージを送れます。ToDoでは編集中なら取り消し、絞り込み中なら全件表示に戻ります。指定を外すとOSの標準動作に戻ります。iOSでも同じ操作ができるよう、画面にもボタンを用意します。
 
 ### 一覧のボタンを読み上げる
 
@@ -215,7 +203,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.7で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.8で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

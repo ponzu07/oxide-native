@@ -13,8 +13,10 @@ async function boot(
   perform = async () => ({type: 'Cancel'}),
   capabilities = {},
   platform = 'android',
+  previous,
 ) {
   let screen;
+  let focused;
   let image;
   const errors = [];
   const manager = {
@@ -36,7 +38,11 @@ async function boot(
     registerEventHandler(handler) {
       manager.emit = handler;
     },
-    dispatchCommand() {},
+    dispatchCommand(node, command) {
+      if (command === 'focus') {
+        focused = node.props.accessibilityLabel ?? (!node.handle.value && node.props.placeholder);
+      }
+    },
   };
   const renderer = createRenderer((...args) => app.dispatch(...args), manager, platform);
   const engine = converted(await import('../generated/app.mjs'));
@@ -75,12 +81,17 @@ async function boot(
       renderer.render(11, changes);
     },
   });
-  app.start();
+  app.start(previous);
   function nodes(n) {
     return [n, ...n.children.flatMap(nodes)];
   }
+  function field(label) {
+    const node = nodes(screen).find(n => n.props.editable && (n.props.accessibilityLabel ?? n.props.placeholder) === label);
+    assert.ok(node, '入力欄が見つかりません ' + label);
+    return node;
+  }
   function button(label) {
-    const match = nodes(screen).find(n => n.props.accessibilityLabel === label);
+    const match = nodes(screen).find(n => !n.props.editable && n.props.accessibilityLabel === label);
     assert.ok(match, 'ボタンが見つかりません ' + label);
     return match;
   }
@@ -100,9 +111,17 @@ async function boot(
       assert.equal(match.props.onAccessibilityTap, true);
       return manager.emit(match.handle, 'topAccessibilityTap', {});
     },
+    enter(label) {
+      const {handle, props} = field(label);
+      assert.equal(props.onSubmitEditing, true);
+      focused = undefined;
+      const text = handle.value;
+      const event = platform === 'ios' ? {text, eventCount: handle.eventCount} : {text};
+      manager.emit(handle, 'topSubmitEditing', event);
+      return focused;
+    },
     type(label, ...values) {
-      const node = nodes(screen).find(n => n.props.editable && (n.props.accessibilityLabel ?? n.props.placeholder) === label);
-      assert.ok(node, '入力欄が見つかりません ' + label);
+      const node = field(label);
       const number = label === '会員番号' || label === 'バーコードの値';
       if (platform === 'ios') {
         assert.equal(node.name, node.props.multiline ? 'RCTMultilineTextInputView' : 'RCTSinglelineTextInputView');

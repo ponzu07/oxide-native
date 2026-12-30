@@ -196,7 +196,12 @@ impl Theme {
     }
 
     fn field(&self, title: &str, value: &str, placeholder: &str, change: fn(String) -> Msg) -> V {
-        self.labeled_field(title, input(value, placeholder, change))
+        self.labeled_field(
+            title,
+            input(value, placeholder, change)
+                .accessibility_label(title)
+                .focus_next(),
+        )
     }
 
     fn labeled_field(&self, title: &str, field: V) -> V {
@@ -419,6 +424,8 @@ impl Theme {
             options.push(
                 row([
                     input(&s.new_group, "新しいグループ", Msg::GroupName)
+                        .accessibility_label("新しいグループ")
+                        .on_submit(Msg::CreateGroup)
                         .padding(12.)
                         .grow()
                         .background(self.soft)
@@ -435,7 +442,7 @@ impl Theme {
                 self.field("店名", &c.store, "店名またはカード名", Msg::Store),
                 self.labeled_field(
                     "カード番号",
-                    identifier_input(&c.cardid, "会員番号", "例 0012-AB", Msg::Number),
+                    identifier_input(&c.cardid, "会員番号", "例 0012-AB", Msg::Number).focus_next(),
                 ),
                 self.action(
                     format!("バーコード形式    {}  ›", format_name(&c.barcodetype)),
@@ -454,7 +461,8 @@ impl Theme {
                         "バーコードの値",
                         "空欄ならカード番号と同じ",
                         Msg::Code,
-                    ),
+                    )
+                    .focus_next(),
                 ),
                 self.field("メモ", &c.note, "メモを入力", Msg::Note),
                 self.action("写真・アイコン", Msg::Show(Page::Photos)),

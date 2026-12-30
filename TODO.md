@@ -1,27 +1,33 @@
-# v0.2.8の確認項目
+# v0.2.9の確認項目
 
-[v0.2.7の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.7)
+[v0.2.8の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.8)
 
-## カード入力
+## 戻る操作
 
-- [x] [入力例と読み上げ名の個別指定、入力先の変更](packages/oxide-native/test/fabric.test.js)
-- [x] [iOSでの空欄と入力済みの欄の読み上げ名](packages/oxide-native/test/fabric.test.js)
-- [x] [入力例のコントラスト、先頭が0の会員番号とメモの確定](scripts/fixtures/form.test.js)
-- [x] 最後の1文字とプレビューの同時操作、編集画面への復帰
+- [x] [ToDoでの編集と絞り込みの取り消し](examples/todo/test/converted.test.js)
+- [x] [カード入力フォームの再編集](scripts/fixtures/form.test.js)
+- [x] 以前の画面に届いた戻る操作とOSの標準動作
+- [x] 旧版からの上書き後のタスク復元と日本語入力
 
-## ひな形
+## 画面の再作成と開発中の再読み込み
 
-- [x] [カード入力フォームの作成](packages/oxide-native/test/init.test.js)
-- [x] [Androidのソフトキーボードによる入力と再編集](docs/assets/card-form.mp4)
-- [x] Expo Goでの再読み込み後の入力内容の維持
-- [x] カウンターとフォームの新規作成直後のテスト、変更の検出と復元
-- [x] [npmとRustの版違いの案内と再ビルド](packages/oxide-native/test/doctor.test.js)
+- [x] [同じ保存先の更新と削除、前の画面の入力とタップ](examples/todo/test/converted.test.js)
+- [x] [読み込めない間の下書きの維持と復旧後の保存再開](packages/oxide-native/test/session.test.js)
+- [x] 保存待ちのまま画面の型を変えたときの一覧の復元と取り消し
+- [x] [保存先を読めないときのアプリ復帰後の警告](packages/oxide-native/test/storage-alert.test.js)
 
-## 長い一覧
+## 会員証
 
-- [x] Android16での1,000件目の表示、絞り込み、再起動後の復元とメモリの計測
-- [x] [タスクの絞り込み後の最終ページと保存対象](examples/todo/test/converted.test.js)
-- [x] [Androidでの101件目の削除、取り消し、ページをまたぐ入力と復元](examples/todo/test/input/InputTest.java)
+- [x] [新規カードの初期残高、確定キーでのグループ追加](apps/catima/test/app.test.js)
+- [x] Android16で9つの入力欄の移動とQRコードの提示
+- [x] [半角カナ、ひらがなと濁点を分けて入力したメモの検索](apps/catima/src/wallet.rs)
+- [x] [英字入りの会員番号とバーコードの検索、先頭の0の維持](apps/catima/test/app.test.js)
+- [x] [カード編集中の画面の再作成、写真の引き継ぎと選択の中止](apps/catima/test/app.test.js)
+
+## Podman
+
+- [x] [日本語と空白がある保存先、既存ファイルの保護と接続先の指定](containers/expo.test.mjs)
+- [x] 旧版のアプリでのオフラインビルドと診断
 
 ## 継続して確認する項目
 

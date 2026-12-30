@@ -383,12 +383,19 @@ fn view(s: &State) -> View<Msg> {
             .radius(16.0),
         );
     }
-    col(page)
+    let screen = col(page)
         .stretch()
         .grow()
         .gap(12.0)
         .padding(20.0)
-        .background(PALE)
+        .background(PALE);
+    if editing {
+        screen.on_back(Msg::Cancel)
+    } else if s.filter != Filter::All {
+        screen.on_back(Msg::Show(Filter::All))
+    } else {
+        screen
+    }
 }
 
 oxide_native::app!(State, update, view, persist, restore);

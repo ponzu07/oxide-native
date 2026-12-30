@@ -1,7 +1,7 @@
 'use strict';
 
-const {UP, CHANGE, SUBMIT, END_REACHED, REMOUNT, SKIP_STORE} = require('./protocol');
-const updates = new Set([UP, CHANGE, SUBMIT, END_REACHED]);
+const {UP, CHANGE, SUBMIT, END_REACHED, REMOUNT, BACK, BACK_HANDLED, SKIP_STORE} = require('./protocol');
+const updates = new Set([UP, CHANGE, SUBMIT, END_REACHED, BACK]);
 const unreadable = Symbol();
 
 exports.createSession = function createSession(app, storage, render) {
@@ -9,29 +9,36 @@ exports.createSession = function createSession(app, storage, render) {
   let sourceKey;
   let last;
   let pending;
+  let attempted;
   let writable = false;
-  let writeFailed = false;
+  let retryAfter = null;
 
-  function read() {
+  function read(notify = true) {
     if (!storage) return null;
     try {
       return storage.read() ?? null;
     } catch (error) {
-      storage.onError('read', error);
+      if (notify) storage.onError('read', error);
       return unreadable;
     }
   }
 
   function changedElsewhere(data) {
-    return data !== unreadable && data !== source && data !== pending;
+    return data !== unreadable && data !== source && data !== attempted;
+  }
+
+  function recover(data) {
+    // 画面の型が変わっても保存形式が同じなら、確定済みの内容を引き継ぐ。
+    const saved = pending ?? (writable && data === unreadable ? last ?? source : undefined);
+    return saved ? app.load(saved) : [];
   }
 
   function start(data = read()) {
     source = data;
     sourceKey = storage?.key;
-    pending = undefined;
+    pending = attempted = undefined;
     writable = !!storage && data !== unreadable;
-    writeFailed = false;
+    retryAfter = null;
     let initial;
     if (writable && data !== null) {
       try {
@@ -53,23 +60,31 @@ exports.createSession = function createSession(app, storage, render) {
     try {
       const json = app.store();
       if (!json) throw new Error('The Rust app did not produce JSON for storage.');
-      if (writeFailed) {
+      if (resetBaseline) {
+        last = json;
+        return;
+      }
+      if (retryAfter) {
+        // 再読み込みには最新の確定内容を使い、端末との照合には実際に書き込もうとした内容を使う。
+        const changed = last !== undefined && json !== last;
+        pending = changed || attempted !== undefined ? json : undefined;
         // 例外の直前に書き込めていたら、その内容を基準にする。別の更新は上書きしない。
-        const stored = storage.read() ?? null;
-        if (stored === pending || stored === json) last = source = stored;
+        const stored = read(false);
+        if (stored === unreadable) return;
+        if (stored === attempted || stored === json) last = source = stored;
         else if (stored !== source) return;
       }
       if (last !== undefined && json !== last) {
-        pending = json;
+        pending = attempted = json;
         storage.write(json);
         source = json;
       }
-      pending = undefined;
+      pending = attempted = undefined;
       last = json;
-      writeFailed = false;
+      retryAfter = null;
     } catch (error) {
-      if (!writeFailed) storage.onError('write', error);
-      writeFailed = true;
+      if (retryAfter !== 'write') storage.onError('write', error);
+      retryAfter = 'write';
     }
   }
 
@@ -77,23 +92,23 @@ exports.createSession = function createSession(app, storage, render) {
     start() {
       const sameKey = storage?.key === sourceKey;
       const data = read();
-      const retry = sameKey && writeFailed && last !== undefined && !changedElsewhere(data);
-      // 同じ保存先と確認できる場合だけ、確定前の入力や絞り込みも残す。
-      const resume = writable && sourceKey != null && sameKey && data === source;
+      const retry = sameKey && retryAfter && last !== undefined && !changedElsewhere(data);
+      // 同じキーで一時的に読めない間は、前の画面を残して書き込みを待つ。
+      const resume = writable && sourceKey != null && sameKey && (data === source || data === unreadable);
       if (retry || resume) {
         let changes = app.event(0, REMOUNT, 0, 0);
-        // 古いRustアプリでは書き込み待ちのJSONから復元する。
-        if (!changes.length && pending) changes = app.load(pending);
+        if (!changes.length) changes = recover(data);
         if (changes.length) {
           render(changes, true);
-          if (writeFailed && data !== unreadable) sync();
+          if (data === unreadable) retryAfter ??= 'read';
+          else if (retryAfter) sync();
           return;
         }
       }
       start(data);
     },
     retry() {
-      if (writeFailed) sync();
+      if (retryAfter) sync();
     },
     replace(next, nextStorage = storage) {
       const previous = app;
@@ -102,38 +117,40 @@ exports.createSession = function createSession(app, storage, render) {
       storage = nextStorage;
       if (!!storage !== !!oldStorage || storage?.key !== sourceKey) return start();
 
-      // キーがない場合も、別の保存内容を古い画面の状態で上書きしない。
-      let data;
+      // 開発中に同じ保存先を別の処理が更新したら、その内容から再開する。
+      const data = read();
       if (storage && storage !== oldStorage && storage.key == null) {
-        data = read();
         if (data === unreadable || data !== source) return start(data);
-      } else if (writeFailed) {
-        data = read();
-        if (changedElsewhere(data)) return start(data);
+      } else if (changedElsewhere(data)) {
+        return start(data);
       }
       let changes = app.restore(previous.save());
-      // 状態の型が変わっても、端末に書けなかった確定済みの内容が読めれば引き継ぐ。
-      if (!changes.length && pending) changes = app.load(pending);
+      if (!changes.length) changes = recover(data);
       if (!changes.length) return start(data);
       render(changes);
-      // 新しい保存形式を比較の基準にし、書き込みに失敗した変更だけは再試行する。
-      if (!writeFailed) sync(true);
+      // 新しい保存形式を比較の基準にし、保存を保留した変更だけは再試行する。
+      if (!retryAfter || (retryAfter === 'read' && !pending)) sync(true);
+      // 一時的に読めなかったときも、次の保存の前に以前の内容と照合する。
+      if (writable && data === unreadable) retryAfter ??= 'read';
     },
     dispatch(id, phase, value, y) {
       const persist = writable && updates.has(phase);
       // 起動時に比較用のJSONを作れなかったら、次の更新の前に取り直す。
       if (persist && last === undefined) sync();
       const changes = phase === CHANGE ? app.change(id, value) : app.event(id, phase, value, y);
+      // 旧版のRustや戻る処理の指定がない画面ではOSに任せる。
+      if (phase === BACK && !changes.length) return false;
       // 保存処理でもRustのメモリが移動するので、先に画面の変更を読み切る。
       const viewOnly = changes[0] === SKIP_STORE;
-      if (!viewOnly || changes.length > 1) render(changes);
+      if (changes[0] !== BACK_HANDLED && (!viewOnly || changes.length > 1)) render(changes);
       if (viewOnly) {
-        if (writeFailed && last !== undefined) sync();
+        if (retryAfter && last !== undefined) sync();
       } else if (persist) {
         // 更新前に比較用のJSONを作れなかった場合は端末から読んだ内容と比較する。
         if (last === undefined) last = source;
         sync();
       }
+      if (phase === BACK) return true;
     },
   };
 };

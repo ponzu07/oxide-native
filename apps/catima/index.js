@@ -24,7 +24,7 @@ const engine = __DEV__
   ? require('oxide-native/src/converted').converted(require('./generated/app.mjs'))
   : require('oxide-native/android/specs/NativeOxide').default;
 
-function start(rootTag) {
+function start(rootTag, previous) {
   const display = presentation(globalThis.nativeFabricUIManager);
   const ios = Platform.OS === 'ios';
   const renderer = createRenderer(
@@ -53,7 +53,7 @@ function start(rootTag) {
       renderer.render(rootTag, frame);
     },
   });
-  controller.start();
+  controller.start(previous);
   const checkShare = () => controller.offer(takeShare());
   const subscriptions = [
     Appearance.addChangeListener(() => controller.refresh()),
@@ -89,9 +89,10 @@ function start(rootTag) {
     controller,
     close() {
       for (const sub of subscriptions) sub.remove();
-      controller.close();
+      const previous = controller.close();
       display.close();
       cancelScan();
+      return previous;
     },
   };
 }
@@ -100,8 +101,8 @@ let running = module.hot?.data?.running;
 if (__DEV__ && running) running.controller.replace(engine);
 AppRegistry.registerRunnable('main', ({rootTag}) => {
   if (rootTag === running?.rootTag) return;
-  running?.close();
-  running = start(rootTag);
+  const previous = running?.close();
+  running = start(rootTag, previous);
 });
 if (__DEV__ && module.hot) {
   module.hot.dispose(data => {

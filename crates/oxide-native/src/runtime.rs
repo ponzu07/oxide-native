@@ -8,6 +8,8 @@ const UP: u32 = 2;
 const SUBMIT: u32 = 5;
 const END_REACHED: u32 = 6;
 const REMOUNT: u32 = 7;
+const BACK: u32 = 8;
+const BACK_HANDLED: f64 = 8.0;
 const SKIP_STORE: f64 = 4.0;
 pub(crate) const APPEND_ROWS: f64 = 6.0;
 
@@ -169,13 +171,23 @@ where
             return self.render(Cause::Other);
         }
         // 次の操作のメッセージには、下書きの値が含まれることがある。
-        if self.draft && matches!(phase, UP | SUBMIT | END_REACHED) {
+        if self.draft && matches!(phase, UP | SUBMIT | END_REACHED | BACK) {
             self.screen = Some((self.view)(&self.state));
             self.draft = false;
         }
         let Some(screen) = self.screen.as_ref() else {
             return 0;
         };
+        if id == 0 && phase == BACK {
+            let Some(msg) = screen.back_message() else {
+                return 0;
+            };
+            if self.apply(msg.clone(), Cause::Other) == 0 {
+                // 表示の差分がない場合も、アプリが戻る操作を処理したことを伝える。
+                self.output.push(BACK_HANDLED);
+            }
+            return self.output.len() as u32;
+        }
         if matches!(phase, SUBMIT | END_REACHED) {
             let msg = if phase == SUBMIT {
                 screen.submit_message(id)

@@ -25,6 +25,24 @@ function setup(json = '[]') {
   return {app, session, storage, errors, writes};
 }
 
+test('戻る処理がない旧版ではOSに戻し、画面に出ない変更も保存できる', () => {
+  const {app, storage, writes, errors} = setup();
+  const renders = [];
+  const session = createSession(app, storage, changes => renders.push(changes));
+  session.start();
+  assert.equal(session.dispatch(0, 8, 0, 0), false);
+  app.event = () => [8];
+  app.store = () => '[1]';
+  assert.equal(session.dispatch(0, 8, 0, 0), true);
+  assert.deepEqual(renders, [[1]]);
+  assert.deepEqual(writes, ['[1]']);
+  app.event = () => [4];
+  app.store = () => { throw new Error('保存用の変換は不要'); };
+  assert.equal(session.dispatch(0, 8, 0, 0), true);
+  assert.deepEqual(renders, [[1]]);
+  assert.deepEqual(errors, []);
+});
+
 test('再読み込みで保存形式が変わっても、保存対象が変わるまで書き出さない', () => {
   const {app, session, writes} = setup();
   session.start();
@@ -259,6 +277,26 @@ test('保存先のないアプリは画面ごとに初期状態から始める',
   assert.equal(starts, 2);
 });
 
+test('画面を作り直すときだけ読めなかった保存先は、以前の内容を確認してから更新する', () => {
+  for (const saved of ['[1]', '[9]', null]) {
+    const {app, storage, session, errors, writes} = setup('[1]');
+    storage.key = 'tasks';
+    session.start();
+    storage.read = () => { throw new Error('使用中'); };
+    app.event = () => [1];
+    app.start = () => assert.fail('作業中の画面が消えました');
+    session.start();
+    app.store = () => '[1,2]';
+    session.dispatch(1, 5, 0, 0);
+    assert.deepEqual(writes, []);
+    storage.read = () => saved;
+    session.retry();
+    session.retry();
+    assert.deepEqual(writes, saved === '[1]' ? ['[1,2]'] : []);
+    assert.deepEqual(errors.map(([action]) => action), ['read']);
+  }
+});
+
 test('再作成時に読み込めなかった保存先には書き込まない', () => {
   const {app, session, storage, writes, errors} = setup();
   storage.key = 'tasks';
@@ -390,4 +428,167 @@ test('失敗後に別の処理が同じ内容を保存していたら次の変�
   app.load('[1,2]');
   session.dispatch(1, 5, 0, 0);
   assert.deepEqual(writes, ['[1,2]']);
+});
+
+test('再読み込みで同じキーを読めないときは入力を引き継いで書き込みを止める', () => {
+  const {app, storage, session, writes, errors} = setup();
+  storage.key = 'tasks';
+  session.start();
+  let restored;
+  const next = {...app, restore(bytes) { restored = bytes; return [1]; }};
+  session.replace(next, {...storage, read() { throw new Error('使用中'); }});
+  assert.deepEqual(restored, app.save());
+  next.store = () => '[1]';
+  session.dispatch(1, 5, 0, 0);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(errors.map(([action]) => action), ['read']);
+});
+
+test('再読み込みで読めない間に確定した変更は、保存先の復旧後に一度だけ書く', () => {
+  for (const value of ['[]', '[9]', null]) {
+    const {app, session, storage, writes, errors} = setup();
+    storage.key = 'tasks';
+    session.start();
+    const next = {...app};
+    storage.read = () => { throw new Error('使用中'); };
+    session.replace(next);
+    next.store = () => '[1]';
+    session.dispatch(1, 5, 0, 0);
+    assert.deepEqual(writes, []);
+    storage.read = () => value;
+    session.retry();
+    session.retry();
+    assert.deepEqual(writes, value === '[]' ? ['[1]'] : []);
+    assert.deepEqual(errors.map(([action]) => action), ['read']);
+  }
+});
+
+test('再読み込みで保存先を読めなくても、形式の変換だけでは書き込まない', () => {
+  const {app, session, storage, writes} = setup();
+  storage.key = 'tasks';
+  session.start();
+  const next = {...app, store: () => '{"tasks":[]}'};
+  const read = storage.read;
+  storage.read = () => { throw new Error('使用中'); };
+  session.replace(next);
+  storage.read = read;
+  session.retry();
+  assert.deepEqual(writes, []);
+  next.store = () => '{"tasks":[1]}';
+  session.dispatch(1, 5, 0, 0);
+  assert.deepEqual(writes, ['{"tasks":[1]}']);
+});
+
+test('読み込みの復旧後に書けなかった場合は両方の失敗を一度ずつ通知する', () => {
+  const {app, session, storage, writes, errors} = setup();
+  storage.key = 'tasks';
+  session.start();
+  const read = storage.read;
+  const write = storage.write;
+  storage.read = () => { throw new Error('使用中'); };
+  const next = {...app, store: () => '[1]'};
+  session.replace(next);
+  next.store = () => '[2]';
+  session.dispatch(1, 5, 0, 0);
+  storage.read = read;
+  storage.write = () => { throw new Error('空き容量不足'); };
+  session.retry();
+  session.retry();
+  storage.write = write;
+  session.retry();
+  session.retry();
+  assert.deepEqual(writes, ['[2]']);
+  assert.deepEqual(errors.map(([action]) => action), ['read', 'write']);
+});
+
+test('読み込めない間の確定後に画面の型が変わっても保存用のデータを復元する', () => {
+  for (const busy of [true, false]) {
+    const {app, session, storage, writes} = setup();
+    storage.key = 'tasks';
+    session.start();
+    const read = storage.read;
+    storage.read = () => { throw new Error('使用中'); };
+    session.replace(app);
+    app.store = () => '[1]';
+    session.dispatch(1, 5, 0, 0);
+    if (!busy) storage.read = read;
+    let loaded;
+    session.replace({...app, restore: () => [], load(json) { loaded = json; return [1]; }});
+    assert.equal(loaded, '[1]');
+    assert.deepEqual(writes, []);
+    storage.read = read;
+    session.retry();
+    session.retry();
+    assert.deepEqual(writes, ['[1]']);
+  }
+});
+
+test('書き込み途中の失敗と読み取り失敗が続いても最後に確定した内容で復元する', () => {
+  for (const saved of ['[]', '[1]', '[9]', null]) {
+    const {app, session, storage, writes, change, saved: read} = interrupted();
+    storage.read = () => { throw new Error('使用中'); };
+    app.load('[1,2]');
+    session.dispatch(1, 5, 0, 0);
+    storage.read = read;
+    change(saved);
+    session.replace({...app, restore: () => []});
+    const external = saved === null || saved === '[9]';
+    assert.equal(app.store(), external ? saved ?? '[]' : '[1,2]');
+    session.retry();
+    session.retry();
+    assert.deepEqual(writes, external ? [] : ['[1,2]']);
+  }
+});
+
+test('保存先を読めないまま再読み込みを繰り返しても形式の変換だけでは書き込まない', () => {
+  const {app, session, storage, writes} = setup();
+  storage.key = 'tasks';
+  session.start();
+  const read = storage.read;
+  storage.read = () => { throw new Error('使用中'); };
+  session.replace({...app});
+  const next = {...app, store: () => '{"tasks":[]}'};
+  session.replace(next);
+  storage.read = read;
+  session.retry();
+  assert.deepEqual(writes, []);
+  next.store = () => '{"tasks":[1]}';
+  session.dispatch(1, 5, 0, 0);
+  assert.deepEqual(writes, ['{"tasks":[1]}']);
+});
+
+test('画面の再作成に未対応でも保存先が読めない間は確定内容を保持する', () => {
+  const {app, session, storage, writes} = setup('[1]');
+  storage.key = 'tasks';
+  let data;
+  app.start = () => { data = '[]'; return [1]; };
+  app.load = json => { data = json; return [1]; };
+  app.store = () => data;
+  session.start();
+  const read = storage.read;
+  storage.read = () => { throw new Error('使用中'); };
+  session.start();
+  assert.equal(data, '[1]');
+  data = '[1,2]';
+  session.dispatch(1, 5, 0, 0);
+  session.start();
+  assert.equal(data, '[1,2]');
+  storage.read = read;
+  session.retry();
+  assert.deepEqual(writes, ['[1,2]']);
+});
+
+test('失敗した保存を取り消した後に画面の型が変わっても変更を復活させない', () => {
+  for (const saved of ['[]', '[1]']) {
+    const {app, session, storage, writes, change, saved: read} = interrupted();
+    storage.read = () => { throw new Error('使用中'); };
+    app.load('[]');
+    session.dispatch(1, 5, 0, 0);
+    change(saved);
+    storage.read = read;
+    session.replace({...app, restore: () => []});
+    assert.equal(app.store(), '[]');
+    session.retry();
+    assert.deepEqual(writes, saved === '[]' ? [] : ['[]']);
+  }
 });

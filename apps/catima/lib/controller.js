@@ -31,6 +31,7 @@ function createController(
 ) {
   let state;
   let saved;
+  let source;
   let locked = false;
   let busy = false;
   let closed = false;
@@ -55,11 +56,11 @@ function createController(
     return commit(changes, sharedUri);
   }
 
-  function start() {
+  function start(previous) {
     saved = undefined;
     state = undefined;
     try {
-      const raw = storage.read();
+      const raw = storage.read() ?? null;
       const wallet = raw == null ? {cards: [], groups: []} : JSON.parse(raw);
       checkStoredWallet(wallet);
       let order = 0;
@@ -70,7 +71,14 @@ function createController(
         // 並べ替えの設定が壊れていてもカードは開く。
       }
       locked = false;
-      load({wallet, order});
+      source = raw;
+      // ほかの画面でカードを変更していたら、古い編集内容を重ねない。
+      if (previous && previous.source === raw) {
+        for (const [key, bytes] of previous.images) pending.set(key, bytes);
+        load({...previous.state, wallet, order});
+      } else {
+        load({wallet, order});
+      }
     } catch {
       locked = true;
       saved = undefined;
@@ -121,6 +129,7 @@ function createController(
         try {
           if (locked) throw new Error();
           storage.write(json, next.wallet, pending);
+          source = json;
         } catch {
           // 最終使用日時の更新に失敗しても、保存済みのカードは提示できる。
           if (state.effect === 'open' && next.page === 'Detail') {
@@ -260,9 +269,11 @@ function createController(
         render(engine.change(id, value), picture, state.dark);
         return;
       }
-      if (phase === 2) syncInput();
+      // タップの確定とキーボードからの送信は同じ下書きを使う。
+      const submit = phase === 2 || phase === 5;
+      if (submit) syncInput();
       const changes = engine.event(id, phase, value, y);
-      if (phase === 2) commit(changes);
+      if (submit) commit(changes);
     },
     back() {
       if (busy || closed) return true;
@@ -287,9 +298,18 @@ function createController(
       if (!busy) load({...state, effect: ''});
     },
     close() {
+      if (closed) return;
       closed = true;
-      pending.clear();
-      storage.close?.();
+      try {
+        if (locked || !state || state.incoming) return;
+        if (!['Home', 'Editor', 'Format', 'Photos', 'PhotoDraft', 'Discard', 'Balance', 'GroupEdit'].includes(state.page)) return;
+        syncInput();
+        // 画面を作り直すときは、写真の選択や読み取りをもう一度実行しない。
+        return {source, state: {...state, effect: '', reply: null}, images: new Map(pending)};
+      } finally {
+        pending.clear();
+        storage.close?.();
+      }
     },
   };
 }

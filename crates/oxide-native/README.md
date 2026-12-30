@@ -2,15 +2,15 @@
 
 Define views and state transitions in Rust. The companion JavaScript package renders the views through React Native Fabric on Android and iOS.
 
-To [create a starter app](https://github.com/ponzu07/oxide-native#create-an-app), run `npx oxide-native@0.2.8 init my-app`.
+To [create a starter app](https://github.com/ponzu07/oxide-native#create-an-app), run `npx oxide-native@0.2.9 init my-app`.
 
 Add `--template form` to try [a form with keyboard navigation](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs). Use `.focus_next()` to move between fields and `.on_submit(message)` to submit the form.
 
 Install matching versions of this crate and the [npm package](https://www.npmjs.com/package/oxide-native) in your Expo app.
 
 ```sh
-cargo add oxide-native@=0.2.8
-npm install --save-exact oxide-native@0.2.8
+cargo add oxide-native@=0.2.9
+npm install --save-exact oxide-native@0.2.9
 ```
 
 See the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) or try the [counter](https://github.com/ponzu07/oxide-native/tree/main/examples/counter) and [ToDo app](https://github.com/ponzu07/oxide-native/tree/main/examples/todo).
@@ -26,6 +26,8 @@ identifier_input(&s.number, "Member ID", "e.g. 0012-AB", Msg::Number)
 `identifier_input` keeps leading zeros and disables autocorrection. Use a unique, stable screen reader label for each field. The hint can change. Validate the format in your app.
 
 Chain `.on_submit(message)` on `input` or `identifier_input` to send a message when the user presses Done. See the [ToDo form](https://github.com/ponzu07/oxide-native/blob/main/examples/todo/src/lib.rs).
+
+Use `.on_back(message)` on the root view to handle Android Back. Omit it to keep the default behavior.
 
 To skip rebuilding a large view while typing, return `Update::Draft` only when an edit copies the input unchanged into a draft and has no other effect on the UI or stored data. Return `Update::ViewOnly` for display changes such as filtering. Use `Update::Render` or `()` whenever saved data can change.
 

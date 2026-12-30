@@ -67,7 +67,12 @@ for (const platform of ['android', 'ios']) {
     const saved = JSON.parse(new TextDecoder().decode(app.save()));
     assert.deepEqual(saved, {name: '図書館📚', number: '000314159', note: 'カードA', preview: true});
     fields.clear();
-    emit(button, platform === 'ios' ? 'topAccessibilityTap' : 'topClick', {});
+    if (platform === 'android') {
+      renderer.render(1, app.event(0, 8, 0, 0));
+      assert.equal(app.event(0, 8, 0, 0).length, 0);
+    } else {
+      emit(button, 'topAccessibilityTap', {});
+    }
     assert.equal(button.props.accessibilityLabel, 'Preview');
     assert.deepEqual([...fields.values()].map(field => field.value), ['図書館📚', '000314159', 'カードA']);
 

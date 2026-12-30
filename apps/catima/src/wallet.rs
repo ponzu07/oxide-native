@@ -299,6 +299,25 @@ fn available_ids(used: BTreeSet<u32>) -> impl Iterator<Item = u32> {
         .filter(move |id| !used.contains(id))
 }
 
+fn push_kana_mark(result: &mut String, mark: char) {
+    let (plain, voiced) = if matches!(mark, '\u{3099}' | '゛') {
+        (
+            "うかきくけこさしすせそたちつてとはひふへほわゐゑをゝ",
+            "ゔがぎぐげござじずぜぞだぢづでどばびぶべぼヷヸヹヺゞ",
+        )
+    } else {
+        ("はひふへほ", "ぱぴぷぺぽ")
+    };
+    if let Some(last) = result.chars().next_back()
+        && let Some((_, joined)) = plain.chars().zip(voiced.chars()).find(|&(c, _)| c == last)
+    {
+        result.pop();
+        result.push(joined);
+    } else {
+        result.push(mark);
+    }
+}
+
 // 番号や店名そのものは変更せず、検索用の文字列だけを揃える。
 fn search_text(value: &str) -> String {
     if value.is_ascii() {
@@ -308,7 +327,22 @@ fn search_text(value: &str) -> String {
     for ch in value.chars() {
         match ch {
             '！'..='～' => result.push(((ch as u32 - 0xfee0) as u8 as char).to_ascii_lowercase()),
-            'ァ'..='ヶ' => result.push(char::from_u32(ch as u32 - 0x60).unwrap_or(ch)),
+            'ァ'..='ヶ' | 'ヽ' | 'ヾ' => {
+                result.push(char::from_u32(ch as u32 - 0x60).unwrap_or(ch))
+            }
+            '｡'..='ﾝ' => {
+                const KANA: [char; 61] = [
+                    '。', '「', '」', '、', '・', 'を', 'ぁ', 'ぃ', 'ぅ', 'ぇ', 'ぉ', 'ゃ', 'ゅ',
+                    'ょ', 'っ', 'ー', 'あ', 'い', 'う', 'え', 'お', 'か', 'き', 'く', 'け', 'こ',
+                    'さ', 'し', 'す', 'せ', 'そ', 'た', 'ち', 'つ', 'て', 'と', 'な', 'に', 'ぬ',
+                    'ね', 'の', 'は', 'ひ', 'ふ', 'へ', 'ほ', 'ま', 'み', 'む', 'め', 'も', 'や',
+                    'ゆ', 'よ', 'ら', 'り', 'る', 'れ', 'ろ', 'わ', 'ん',
+                ];
+                result.push(KANA[ch as usize - '｡' as usize]);
+            }
+            'ﾞ' | '\u{3099}' => push_kana_mark(&mut result, '\u{3099}'),
+            'ﾟ' | '\u{309a}' => push_kana_mark(&mut result, '\u{309a}'),
+            '゛' | '゜' => push_kana_mark(&mut result, ch),
             // 長いメモで頻出するひらがなと漢字は大小文字の変換が不要。
             '\u{3041}'..='\u{309f}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' => {
                 result.push(ch)
@@ -320,19 +354,31 @@ fn search_text(value: &str) -> String {
     result
 }
 
-fn compact_number(value: &str) -> String {
-    value
-        .chars()
-        .filter(|ch| !ch.is_whitespace() && !matches!(ch, '-' | '‐' | '‑' | '−'))
-        .collect()
+fn number_separator(ch: char) -> bool {
+    // 日本語キーボードでは横線が長音符になることがある。
+    ch.is_whitespace() || matches!(ch, '-' | '‐'..='―' | '−' | 'ー')
 }
 
-fn number_matches(value: &str, query: &str, digits: Option<&str>) -> bool {
-    if value.is_empty() || value.contains(query) {
-        return !value.is_empty();
+// 「は」の直後に半濁点が続く場合は、結合した「ぱ」で検索する。
+fn matches_as_is(value: &str, query: &str) -> bool {
+    const MARKS: [char; 6] = ['\u{3099}', '\u{309a}', 'ﾞ', 'ﾟ', '゛', '゜'];
+    value
+        .split_once(query)
+        .is_some_and(|(_, rest)| !rest.starts_with(MARKS) && !query.starts_with(MARKS))
+}
+
+fn number_matches(value: &str, query: &str, compact: Option<&str>) -> bool {
+    if value.is_empty() {
+        return false;
     }
-    let number = search_text(value);
-    number.contains(query) || digits.is_some_and(|n| compact_number(&number).contains(n))
+    if let Some(part) = compact {
+        let mut number = search_text(value);
+        if !number.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            number.retain(|ch| !number_separator(ch));
+        }
+        return number.contains(part);
+    }
+    matches_as_is(value, query) || search_text(value).contains(query)
 }
 
 // 入力中に必要になったメモだけ表記を揃え、次の文字でも使う。
@@ -348,7 +394,7 @@ impl NoteSearch {
         if let Some(note) = notes.get(&card.id) {
             return note.contains(query);
         }
-        if card.note.contains(query) {
+        if matches_as_is(&card.note, query) {
             return true;
         }
         let note = search_text(&card.note);
@@ -525,9 +571,10 @@ impl Wallet {
         let words: Vec<_> = query
             .split_whitespace()
             .map(|q| {
-                let digits = compact_number(q);
-                let numeric = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
-                (q, numeric.then_some(digits))
+                let compact = q.replace(number_separator, "");
+                let code =
+                    !compact.is_empty() && compact.bytes().all(|b| b.is_ascii_alphanumeric());
+                (q, code.then_some(compact))
             })
             .collect();
         let mut cards: Vec<_> = self
@@ -537,14 +584,14 @@ impl Wallet {
             .filter(|c| group.is_empty() || c.groups.iter().any(|g| g == group))
             .map(|card| (card, search_text(&card.store)))
             .filter(|(c, name)| {
-                words.iter().all(|&(q, ref digits)| {
+                words.iter().all(|&(q, ref compact)| {
                     name.contains(q)
-                        || number_matches(&c.cardid, q, digits.as_deref())
-                        || number_matches(&c.barcodeid, q, digits.as_deref())
+                        || number_matches(&c.cardid, q, compact.as_deref())
+                        || number_matches(&c.barcodeid, q, compact.as_deref())
                         || notes.matches(c, q)
                         || c.groups
                             .iter()
-                            .any(|field| field.contains(q) || search_text(field).contains(q))
+                            .any(|field| matches_as_is(field, q) || search_text(field).contains(q))
                 })
             })
             .collect();
@@ -609,6 +656,65 @@ mod tests {
         assert_eq!(matches("0012345"), 0);
         assert_eq!(wallet.cards[0].cardid, c.cardid);
         assert_eq!(wallet.cards[0].store, c.store);
+    }
+
+    #[test]
+    fn search_matches_formatted_card_and_barcode_numbers_without_changing_text() {
+        let mut wallet = Wallet::default();
+        let mut c = card("コーヒー");
+        c.cardid = "Ab-０００ 123".into();
+        c.barcodeid = "９１２–３４５６".into();
+        c.note = "XY-Z".into();
+        wallet.save(c).unwrap();
+        let notes = NoteSearch::default();
+        let matches = |q: &str| wallet.visible(q, &notes, "", false, false, 0).len();
+        for query in [
+            "AB000123",
+            "ａｂー０００－１２３",
+            "abｰ000123",
+            "9123456",
+            "912—3456",
+            "１２―３４",
+        ] {
+            assert_eq!(matches(query), 1, "{query}");
+        }
+        for query in ["AB00123", "ab000124", "AB/000123", "こひ", "xyz", "xyz-"] {
+            assert_eq!(matches(query), 0, "{query}");
+        }
+        for separator in ["-", "－", "–", "—", "―", "‐", "‑", "‒", "−", "ー", "ｰ"]
+        {
+            assert_eq!(
+                matches(&format!("ＡＢ{separator}０００１２３")),
+                1,
+                "{separator}"
+            );
+        }
+        assert_eq!(wallet.cards[0].cardid, "Ab-０００ 123");
+        assert_eq!(wallet.cards[0].barcodeid, "９１２–３４５６");
+    }
+
+    #[test]
+    fn search_matches_half_width_kana_and_combining_marks() {
+        assert_eq!(search_text("ｳﾞｨﾚｯｼﾞ･ﾊﾟｰｸ"), "ゔぃれっじ・ぱーく");
+        assert_eq!(search_text("く\u{3099}るーふ\u{309a}"), "ぐるーぷ");
+        assert_eq!(search_text("カ\u{3099}ラス うﾞ"), "がらす ゔ");
+        assert_eq!(search_text("わ\u{3099}をﾞ"), search_text("ヷヺ"));
+        assert!(!matches_as_is("かﾞ", "か"));
+        assert!(!matches_as_is("は\u{309a}ん", "\u{309a}"));
+        assert_eq!(search_text("ﾞﾟお\u{3099}"), "\u{3099}\u{309a}お\u{3099}");
+        assert_ne!(search_text("ｶ"), search_text("ｶﾞ"));
+        assert_ne!(search_text("ﾊﾞ"), search_text("ﾊﾟ"));
+    }
+
+    #[test]
+    fn search_joins_spacing_marks_only_after_matching_kana() {
+        assert_eq!(
+            search_text("ヘ゛ーカリー は゜ん ｸ゛ﾙｰﾌ゜"),
+            "べーかりー ぱん ぐるーぷ"
+        );
+        assert_eq!(search_text("゛゜い゛か゜"), "゛゜い゛か゜");
+        assert!(!matches_as_is("き゛ふと", "き"));
+        assert!(!matches_as_is("ふ゜りん", "ふ"));
     }
 
     #[test]
