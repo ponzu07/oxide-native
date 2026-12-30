@@ -113,8 +113,9 @@ function createController(
       }
     }
     const json = JSON.stringify(next.wallet);
-    // 同じバックアップの再取り込みでも、欠けた画像を元に戻せる。
-    const restoreImages = next.imported && pending.size > 0;
+    // 写真だけが消えた場合、同じ画像を選び直してもカードの内容は変わらない。
+    const savedCard = state?.effect === 'validate' && next.page === 'Detail';
+    const restoreImages = pending.size > 0 && (next.imported || savedCard);
     if (saved !== json || restoreImages) {
       if (saved !== undefined) {
         try {

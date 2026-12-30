@@ -33,7 +33,8 @@ function start() {
   const watcher = watchSources(workspace, build, {
     failFast: !!process.env.CI && process.env.CI !== 'false',
     onReady() {
-      const child = spawn(process.execPath, [cli, 'start', '--go', ...process.argv.slice(3)], {
+      const preload = ['--require', require.resolve('./metro-watch')];
+      const child = spawn(process.execPath, [...preload, cli, 'start', '--go', ...process.argv.slice(3)], {
         stdio: 'inherit',
       });
       child.on('error', error => console.error(error.message));
@@ -46,12 +47,21 @@ function start() {
 }
 
 const command = process.argv[2];
-const usage = 'Usage: oxide-native build | start [Expo options] | doctor';
+const usage = 'Usage: oxide-native build | start [Expo options] | doctor | init <directory>';
 if (command === '--version' || command === '-v') {
   console.log(require('../package.json').version);
-} else if (command === '--help' || command === '-h') {
+} else if (command === '--help' || command === '-h' ||
+           (command === 'init' && ['--help', '-h'].includes(process.argv[3]))) {
   console.log(usage);
+  console.log('  init    Create a Rust and Expo app in a new or empty directory.');
   console.log('  doctor  Check installed versions, Expo configuration and Rust targets offline.');
+} else if (command === 'init' && process.argv.length === 4 && process.argv[3] && !process.argv[3].startsWith('-')) {
+  try {
+    require('./init').init(process.argv[3]);
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 } else if (command === 'doctor' && process.argv.length === 3) {
   process.exitCode = require('./doctor').doctor();
 } else if (!['build', 'start'].includes(command)) {

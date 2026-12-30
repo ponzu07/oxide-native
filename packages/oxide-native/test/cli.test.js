@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const {execFileSync, spawn, spawnSync} = require('node:child_process');
 const {EventEmitter, once} = require('node:events');
+const fs = require('node:fs');
 const {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} = require('node:fs');
 const {tmpdir} = require('node:os');
 const {join} = require('node:path');
@@ -44,13 +45,25 @@ test('初回のコンパイル失敗から復帰し、アプリのExpoを一度�
   writeFileSync(external, 'pub fn value() -> u32 { "error" }');
   writeFileSync(output, 'old build');
   writeFileSync(join(expo, 'package.json'), '{"name":"expo"}');
+  // Rust側の変更監視が動いていても、Expoが監視を開始した時点で枠が尽きることがある。
+  const limit = join(cwd, 'limit.cjs');
+  writeFileSync(limit, `
+    if (process.argv[1]?.endsWith(require('node:path').join('expo', 'bin', 'cli'))) {
+      require('node:fs').watch = path => {
+        if (path === 'denied') throw Object.assign(new Error('denied'), {code: 'EACCES'});
+        throw Object.assign(new Error('limit'), {code: 'EMFILE'});
+      };
+    }
+  `);
   writeFileSync(join(expo, 'bin/cli'), `
-    const {watch, readFileSync} = require('node:fs');
+    const {readFileSync, watch} = require('node:fs');
+    require('node:assert/strict').throws(() => watch('denied'), {code: 'EACCES'});
     const initial = readFileSync('generated/app.mjs', 'utf8');
     if (initial === 'old build') process.exit(2);
-    const watcher = watch('generated', () => {
-      if (readFileSync('generated/app.mjs', 'utf8') !== initial) watcher.close();
+    const watcher = watch('generated', {persistent: true}, (event, file) => {
+      if (file === 'app.mjs' && readFileSync('generated/app.mjs', 'utf8') !== initial) watcher.close();
     });
+    watcher.once('close', () => console.log('Expo refreshed'));
     setTimeout(() => process.exit(3), 10000).unref();
     console.log('Expo ' + process.argv.slice(2).join(' '));
   `);
@@ -65,6 +78,7 @@ test('初回のコンパイル失敗から復帰し、アプリのExpoを一度�
     assert.match(result.stderr, /code.rs/);
     assert.doesNotMatch(result.stdout, /Waiting|Expo/);
   }
+  env.NODE_OPTIONS = (env.NODE_OPTIONS || '') + ' --require ' + JSON.stringify(limit);
   const child = spawn(process.execPath, [cli, 'start', '--port', '8123'], {cwd, env, signal: t.signal});
   let errors = '';
   child.stderr.on('data', chunk => { errors += chunk; });
@@ -80,6 +94,8 @@ test('初回のコンパイル失敗から復帰し、アプリのExpoを一度�
         mkdirSync(assets, {recursive: true});
         writeFileSync(image, Buffer.of(7));
       }
+    } else if (line === 'Expo refreshed') {
+      steps.push('refreshed');
     } else if (line.startsWith('Expo ')) {
       steps.push(line);
       writeFileSync(image, Buffer.of(9));
@@ -89,7 +105,164 @@ test('初回のコンパイル失敗から復帰し、アプリのExpoを一度�
   }
   assert.deepEqual(await exit, [0, null], errors);
   assert.match(errors, /画像.bin/);
-  assert.deepEqual(steps, ['waiting', 'waiting', 'built', 'Expo start --go --port 8123', 'built']);
+  assert.match(errors, /File watching unavailable in Expo \(EMFILE\)/);
+  assert.deepEqual(steps, ['waiting', 'waiting', 'built', 'Expo start --go --port 8123', 'built', 'refreshed']);
+});
+
+for (const change of ['編集', '削除', 'エラーの修正']) {
+  test('初回ビルド中の' + change + 'をExpoの起動前に反映する', t => {
+    const root = workspace(t);
+    const manifest = join(root, 'Cargo.toml');
+    const entry = join(root, 'src/lib.rs');
+    const asset = join(root, '埋め込み.txt');
+    const wasm = join(root, 'target/wasm32-unknown-unknown/release/app.wasm');
+    mkdirSync(join(root, 'src'));
+    mkdirSync(join(root, 'target/wasm32-unknown-unknown/release'), {recursive: true});
+    writeFileSync(manifest, '[workspace]\n');
+    writeFileSync(entry, '');
+    writeFileSync(asset, '変更前');
+    const built = [];
+    const started = [];
+    t.mock.timers.enable({apis: ['setTimeout', 'setInterval']});
+    t.mock.method(console, 'error', () => {});
+    const watch = watchSources(manifest, () => {
+      const text = fs.existsSync(asset) ? readFileSync(asset, 'utf8') : '削除済み';
+      built.push(text);
+      const inputs = text === '削除済み' ? [entry] : [entry, asset];
+      writeFileSync(wasm.replace(/\.wasm$/, '.d'),
+        'app.wasm: ' + inputs.map(path => path.replaceAll(' ', '\\ ')).join(' '));
+      if (built.length === 1) {
+        // コンパイル開始後、依存ファイルの監視が始まる前にエディターが保存する。
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+        if (change === '削除') rmSync(asset);
+        else writeFileSync(asset, '変更後');
+        if (change === 'エラーの修正') {
+          throw Object.assign(new Error('修正前のエラー'), {watchInputs: new Set([asset])});
+        }
+      }
+      return {sources: [manifest, entry], wasm};
+    }, {onReady: () => started.push(built.at(-1))});
+    t.after(() => watch.close());
+    t.mock.timers.tick(250);
+    t.mock.timers.tick(2000);
+    const updated = change === '削除' ? '削除済み' : '変更後';
+    assert.deepEqual(started, [updated]);
+    assert.deepEqual(built, ['変更前', updated]);
+  });
+}
+
+for (const step of ['起動後', '初回エラーの修正後']) {
+  test(step + 'のビルドで追加した埋め込みファイルの保存を取りこぼさない', t => {
+    const root = workspace(t);
+    const manifest = join(root, 'Cargo.toml');
+    const entry = join(root, 'src/lib.rs');
+    const asset = join(root, '画像/見本.txt');
+    const wasm = join(root, 'target/wasm32-unknown-unknown/release/app.wasm');
+    mkdirSync(join(root, 'src'));
+    mkdirSync(join(root, '画像'));
+    mkdirSync(join(root, 'target/wasm32-unknown-unknown/release'), {recursive: true});
+    writeFileSync(manifest, '[workspace]\n');
+    writeFileSync(entry, '');
+    writeFileSync(asset, '保存前');
+    t.mock.timers.enable({apis: ['setTimeout', 'setInterval']});
+    for (const key of ['warn', 'log', 'error']) t.mock.method(console, key, () => {});
+    t.mock.method(fs, 'watch', () => { throw Object.assign(new Error('limit'), {code: 'EMFILE'}); });
+    const built = [];
+    const started = [];
+    const watcher = watchSources(manifest, () => {
+      built.push(built.length ? readFileSync(asset, 'utf8') : '初回');
+      if (built.length === 1 && step === '初回エラーの修正後') {
+        throw Object.assign(new Error('失敗'), {watchInputs: new Set([entry])});
+      }
+      const inputs = built.length === 1 ? [entry] : [entry, asset];
+      writeFileSync(wasm.replace(/\.wasm$/, '.d'),
+        'app.wasm: ' + inputs.map(path => path.replaceAll(' ', '\\ ')).join(' '));
+      if (built.length === 2) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+        writeFileSync(asset, '保存後');
+      }
+      return {sources: [manifest, entry], wasm};
+    }, {onReady: () => started.push(built.at(-1))});
+    t.after(() => watcher.close());
+    writeFileSync(entry, '変更');
+    for (let i = 0; i < 5; i++) t.mock.timers.tick(500);
+    assert.deepEqual(built, ['初回', '保存前', '保存後']);
+    assert.deepEqual(started, [step === '起動後' ? '初回' : '保存後']);
+  });
+}
+
+for (const code of ['EMFILE', 'ENOSPC']) {
+  test(`監視の上限(${code})でもRustの変更だけを反映し、終了時に監視を止める`, t => {
+    const root = workspace(t);
+    const manifest = join(root, 'Cargo.toml');
+    const entry = join(root, 'src/lib.rs');
+    const module = join(root, 'src/子/mod.rs');
+    mkdirSync(join(root, 'src/子'), {recursive: true});
+    mkdirSync(join(root, 'target'));
+    writeFileSync(entry, '');
+    const limit = Object.assign(new Error('watch limit'), {code});
+    const native = new EventEmitter();
+    native.close = t.mock.fn();
+    const warn = t.mock.method(console, 'warn', () => {});
+    t.mock.method(fs, 'watch', () => {
+      if (code === 'EMFILE') throw limit;
+      return native;
+    });
+    t.mock.timers.enable({apis: ['setInterval', 'setTimeout']});
+    let editDuringBuild;
+    const build = t.mock.fn(() => {
+      editDuringBuild?.();
+      editDuringBuild = undefined;
+      return {sources: [manifest, entry]};
+    });
+    const watcher = watchSources(manifest, build);
+    t.after(() => watcher.close());
+    if (code === 'ENOSPC') {
+      native.emit('error', limit);
+      assert.ok(native.close.mock.callCount() > 0);
+    }
+    const advance = () => {
+      t.mock.timers.tick(1000);
+      t.mock.timers.tick(200);
+    };
+    advance();
+    const initial = build.mock.callCount();
+    writeFileSync(join(root, 'target/output.rs'), 'ignored');
+    writeFileSync(join(root, 'src/notes.txt'), 'ignored');
+    advance();
+    assert.equal(build.mock.callCount(), initial);
+    writeFileSync(module, 'pub fn first() {}');
+    advance();
+    assert.equal(build.mock.callCount(), initial + 1);
+    renameSync(module, entry);
+    advance();
+    assert.equal(build.mock.callCount(), initial + 2);
+    assert.equal(warn.mock.callCount(), 1);
+    for (const update of [
+      () => writeFileSync(entry, 'pub fn revised() {}'),
+      () => writeFileSync(module, 'pub fn added() {}'),
+      () => rmSync(module),
+    ]) {
+      const before = build.mock.callCount();
+      editDuringBuild = update;
+      writeFileSync(entry, 'pub fn next() {}');
+      advance();
+      advance();
+      advance();
+      assert.equal(build.mock.callCount(), before + 2);
+    }
+    watcher.close();
+    writeFileSync(entry, 'pub fn last() {}');
+    advance();
+    assert.equal(build.mock.callCount(), initial + 8);
+  });
+}
+
+test('監視対象にアクセスできない場合はエラーをそのまま返す', t => {
+  const manifest = join(workspace(t), 'Cargo.toml');
+  const denied = Object.assign(new Error('denied'), {code: 'EACCES'});
+  t.mock.method(fs, 'watch', () => { throw denied; });
+  assert.throws(() => watchSources(manifest, () => ({sources: [manifest]})), denied);
 });
 
 test('ワークスペースの設定とローカル依存先を監視し、エラー後の再保存で復帰する', {timeout: 15000}, async t => {

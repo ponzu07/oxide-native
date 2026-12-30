@@ -4,11 +4,45 @@
 
 Define views and handle input in Rust. Save a file to update a running app in **Expo Go**, then build the same Rust source for **Android and iOS**. React Native Fabric creates the native views. The app needs no React components.
 
-[Install](#install-in-an-expo-app) | [iOS](#run-on-ios) | [Android](#run-the-counter) | [ToDo](#run-the-todo-app) | [Catima port](apps/catima/README.en.md) | [Watch the counter and ToDo demos (25s MP4)](docs/assets/demo.mp4?raw=true) | [Contribute](CONTRIBUTING.md)
+[Create an app](#create-an-app) | [Install](#install-in-an-expo-app) | [iOS](#run-on-ios) | [Android](#run-the-counter) | [ToDo](#run-the-todo-app) | [Catima port](apps/catima/README.en.md) | [Watch the counter and ToDo demos (25s MP4)](docs/assets/demo.mp4?raw=true) | [Contribute](CONTRIBUTING.md)
 
 [![Three taps set the count to 3. Changing the Rust font size from 48 to 96 enlarges the number without resetting it.](docs/assets/hot-reload.gif)](docs/assets/demo.mp4?raw=true)
 
 *Recorded on an Android 16 emulator. The demo skips build time.*
+
+## Create an app
+
+With Node.js, npm and rustup installed, create a counter in a new or empty directory.
+
+```sh
+npx oxide-native@0.2.6 init my-app
+cd my-app
+npm install
+rustup target add wasm32-unknown-unknown
+npm start
+```
+
+Open the QR code in Expo Go. Tap +, edit the font size in `src/lib.rs` and save. The count stays the same. Before distributing your app, replace both example identifiers in `app.json`.
+
+<details>
+<summary>Create and build the app with Podman on x86_64 Linux</summary>
+
+Run these commands from the repository root. Rust, Node.js and npm run in the container. Your source files stay in `../my-app`.
+
+```sh
+podman build -t localhost/oxide-native-dev containers
+mkdir ../my-app
+podman run --rm --init --cpus=2 --security-opt label=disable \
+  -v "$PWD/../my-app:/work/my-app" -w /work/my-app \
+  localhost/oxide-native-dev nice -n 10 sh -ec '
+    npx --yes oxide-native@0.2.6 init .
+    npm install --ignore-scripts
+    npm run build:js
+    npx oxide-native doctor
+  '
+```
+
+</details>
 
 ## How it works
 
@@ -50,10 +84,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.5
+npm install --save-exact oxide-native@0.2.6
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.5
+cargo add oxide-native@=0.2.6
 cargo add serde --features derive
 ```
 
@@ -158,7 +192,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.4 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.5 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

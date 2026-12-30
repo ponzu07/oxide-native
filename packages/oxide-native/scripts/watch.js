@@ -1,7 +1,8 @@
 'use strict';
 
 const {execFileSync} = require('node:child_process');
-const {existsSync, readFileSync, watch} = require('node:fs');
+const fs = require('node:fs');
+const {existsSync, readFileSync} = fs;
 const {basename, dirname, isAbsolute, resolve, sep} = require('node:path');
 
 // 初回のコンパイルに失敗したローカル依存先は、成果物の一覧に載らない。
@@ -41,15 +42,33 @@ exports.watchSources = function watchSources(workspace, build, {onReady, failFas
   let failed = false;
   let ready = false;
   let pending;
+  let polling;
+  let previousInputs;
+  let closed = false;
+
+  // 起動前はすべての入力を確認し、起動後は監視先が増えた分だけ保存の見落としを調べる。
+  function editedDuringBuild(started, sources, watched) {
+    const inputs = ready ? dependencies : new Set([...sources, ...dependencies]);
+    for (const file of inputs) {
+      if (ready && watched.has(file)) continue;
+      const stat = fs.statSync(file, {throwIfNoEntry: false});
+      if (stat ? Math.floor(stat.ctimeMs) > started : !failed && dependencies.has(file)) return true;
+    }
+    return false;
+  }
 
   function rebuild() {
+    const started = Date.now();
+    const watched = dependencies;
     let result;
     try {
       result = build();
     } catch (error) {
       if (!ready && (failFast || !error.watchInputs?.size)) throw error;
+      if (polling) poll();
       failed = true;
       console.error(error.message);
+      dependencies = new Set(watched);
       for (const path of error.watchInputs ?? []) {
         dependencies.add(resolve(dirname(workspace), path));
       }
@@ -61,18 +80,28 @@ exports.watchSources = function watchSources(workspace, build, {onReady, failFas
         sources = [resolve('Cargo.toml'), resolve('src/lib.rs')];
       }
       refresh({sources});
+      if (editedDuringBuild(started, sources, watched)) return changed();
       if (!ready) console.log('Waiting for Rust changes before starting Expo…');
       return;
     }
+    // ビルド中の追加や削除は、監視範囲を変える前に調べる。
+    if (polling) poll();
     failed = false;
     refresh(result);
+    if (editedDuringBuild(started, result.sources, watched)) return changed();
     if (!ready) {
       ready = true;
       onReady?.();
     }
   }
 
+  function relevant(mode, file, path) {
+    return file.endsWith('.rs') || file === 'Cargo.toml' || file === 'Cargo.lock' ||
+      dependencies.has(path) || (failed && mode === 'tree');
+  }
+
   function changed(dir, mode, event, file) {
+    if (closed) return;
     if (file) {
       const path = resolve(dir, file);
       if (event === 'rename' && folders.has(path)) {
@@ -83,15 +112,58 @@ exports.watchSources = function watchSources(workspace, build, {onReady, failFas
             watchers.delete(name);
           }
         }
-      } else if (mode === 'parent') {
-        return;
-      } else if (!file.endsWith('.rs') && file !== 'Cargo.toml' && file !== 'Cargo.lock' &&
-                 !dependencies.has(path) && !(failed && mode === 'tree')) {
+      } else if (mode === 'parent' || !relevant(mode, file, path)) {
         return;
       }
     }
     clearTimeout(pending);
     pending = setTimeout(rebuild, 120);
+  }
+
+  // 監視枠を使い切った環境でも、ビルドに関係するファイルだけを定期確認する。
+  function snapshot() {
+    const inputs = new Map();
+    function visit(dir, mode) {
+      let entries;
+      try {
+        entries = fs.readdirSync(dir, {withFileTypes: true});
+      } catch (error) {
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return;
+        throw error;
+      }
+      for (const entry of entries) {
+        const path = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (mode === 'tree') visit(path, mode);
+        } else if (relevant(mode, entry.name, path)) {
+          const stat = fs.statSync(path, {bigint: true, throwIfNoEntry: false});
+          if (stat) inputs.set(path, `${stat.ino}:${stat.ctimeNs}:${stat.mtimeNs}:${stat.size}`);
+        }
+      }
+    }
+    for (const [dir, mode] of folders) if (mode !== 'parent') visit(dir, mode);
+    return inputs;
+  }
+
+  function closeWatchers() {
+    for (const {watcher} of watchers.values()) watcher.close();
+    watchers.clear();
+  }
+
+  function poll() {
+    const current = snapshot();
+    if (current.size !== previousInputs.size ||
+        [...current].some(([path, stamp]) => previousInputs.get(path) !== stamp)) changed();
+    previousInputs = current;
+  }
+
+  function startPolling(error) {
+    if (closed || polling) return;
+    closeWatchers();
+    if (!['EMFILE', 'ENFILE', 'ENOSPC', 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM'].includes(error.code)) throw error;
+    console.warn(`File watching unavailable (${error.code}). Polling Rust inputs.`);
+    previousInputs = snapshot();
+    polling = setInterval(poll, 500);
   }
 
   function refresh({sources, wasm}) {
@@ -125,11 +197,26 @@ exports.watchSources = function watchSources(workspace, build, {onReady, failFas
       }
     }
     folders = next;
+    if (polling) {
+      previousInputs = snapshot();
+      return;
+    }
     for (const [dir, mode] of folders) {
       const previous = watchers.get(dir);
       if (previous?.mode === mode || !existsSync(dir)) continue;
-      const watcher = watch(dir, {recursive: mode === 'tree'}, (event, file) =>
-        changed(dir, mode, event, file));
+      let watcher;
+      try {
+        watcher = fs.watch(dir, {recursive: mode === 'tree'}, (event, file) =>
+          changed(dir, mode, event, file));
+      } catch (error) {
+        return startPolling(error);
+      }
+      watcher.on('error', error => {
+        if (watchers.get(dir)?.watcher !== watcher) return;
+        startPolling(error);
+        // 切り替え時に届かなかった変更も取り込む。
+        changed();
+      });
       previous?.watcher.close();
       watchers.set(dir, {watcher, mode});
     }
@@ -144,8 +231,10 @@ exports.watchSources = function watchSources(workspace, build, {onReady, failFas
   rebuild();
   return {
     close() {
+      closed = true;
       clearTimeout(pending);
-      for (const {watcher} of watchers.values()) watcher.close();
+      clearInterval(polling);
+      closeWatchers();
     },
   };
 };
