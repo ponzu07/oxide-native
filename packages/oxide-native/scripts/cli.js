@@ -69,7 +69,7 @@ function start() {
 }
 
 const command = process.argv[2];
-const usage = 'Usage: oxide-native build | start [Expo options] | doctor | init <directory> [--template counter|form|notes]';
+const usage = 'Usage: oxide-native build | start [Expo options] | doctor | init <directory> [--template counter|form|notes] [--app-id <id>]';
 if (command === '--version' || command === '-v') {
   console.log(require('../package.json').version);
 } else if (command === '--help' || command === '-h' ||
@@ -77,11 +77,19 @@ if (command === '--version' || command === '-v') {
   console.log(usage);
   console.log('  init    Create a Rust and Expo app in a new or empty directory. Defaults to counter.');
   console.log('          Use form for keyboard navigation or notes for multiline editing with local storage.');
+  console.log('          Use --app-id org.example.demo to set the Android and iOS application ID.');
   console.log('  doctor  Check installed versions, Expo configuration and Rust targets offline.');
-} else if (command === 'init' && process.argv[3] && !process.argv[3].startsWith('-') &&
-           (process.argv.length === 4 || (process.argv.length === 6 && process.argv[4] === '--template'))) {
+} else if (command === 'init' && process.argv[3] && !process.argv[3].startsWith('-')) {
   try {
-    require('./init').init(process.argv[3], process.argv[5]);
+    const {values} = require('node:util').parseArgs({
+      args: process.argv.slice(4),
+      options: {
+        template: {type: 'string', multiple: true},
+        'app-id': {type: 'string', multiple: true},
+      },
+    });
+    if (Object.values(values).some(items => items.length > 1)) throw new Error(usage);
+    require('./init').init(process.argv[3], values.template?.[0], values['app-id']?.[0]);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

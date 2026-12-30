@@ -62,7 +62,7 @@ fn view(state: &State) -> View<Msg> {
         vec![
             col([
                 text(state.name.trim()).bold().size(22.),
-                text(&state.number).bold().size(28.),
+                text(&state.number).selectable().bold().size(28.),
                 text(state.note.trim()),
             ])
             .gap(12.)

@@ -8,9 +8,22 @@ const {version} = require('../package.json');
 const json = data => JSON.stringify(data, null, 2) + '\n';
 const template = name => readFileSync(join(__dirname, 'template', name), 'utf8');
 
-exports.init = function init(destination, example = 'counter') {
+// Androidで生成するJavaとKotlinのパッケージ名に予約語を使わない。
+const reserved = new Set(`
+  abstract as assert boolean break byte case catch char class const continue default do double
+  else enum extends false final finally float for fun goto if implements import in instanceof
+  int interface is long native new null object package private protected public return short
+  static strictfp super switch synchronized this throw throws transient true try typealias
+  typeof val var void volatile when while
+`.trim().split(/\s+/));
+
+exports.init = function init(destination, example = 'counter', appId) {
   if (!['counter', 'form', 'notes'].includes(example)) {
     throw new Error('Choose --template counter, --template form or --template notes.');
+  }
+  if (appId !== undefined && (appId.length > 223 || !/^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)+$/.test(appId) ||
+      appId.split('.').some(part => reserved.has(part)))) {
+    throw new Error('Use --app-id org.example.demo with at most 223 characters and two or more dot-separated names. Start each with a letter, use ASCII letters and digits, and avoid Java and Kotlin keywords.');
   }
   const dir = resolve(destination);
   const existing = lstatSync(dir, {throwIfNoEntry: false});
@@ -24,7 +37,7 @@ exports.init = function init(destination, example = 'counter') {
   const slug = !words || /[^\x20-\x7e]/.test(name) || words.length > 48
     ? (words.slice(0, 32).replace(/-$/, '') || 'app') + '-' + suffix
     : words;
-  const identifier = 'com.example.app' + suffix;
+  const identifier = appId ?? 'com.example.app' + suffix;
   const files = {
     'package.json': json({
       name: slug,
@@ -78,7 +91,7 @@ strip = "debuginfo"
 `,
     'src/lib.rs': template(example === 'counter' ? 'lib.rs' : example + '.rs'),
     'index.js': example === 'notes'
-      ? template('notes.js').replace('__APP_KEY__', slug + '.' + suffix)
+      ? template('notes.js').replace('__APP_KEY__', appId ?? slug + '.' + suffix)
       : template('index.js'),
     '.gitignore': 'node_modules/\ntarget/\ngenerated/\n.expo/\ndist/\n/android/\n/ios/\n*.log\n.env*.local\n',
   };
@@ -88,10 +101,11 @@ strip = "debuginfo"
   for (const [path, data] of Object.entries(files)) {
     writeFileSync(join(dir, path), data, {flag: 'wx'});
   }
+  const reminder = appId ? '' : ` Before publishing, replace ${identifier} in app.json.`;
   console.log(`Created ${JSON.stringify(dir)}. Run these commands in the new directory\n
   npm install
   rustup target add wasm32-unknown-unknown
   npm start
 
-Edit src/lib.rs and run npm test to check your changes. Before publishing, replace ${identifier} in app.json.`);
+Edit src/lib.rs and run npm test to check your changes.${reminder}`);
 };

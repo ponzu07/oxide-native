@@ -678,6 +678,7 @@ async function checkCameraRotation(id) {
 }
 
 async function checkKeyboard() {
+  const memo = 'Books\n\nFriday';
   async function enterFields(entries) {
     const first = await find(entries[0][0], 5, isInput);
     shell('input', 'tap', first.x, first.y);
@@ -685,17 +686,19 @@ async function checkKeyboard() {
       const focused = n => isInput(n) && n.focused === 'true';
       await find(label, 6, focused);
       console.log('入力先を確認', label);
-      if (value) {
-        shell('input', 'text', value);
-        await find(value, 6, focused);
+      for (const [i, line] of value.split('\n').entries()) {
+        if (i) shell('input', 'keyevent', 'KEYCODE_ENTER');
+        if (line) shell('input', 'text', line);
       }
-      shell('input', 'keyevent', 'KEYCODE_ENTER');
+      if (value) await find(value, 6, focused);
+      if (label !== 'メモ') shell('input', 'keyevent', 'KEYCODE_ENTER');
     }
   }
   await press('最初のカードを追加');
   await enterFields([
-    ['店名', 'Library'], ['会員番号', '000314159'], ['バーコードの値', ''], ['メモ', 'Books'],
+    ['店名', 'Library'], ['会員番号', '000314159'], ['バーコードの値', ''], ['メモ', memo],
   ]);
+  if (/mInputShown=true/.test(shell('dumpsys', 'input_method'))) shell('input', 'keyevent', 'KEYCODE_BACK');
   await press('残高・期限・グループ');
   await enterFields([
     ['残高', '28'], ['通貨コード', 'JPY'], ['有効開始日', '2028-02-29'],
@@ -706,10 +709,18 @@ async function checkKeyboard() {
   await find('2029-02-28', 5, isInput);
   await press('カード');
   await find('000314159', 5, isInput);
+  await press('保存');
+  await find('28 JPY');
+  await restart();
+  await press('Library');
+  await find(memo);
+  await press('編集');
+  await find(memo, 5, isInput);
   await press('戻る');
-  await press('破棄する');
+  await press('削除');
+  await press('削除する');
   await find('最初のカードを追加');
-  console.log('決定キーで入力欄を移動し、2つの日付とグループを下書きに追加');
+  console.log('決定キーで入力欄を移動し、2つの日付とグループを追加。再起動後の編集で空行を含むメモを確認');
 }
 
 async function checkCard() {

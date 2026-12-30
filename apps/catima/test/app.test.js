@@ -1051,6 +1051,35 @@ test('大量のカードはページ単位で表示し、一覧の外にある�
 });
 
 for (const platform of ['android', 'ios']) {
+  test(platform + 'で空行があるメモを取り込み、編集して再起動後にバックアップから復元する', async () => {
+    const original = '貸出用📚\n\n金曜に返却';
+    const updated = original + '\n予約あり';
+    const data = decodeBackup(Buffer.from('_id,store,cardid,note\n1,Library,000314159,"' + original + '"\n'));
+    const db = {};
+    const app = await boot(db, async () => ({type: 'Incoming', data}), {}, platform);
+    app.tap('バックアップから取り込む');
+    await new Promise(resolve => setImmediate(resolve));
+    app.tap('取り込む');
+    app.tap('Library');
+    assert.ok(app.labels().includes(original));
+    app.tap('編集');
+    app.type('メモ', original + '\n', updated);
+    assert.equal(app.state().draft.note, updated);
+    assert.equal(JSON.parse(db.value).cards[0].note, original);
+    app.tap('保存');
+    app.close();
+    const again = await boot(db, undefined, {}, platform);
+    again.type('店名・番号・メモを検索', '予約あり');
+    again.tap('Library');
+    assert.ok(again.labels().includes(updated));
+    const restored = decodeBackup(encodeBackup(JSON.parse(db.value)));
+    assert.equal(restored.cards[0].note, updated);
+    assert.equal(restored.cards[0].cardid, '000314159');
+    again.close();
+  });
+}
+
+for (const platform of ['android', 'ios']) {
   test(platform + 'で決定キーを使い会員番号と2つの日付を入力し、グループを追加する', async () => {
     const db = {};
     const app = await boot(db, undefined, {pdf: true}, platform);

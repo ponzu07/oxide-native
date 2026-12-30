@@ -217,6 +217,35 @@ function string(value) {
 }
 
 for (const platform of ['android', 'ios']) {
+  test(platform + 'で本文のコピーと表示行数を切り替えても元の文章を保つ', () => {
+    const {render, frames} = sample(platform);
+    const body = () => frames.at(-1).children[0];
+    const full = '一行目\n\n三行目 📚';
+    render([1, 61, 1, 0, 0, 16, ...string(full), 1, 2]);
+    const first = body();
+    assert.equal(first.name, 'RCTText');
+    assert.equal(first.props.selectable, true);
+    assert.equal(first.props.numberOfLines, 2);
+    assert.equal(first.props.ellipsizeMode, 'tail');
+    assert.equal(first.children[0].props.text, full);
+    render([2, 1, ...string(full + '!')]);
+    assert.equal(body().tag, first.tag);
+    assert.equal(body().props.selectable, true);
+    assert.equal(body().children[0].props.text, full + '!');
+    render([5, 71, 1, 0, 0, 20, 0, 1, -1, -1, -1, 0, 1, ...string(full), 0, 3]);
+    assert.equal(body().props.fontWeight, 'bold');
+    assert.equal(body().props.numberOfLines, 3);
+    assert.ok(!body().props.selectable);
+    render([5, 61, 1, 0, 0, 16, ...string(full), 1, 0]);
+    assert.ok(!body().props.numberOfLines);
+    assert.ok(!body().props.ellipsizeMode);
+    assert.equal(body().props.selectable, true);
+    render([5, 3, 1, 0, 0, 16, ...string(full)]);
+    assert.ok(!body().props.selectable);
+    assert.equal(body().tag, first.tag);
+    assert.equal(body().children[0].props.text, full);
+  });
+
   test(platform + 'で一覧が変わっても同じ絞り込みを引き継ぎ、別の操作には通知を渡さない', () => {
     const {render, frames, fabric, events} = sample(platform);
     const activate = platform === 'ios' ? 'topAccessibilityTap' : 'topClick';
@@ -630,6 +659,7 @@ for (const platform of ['android', 'ios']) {
     assert.equal(note.props.onSubmitEditing, undefined);
     assert.equal(note.props.keyboardType, undefined);
     assert.equal(note.props.autoCorrect, undefined);
+    assert.equal(note.props.smartInsertDelete, platform === 'ios' ? false : undefined);
     if (platform === 'android') assert.equal(note.props.textAlignVertical, 'top');
     fabric.emit(note.handle, 'topChange', {text: body, eventCount: 2});
     fabric.emit(note.handle, 'topChange', {text: '古い', eventCount: 1});

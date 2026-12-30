@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() { echo 'Usage: containers/apk <app-directory> <output.apk> [--offline]'; }
+fail() { echo "$*" >&2; exit 1; }
+invalid() { usage >&2; exit 2; }
+
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit; fi
+[[ $# == 2 || ( $# == 3 && $3 == --offline ) ]] || invalid
+[[ -d $1 && $2 == *.apk && ! -e $2 && ! -L $2 ]] || fail 'Choose an app directory and a new .apk file.'
+dir=$(realpath -- "$1")
+out=$(realpath -e -- "$(dirname -- "$2")")
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+for path in "$dir" "$out" "$here"; do
+  [[ $path != *:* && $path != *$'\n'* ]] || invalid
+done
+for file in package.json package-lock.json app.json Cargo.toml Cargo.lock src/lib.rs; do
+  [[ -f $dir/$file ]] || fail 'Use a standalone template app. Run containers/expo install <app-directory> first.'
+done
+[[ ! -e $dir/android && ! -L $dir/android ]] || fail 'This command generates Android from app.json. Use Gradle for an existing android directory.'
+
+# Android SDKやRustの導入方法が変わったら、前のビルド用イメージを使わない。
+digest=$(sha256sum < "$here/Containerfile")
+image=localhost/oxide-native-dev:${digest:0:16}
+flags=()
+if [[ ${3:-} == --offline ]]; then
+  flags+=(--network=none -e CARGO_NET_OFFLINE=true -e npm_config_offline=true)
+  podman image exists "$image" || fail 'Build once without --offline first.'
+elif ! podman image exists "$image"; then
+  nice -n 10 podman build --jobs=1 --cpu-period=100000 --cpu-quota=200000 -t "$image" "$here"
+fi
+key=$(printf '%s' "$dir" | sha256sum)
+# 出力先と同じファイルシステムで完成品だけを公開し、先に作られたファイルも守る。
+tmp=$(mktemp -- "$out/.oxide-apk.XXXXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+# シェルだけに届いた中断もPodmanへ渡し、コンテナが終了するまで待つ。
+cancel() {
+  trap '' HUP INT TERM
+  if [[ -n ${!:-} ]]; then
+    kill -TERM "$!" 2>/dev/null || true
+    wait "$!" || true
+  fi
+  exit "$1"
+}
+trap 'cancel 129' HUP
+trap 'cancel 130' INT
+trap 'cancel 143' TERM
+nice -n 10 podman run --rm --init --pull=never --cpus=2 --security-opt label=disable \
+  -v "$dir:/source:ro" -v "$tmp:/output.apk" \
+  -v "$here/native-jobs.gradle:/jobs.gradle:ro" \
+  -v "oxide-native-sdk:/opt/android-sdk-linux${3:+:ro}" -v oxide-native-gradle:/root/.gradle \
+  -v "oxide-cargo-${key:0:16}:/cache" -e CARGO_HOME=/cache \
+  -v "oxide-npm-${key:0:16}:/root/.npm" -e CI=1 -e EXPO_OFFLINE=1 \
+  "${flags[@]}" "$image" nice -n 10 bash -euo pipefail -c '
+    args=()
+    if [[ ${CARGO_NET_OFFLINE:-} == true ]]; then
+      args+=(--offline)
+    elif [[ ! -x $ANDROID_HOME/ndk/27.1.12297006/ndk-build ||
+            ! -f $ANDROID_HOME/platforms/android-37.0/android.jar ||
+            ! -x $ANDROID_HOME/build-tools/37.0.0/apksigner ||
+            ! -x $ANDROID_HOME/build-tools/36.0.0/aapt ||
+            ! -x $ANDROID_HOME/cmake/3.22.1/bin/cmake ]]; then
+      sdkmanager "ndk;27.1.12297006" "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" "cmake;3.22.1"
+    fi
+    # SDKと依存パッケージのキャッシュだけを再利用し、アプリを毎回作り直す。
+    cd /work
+    tar -C /source --exclude=./.git --exclude=./.expo --exclude=./node_modules \
+      --exclude=./ios --exclude=./target --exclude=./generated --exclude=./dist \
+      --exclude=./.oxide-apk.\* -cf - . | tar --no-same-owner -xf -
+    npm ci --ignore-scripts --no-audit --no-fund
+    cargo fetch --locked --target aarch64-linux-android --target x86_64-linux-android
+    export NODE_ENV=production
+    ./node_modules/.bin/expo prebuild --platform android --no-clean --no-install
+    cd android
+    ./gradlew "${args[@]}" --no-daemon --max-workers 1 -I /jobs.gradle \
+      -Dorg.gradle.jvmargs="-Xmx2400m -XX:MaxMetaspaceSize=900m -XX:ActiveProcessorCount=2" \
+      -PreactNativeDevServerIp=localhost -PreactNativeArchitectures=arm64-v8a,x86_64 :app:assembleRelease
+    apk=app/build/outputs/apk/release/app-release.apk
+    tools=$ANDROID_HOME/build-tools/37.0.0
+    "$tools/apksigner" verify "$apk"
+    "$tools/zipalign" -c -P 16 4 "$apk"
+    cmp /source/Cargo.lock ../Cargo.lock
+    cat "$apk" > /output.apk
+  ' &
+wait "$!"
+trap - HUP INT TERM
+test -s "$tmp"
+ln -T -- "$tmp" "$2"
+echo 'Test APK signed with the template debug key. Do not submit it to an app store.'
+sha256sum -- "$2"

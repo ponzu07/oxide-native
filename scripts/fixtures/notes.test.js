@@ -50,11 +50,13 @@ for (const platform of ['android', 'ios']) {
   test(platform + 'のメモに空行や絵文字を入力し、読む画面から再起動して続きを書く', async () => {
     const fields = new Map();
     const writes = [];
+    const paragraphs = [];
     let emit;
     let button;
     let focus;
     const fabric = {
       createNode(tag, name, root, props, handle) {
+        if (name === 'RCTText' && (props.numberOfLines || props.selectable)) paragraphs.push(handle);
         if (props.editable) fields.set(props.accessibilityLabel ?? props.placeholder, handle);
         if (props.accessibilityRole === 'button') button = handle;
         return {tag, handle};
@@ -108,6 +110,12 @@ for (const platform of ['android', 'ios']) {
     type('Body', lines + '書店');
     emit(read, 'topTouchEnd', tap);
     assert.equal(button.props.accessibilityLabel, 'Edit');
+    const [title, paragraph] = paragraphs;
+    assert.equal(title.props.numberOfLines, 2);
+    assert.equal(paragraph.props.selectable, true);
+    assert.equal(paragraph.children[0].props.text, lines + '書店');
+    assert.ok(!paragraph.props.numberOfLines);
+    assert.equal(paragraphs.length, 2);
     assert.equal(writes.length, 5);
     await open();
     assert.equal(fields.get('Title').value, '図書館');

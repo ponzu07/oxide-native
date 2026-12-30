@@ -15,14 +15,17 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.10 init my-app
+npx oxide-native@0.2.11 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
 npm start
 ```
 
-QRコードをExpo Goで開きます。+ボタンを押してから`src/lib.rs`の文字サイズを変更して保存すると、カウントを保ったまま数字の大きさが変わります。アプリを配布する前に`app.json`でAndroidとiOSの識別子を変更してください。
+QRコードをExpo Goで開きます。+ボタンを押してから`src/lib.rs`の文字サイズを変更して保存すると、カウントを保ったまま数字の大きさが変わります。
+
+最初のコマンドに`--app-id jp.example.notes`を付けると、AndroidとiOSに同じ識別子を設定できます。同名のアプリを1台で試すときは別々の識別子を使います。省略時は配布前に`app.json`の識別子を変更してください。
+
 作成したディレクトリで`npm test`を実行すると、端末を起動せずに`src/lib.rs`の処理をテストできます。
 
 最初のコマンドの末尾にオプションを付けると、別のアプリを作れます。
@@ -44,11 +47,26 @@ containers/expo init ../my-app
 containers/expo start ../my-app 192.168.1.20
 ```
 
-最初のコマンドに`--template form`を付けるとカード入力、`--template notes`を付けるとメモを作れます。PCとスマートフォンを信頼できる同じネットワークにつなぎ、`192.168.1.20`をPCのIPv4アドレスに変えてください。Expo GoでQRコードを開き、`../my-app/src/lib.rs`を編集します。Ctrl+Cで終了し、次回は2行目だけで起動できます。
+最初のコマンドに`--template form`を付けるとカード入力、`--template notes`を付けるとメモを作れます。`--app-id`も指定できます。PCとスマートフォンを信頼できる同じネットワークにつなぎ、`192.168.1.20`をPCのIPv4アドレスに変えてください。Expo GoでQRコードを開き、`../my-app/src/lib.rs`を編集します。Ctrl+Cで終了し、次回は2行目だけで起動できます。
 
 8081番を使っている場合は、起動コマンドの末尾に`--port 8082`を付けます。
 
 `containers/expo test ../my-app`で通信せずにビルドとテストをやり直せます。依存パッケージの導入を中断したときや保存先を移した後は、`containers/expo install ../my-app`で準備し直せます。
+
+</details>
+
+<details>
+<summary>PodmanでAndroidの試用APKを作る(x86_64 Linux)</summary>
+
+ひな形から作成し、依存パッケージを導入したアプリが対象です。リポジトリのルートで実行します。KVMは不要です。
+
+```sh
+containers/apk ../my-app ../my-app.apk
+```
+
+初回はAndroid SDKなどをダウンロードします。同じ場所で依存関係を変えずに作り直すときは、出力先を変えて`containers/apk ../my-app ../next.apk --offline`を実行できます。
+
+元のアプリは読み取り専用で開きます。`android/`があるアプリや既存の出力先は指定できません。APKはarm64とx86_64に対応し、ひな形のデバッグ用鍵で署名されます。ストアへの提出には使えません。
 
 </details>
 
@@ -94,10 +112,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.10
+npm install --save-exact oxide-native@0.2.11
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.10
+cargo add oxide-native@=0.2.11
 cargo add serde --features derive
 ```
 
@@ -130,6 +148,19 @@ identifier_input(&s.number, "会員番号", "例 0012-AB", Msg::Number)
 通常の入力欄にも`.accessibility_label("開始日")`で名前を付けられます。`.focus_next()`は画面の定義順に次の入力欄へ移り、最後の欄では編集を終えます。決定時に送信する欄には`.on_submit(Msg::Save)`を指定します。
 
 複数行のメモには`text_area(&state.note, "メモを入力", Msg::Note)`を使います。改行キーで行を追加でき、変更のたびに改行を含む全文を受け取ります。`.focus_next()`や`.on_submit(...)`を指定すると、改行キーの動作が切り替わります。
+
+### 長い文章を表示する
+
+[メモの閲覧画面](packages/oxide-native/scripts/template/notes.rs)では、見出しを2行に収め、本文を長押しでコピーできます。iOSでは本文全体をコピーします。
+
+```rust
+col([
+    text(&note.title).max_lines(2),
+    text(&note.body).selectable(),
+])
+```
+
+行数を制限しても元の文章は残ります。表示したくない情報はあらかじめ除いてください。
 
 ## カウンターを動かす
 
@@ -214,7 +245,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.9で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.10で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

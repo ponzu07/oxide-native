@@ -1,26 +1,23 @@
-# v0.2.10の確認項目
+# v0.2.11の確認項目
 
-[v0.2.9の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.9)
+[v0.2.10の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.10)
 
-## メモを編集する
+## 文章を表示する
 
-- [x] [入力欄の移動と複数行の編集](scripts/fixtures/notes.test.js)
-- [x] [画面キーボードでの改行と再起動後の追記](docs/assets/notes.mp4)
-- [x] 空行を含む7行のメモを再起動後に復元して追記
-- [x] [新しいメモの`npm test`で空行の復元を確認](packages/oxide-native/scripts/template/notes.rs)
+- [x] [見出しの行数と読み取り画面](scripts/fixtures/notes.test.js)
+- [x] Android16での170文字の見出しの2行表示
+- [x] Android16で本文の一部をコピーして入力欄に貼り付け
+- [x] iOSのExpo Goと通常版で20行のメモをコピーし、貼り付けと再起動後の全文を照合
 
-## 入力中に保存する
+## Catimaのメモ
 
-- [x] [下書き保存の有無と保存失敗後の再試行](packages/oxide-native/test/session.test.js)
-- [x] 既存の保存処理で下書き更新時の書き込みを省くこと
-- [x] [画面を作り直すときに保存先を読めない場合の本文の維持と追記](scripts/fixtures/notes.test.js)
-- [x] [保存失敗が続いた後の復帰時に最新の警告を1件だけ表示](packages/oxide-native/test/storage-alert.test.js)
+- [x] [空行と絵文字を含むCSVとZIPの復元](apps/catima/test/app.test.js)
+- [x] Android16で複数行のメモを編集して再起動
 
-## 編集と再読み込み
+## 試用APK
 
-- [x] [Node.jsの対応状況とアプリの大きさによる変換方法の選択](packages/oxide-native/test/convert.test.js)
-- [x] カウンター、ToDo、Catimaの生成結果の一致
-- [x] AndroidとiOSへの更新通知とコンパイル失敗後の再編集
+- [x] [日本語のディレクトリ名、既存ファイルの保護と失敗時の後片付け](containers/apk.test.mjs)
+- [x] 通常のビルドからオフラインで作ったAPKへの上書きと番号の再編集
 
 ## 継続して確認する項目
 

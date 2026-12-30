@@ -123,6 +123,11 @@ async function boot(
     type(label, ...values) {
       const node = field(label);
       const number = label === '会員番号' || label === 'バーコードの値';
+      const note = label === 'メモ';
+      if (note) {
+        assert.equal(node.props.multiline, true);
+        assert.equal(node.props.submitBehavior, 'newline');
+      }
       if (platform === 'ios') {
         assert.equal(node.name, node.props.multiline ? 'RCTMultilineTextInputView' : 'RCTSinglelineTextInputView');
         if (number) assert.equal(node.props.keyboardType, 'numbers-and-punctuation');

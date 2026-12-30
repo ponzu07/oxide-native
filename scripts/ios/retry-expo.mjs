@@ -8,6 +8,13 @@ const queryTimeout = failure + 'Failed to get matching snapshots: Timed out whil
 function canRetry(log) {
   const parts = log.split(open);
   const errors = log.match(/error:.*/g) ?? [];
+  if (parts.length === 1 && !errors.length) {
+    // テストが1件も始まらず、読み上げ用の情報を準備できなかった場合だけ再試行する。
+    if (/\bTest (?:Case|Suite) |\bt\s*=\s*\S+s\b/.test(log)) return false;
+    const failures = log.split('\n').filter(line => line.includes('encountered an error'));
+    return failures.length === 1 &&
+      /^\s*SmokeTests-Runner \(\d+\) encountered an error \(The test runner failed to initialize for UI testing\. \(Underlying Error: Timed out while loading Accessibility\.\)\)\s*$/.test(failures[0]);
+  }
   if (parts.length !== 2 || errors.length !== 1 || !parts[1].includes(errors[0])) return false;
   if (errors[0] !== launchTimeout && errors[0] !== queryTimeout) return false;
 

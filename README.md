@@ -15,14 +15,17 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.10 init my-app
+npx oxide-native@0.2.11 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
 npm start
 ```
 
-Open the QR code in Expo Go. Tap +, edit the font size in `src/lib.rs` and save. The count stays the same. Before distributing your app, replace both example identifiers in `app.json`.
+Open the QR code in Expo Go. Tap +, edit the font size in `src/lib.rs` and save. The count stays the same.
+
+Append `--app-id org.example.notes` to the first command to set the same ID for Android and iOS. Use distinct IDs to install two apps with the same name on one device. If you omit the flag, change both example identifiers in `app.json` before distribution.
+
 Run `npm test` in the new directory to check the Rust logic in `src/lib.rs` without a device or simulator.
 
 Add a template option to the first command to try a different app.
@@ -44,11 +47,26 @@ containers/expo init ../my-app
 containers/expo start ../my-app 192.168.1.20
 ```
 
-For the card form or notebook, append `--template form` or `--template notes` to the first command. Connect your phone and computer to the same trusted network and replace `192.168.1.20` with your computer's IPv4 address. Scan the QR code in Expo Go and edit `../my-app/src/lib.rs`. Press Ctrl+C to stop. Use the second command to start again.
+For the card form or notebook, append `--template form` or `--template notes` to the first command. You can combine either template with `--app-id`. Connect your phone and computer to the same trusted network and replace `192.168.1.20` with your computer's IPv4 address. Scan the QR code in Expo Go and edit `../my-app/src/lib.rs`. Press Ctrl+C to stop. Use the second command to start again.
 
 If port 8081 is busy, append `--port 8082` to the start command.
 
 Run `containers/expo test ../my-app` to rebuild and test offline. To resume an interrupted install or set up the cache after moving the app, run `containers/expo install ../my-app`.
+
+</details>
+
+<details>
+<summary>Build a test APK with Podman on x86_64 Linux</summary>
+
+After installing dependencies in a standalone template app, run this from the repository root. You can build without KVM.
+
+```sh
+containers/apk ../my-app ../my-app.apk
+```
+
+The first build downloads the Android SDK and build tools. To rebuild offline with the same dependencies and project path, choose a new output file and run `containers/apk ../my-app ../next.apk --offline`.
+
+The command mounts your app read-only. It stops if the app already has an `android/` directory or the output path exists. The APK includes arm64 and x86_64 libraries and uses the template’s debug key. Use it for testing only.
 
 </details>
 
@@ -92,10 +110,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.10
+npm install --save-exact oxide-native@0.2.11
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.10
+cargo add oxide-native@=0.2.11
 cargo add serde --features derive
 ```
 
@@ -128,6 +146,19 @@ Give each field a unique, stable label for screen readers and a separate hint fo
 You can also name a regular text input with `.accessibility_label("Start date")`. Use `.focus_next()` to move to the next input in view order. If there are no more inputs, editing ends. Use `.on_submit(Msg::Save)` on a field that submits the form.
 
 Use `text_area(&state.note, "Write a note", Msg::Note)` for multiline text. Each edit sends the entire string, including line breaks. Return inserts a newline unless you specify `.focus_next()` or `.on_submit(...)`.
+
+### Display long text
+
+The [notebook reader](packages/oxide-native/scripts/template/notes.rs) limits the title to two lines. Long-press the body to copy text. On iOS this copies the entire paragraph.
+
+```rust
+col([
+    text(&note.title).max_lines(2),
+    text(&note.body).selectable(),
+])
+```
+
+The full text stays in the view even when it spans more lines. Remove any private content before rendering.
 
 ## Run the counter
 
@@ -212,7 +243,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.9 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.10 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

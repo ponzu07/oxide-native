@@ -107,6 +107,13 @@ final class SmokeTests: XCTestCase {
             find("Read").tap()
             find("Edit")
             find("2028")
+            let preview = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "314")).firstMatch
+            XCTAssertTrue(preview.waitForExistence(timeout: 10), app.debugDescription)
+            preview.press(forDuration: 1)
+            let copy = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label IN %@", ["Copy", "コピー"])).firstMatch
+            XCTAssertTrue(copy.waitForExistence(timeout: 10), app.debugDescription)
+            copy.tap()
             app.terminate()
             try launch()
             find("Notebook", timeout: 120)
