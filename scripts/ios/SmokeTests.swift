@@ -26,6 +26,16 @@ final class SmokeTests: XCTestCase {
             return element
         }
 
+        func expectValue(_ text: String, in field: XCUIElement) {
+            // キーの送信後も途中の値が返ることがある。再入力せずに同じ欄の反映を待つ。
+            if field.value as? String != text {
+                let typed = NSPredicate(format: "value == %@", text)
+                let filled = XCTNSPredicateExpectation(predicate: typed, object: field)
+                wait(for: [filled], timeout: 15)
+            }
+            XCTAssertEqual(field.value as? String, text, app.debugDescription)
+        }
+
         var screenshotIndex = 0
         func attachScreenshot() {
             guard env["OXIDE_IOS_SCREENSHOTS"] != "0" else { return }
@@ -108,13 +118,13 @@ final class SmokeTests: XCTestCase {
 
             focusField()
             field.typeText("1")
-            XCTAssertEqual(field.value as? String, "1")
+            expectValue("1", in: field)
             find("追加").tap()
             find("1")
             find("1を編集").tap()
             find("保存")
             appendToField("2")
-            XCTAssertEqual(field.value as? String, "12")
+            expectValue("12", in: field)
             find("保存").tap()
             find("12")
             find("12を削除").tap()
@@ -125,16 +135,16 @@ final class SmokeTests: XCTestCase {
             for digit in "314159" {
                 field.typeText(String(digit))
                 title.append(digit)
-                XCTAssertEqual(field.value as? String, title)
+                expectValue(title, in: field)
             }
             submit()
             find(title)
             find(title + "を編集").tap()
             find("保存")
-            XCTAssertEqual(field.value as? String, title)
+            expectValue(title, in: field)
             appendToField("2")
             title += "2"
-            XCTAssertEqual(field.value as? String, title)
+            expectValue(title, in: field)
             submit()
             find(title)
             find(title + "を完了").tap()
@@ -167,7 +177,7 @@ final class SmokeTests: XCTestCase {
             for (index, task) in tasks.enumerated() {
                 focusField()
                 field.typeText(task)
-                XCTAssertEqual(field.value as? String, task)
+                expectValue(task, in: field)
                 if index == 0 { XCTAssertEqual(field.label, "新しいタスク") }
                 submit()
                 find("残り \(index + 1) 件")
@@ -226,7 +236,7 @@ final class SmokeTests: XCTestCase {
             tapWhenReady(expoGo ? "最初のカードを追加" : "＋ カードを追加")
             if !expoGo { find("PDFから読取") }
             let fields = [
-                (app.textViews, "店名またはカード名", "Bookshop"),
+                (app.textViews, "店名", "Bookshop"),
                 (app.textViews, "会員番号", "000314159"),
             ]
             func editorField(_ inputs: XCUIElementQuery, _ name: String) -> XCUIElement {
@@ -245,13 +255,7 @@ final class SmokeTests: XCTestCase {
                     XCTAssertTrue(focused.waitForExistence(timeout: 10))
                 }
                 field.typeText(value)
-                // 入力中に案内文が読み上げ名から外れる。入力した欄の値だけを待つ。
-                if field.value as? String != value {
-                    let typed = NSPredicate(format: "value == %@", value)
-                    let filled = XCTNSPredicateExpectation(predicate: typed, object: field)
-                    wait(for: [filled], timeout: 15)
-                }
-                XCTAssertEqual(field.value as? String, value, app.debugDescription)
+                expectValue(value, in: field)
             }
             find("バーコード形式    なし  ›").tap()
             find("QRコード").tap()

@@ -1,7 +1,8 @@
 'use strict';
 
-const {AppRegistry, AppState, Dimensions, Keyboard, Platform} = require('react-native');
+const {AppRegistry, AppState, BackHandler, Dimensions, Keyboard, Platform} = require('react-native');
 const {createRenderer} = require('./fabric');
+const {BACK} = require('./protocol');
 const {createSession} = require('./session');
 
 let entry;
@@ -34,6 +35,11 @@ function mount({rootTag}) {
   }, globalThis.nativeFabricUIManager, Platform.OS);
   active = {rootTag, session, renderer, subscriptions: []};
   session.start();
+
+  if (Platform.OS === 'android') {
+    active.subscriptions.push(BackHandler.addEventListener('hardwareBackPress', () =>
+      active.renderer === renderer && session.dispatch(0, BACK, 0, 0)));
+  }
 
   // 開発中は再読み込みで保存処理を後から追加できる。
   if (__DEV__ || entry.hasStorage) {

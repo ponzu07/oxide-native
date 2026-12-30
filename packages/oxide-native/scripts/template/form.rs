@@ -98,7 +98,12 @@ fn view(state: &State) -> View<Msg> {
                 .disabled(!state.ready()),
         ]
     };
-    scroll(content).stretch().gap(14.).padding(24.)
+    let screen = scroll(content).stretch().gap(14.).padding(24.);
+    if state.preview {
+        screen.on_back(Msg::Edit)
+    } else {
+        screen
+    }
 }
 
 oxide_native::app!(State, update, view);

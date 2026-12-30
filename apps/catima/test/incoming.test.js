@@ -60,7 +60,7 @@ test('他のアプリからの画像は新規カードに反映し、編集中�
   assert.equal(app.state().page, 'Editor');
   assert.equal(app.state().draft.cardid, '012345');
   assert.ok(!JSON.stringify(app.state()).includes(uri));
-  app.type('店名またはカード名', '入力中');
+  app.type('店名', '入力中');
   app.offer(incoming([file('application/pdf')]));
   await tick();
   assert.deepEqual(seen, [['image', uri]]);

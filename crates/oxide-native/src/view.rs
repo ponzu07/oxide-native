@@ -1,5 +1,5 @@
 /// 画面の要素を深さ優先で並べ、1から始まる通し番号で操作と更新の対象を指定する。
-pub struct View<M>(Vec<Node<M>>);
+pub struct View<M>(Vec<Node<M>>, Option<M>);
 
 struct Node<M> {
     kind: Kind<M>,
@@ -258,7 +258,7 @@ impl<M> Node<M> {
 
 impl<M> View<M> {
     fn new(kind: Kind<M>) -> Self {
-        Self(vec![Node::new(kind)])
+        Self(vec![Node::new(kind)], None)
     }
 
     fn group(kind: fn(usize) -> Kind<M>, children: impl IntoIterator<Item = Self>) -> Self {
@@ -271,7 +271,25 @@ impl<M> View<M> {
             count += 1;
         }
         nodes[0].kind = kind(count);
-        Self(nodes)
+        Self(nodes, None)
+    }
+
+    /// Androidの「戻る」でメッセージを送る。画面全体を返す最上位の要素に指定する。
+    /// 指定のない画面ではOSの標準動作に戻る。iOSでも使えるよう画面上の操作も用意する。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    /// #[derive(Clone)]
+    /// enum Msg { Edit }
+    /// let preview = col([text("プレビュー"), button("編集", Msg::Edit)]).on_back(Msg::Edit);
+    /// ```
+    pub fn on_back(mut self, message: M) -> Self {
+        self.1 = Some(message);
+        self
+    }
+
+    pub(crate) fn back_message(&self) -> Option<&M> {
+        self.1.as_ref()
     }
 
     /// [`input`]と[`identifier_input`]でキーボードの決定キーを押したときに送るメッセージ。

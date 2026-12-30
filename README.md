@@ -15,7 +15,7 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.8 init my-app
+npx oxide-native@0.2.9 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -25,39 +25,23 @@ npm start
 Open the QR code in Expo Go. Tap +, edit the font size in `src/lib.rs` and save. The count stays the same. Before distributing your app, replace both example identifiers in `app.json`.
 Run `npm test` in the new directory to check the Rust logic in `src/lib.rs` without a device or simulator.
 
-To try the [card form](packages/oxide-native/scripts/template/form.rs), use `npx oxide-native@0.2.8 init my-app --template form` for the first command. Tap Next to move from the card name to the number and note, then tap Done to preview the card.
+To try the [card form](packages/oxide-native/scripts/template/form.rs), use `npx oxide-native@0.2.9 init my-app --template form` for the first command. Tap Next to move from the card name to the number and note, then tap Done to preview the card.
 
 [Watch the form on Android, from typing to previewing and editing a card (19s MP4)](docs/assets/card-form.mp4?raw=true)
 
 <details>
-<summary>Create and preview the app with Podman on x86_64 Linux</summary>
+<summary>Create an app and open it in Expo Go with Podman on x86_64 Linux</summary>
 
-Run these commands from the repository root. Rust, Node.js and npm run in the container. Your source files stay in `../my-app`. Podman keeps Rust dependencies in the `oxide-my-app-cargo` volume for your next session.
-
-```sh
-podman build -f containers/Containerfile.expo -t localhost/oxide-native-expo containers
-mkdir ../my-app
-podman run --rm --init --cpus=2 --security-opt label=disable \
-  -v oxide-my-app-cargo:/cache -e CARGO_HOME=/cache \
-  -v "$PWD/../my-app:/work/my-app" -w /work/my-app \
-  localhost/oxide-native-expo nice -n 10 sh -ec '
-    npx --yes oxide-native@0.2.8 init .
-    npm install --ignore-scripts
-    npm run build:js
-    npx oxide-native doctor
-  '
-```
-
-Connect your phone and computer to the same trusted network. Replace `ip` with your computer’s IPv4 address. Open the QR code in Expo Go and press Ctrl+C to stop the server. To resume later, run just this block.
+Run these commands from the repository root. Rust and Node.js run inside the container. The first command builds the development image, creates your app, and runs its tests.
 
 ```sh
-ip=192.168.1.20
-podman run --rm --init -it --cpus=2 --security-opt label=disable \
-  -v oxide-my-app-cargo:/cache -e CARGO_HOME=/cache \
-  -v "$PWD/../my-app:/work/my-app" -w /work/my-app \
-  -p "$ip:8081:8081" -e EXPO_PACKAGER_PROXY_URL="http://$ip:8081" \
-  localhost/oxide-native-expo nice -n 10 ./node_modules/.bin/oxide-native start --max-workers 1
+containers/expo init ../my-app
+containers/expo start ../my-app 192.168.1.20
 ```
+
+Add `--template form` to the first command to try the card form. Connect your phone and computer to the same trusted network and replace `192.168.1.20` with your computer's IPv4 address. Scan the QR code in Expo Go and edit `../my-app/src/lib.rs`. Press Ctrl+C to stop. Use the second command to start again.
+
+Run `containers/expo test ../my-app` to rebuild and test offline. To resume an interrupted install or set up the cache after moving the app, run `containers/expo install ../my-app`.
 
 </details>
 
@@ -101,10 +85,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.8
+npm install --save-exact oxide-native@0.2.9
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.8
+cargo add oxide-native@=0.2.9
 cargo add serde --features derive
 ```
 
@@ -182,7 +166,7 @@ In the [same container](#run-the-counter), stop Metro with Ctrl+C, then run the 
 npm run todo -- --localhost --android --port 8081 --max-workers 1
 ```
 
-Use the on-screen button or the keyboard's Return key to add or edit a task. You can scroll through the list, filter by completion and undo the last deletion. Task titles and completion status survive restarts. Hot reload also preserves the draft, filter and last deleted task. If Android recreates the screen while the same app session is running, you can continue editing. Changes to the stored tasks take precedence.
+Use the on-screen button or the keyboard's Return key to add or edit a task. You can scroll through the list, filter by completion and undo the last deletion. Task titles and completion status survive restarts. On hot reload or when Android recreates the screen, ToDo checks for changes to the stored tasks. It loads the updated list if it changed. Otherwise it keeps your draft, current filter and last deleted task.
 
 Use `.on_submit(message)` on `input` or `identifier_input` to handle the keyboard’s Done action. In ToDo, pressing Return sends the same message as tapping the button.
 
@@ -197,6 +181,10 @@ ToDo groups tasks into pages of 100. Each page starts with 20 tasks. As you appr
 To switch storage locations during hot reload, pass the key used by your callbacks as the [storage adapter's `key`](packages/oxide-native/README.md#save-data-between-launches).
 
 See the [emulator tests](CONTRIBUTING.md#exercise-the-android-apps) to try both examples from the terminal.
+
+### Android Back
+
+Use `.on_back(Msg::Cancel)` on the root view to handle Back in Rust. In ToDo, Back cancels an edit, then clears the filter. Omit the handler to let Android handle Back. Keep an on-screen button for the same action on iOS.
 
 ### Accessible buttons in a list
 
@@ -213,7 +201,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.7 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.8 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

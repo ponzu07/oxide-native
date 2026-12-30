@@ -15,7 +15,7 @@ test('公開版でカードの登録、再起動、提示、残高、グルー�
   const db = {};
   const a = await boot(db);
   a.tap('＋ カードを追加');
-  a.type('店名またはカード名', '書店');
+  a.type('店名', '書店');
   a.type('会員番号', '00314159');
   a.tap('バーコード形式    なし  ›');
   a.tap('QRコード');
@@ -24,13 +24,14 @@ test('公開版でカードの登録、再起動、提示、残高、グルー�
   a.tap('追加');
   a.tap('保存');
   assert.equal(a.state().page, 'Detail');
+  assert.equal(JSON.parse(db.value).cards[0].balance, '0');
   a.tap('QRコード を表示');
   assert.match(a.image.uri, /^data:image\/png;base64,/);
   assert.equal(a.back(), true);
   assert.equal(a.image, undefined);
   a.tap('お気に入りに追加');
   a.tap('残高を変更');
-  a.type('0', '4.25');
+  a.type('増減する金額・ポイント', '4.25');
   a.tap('加算する');
   assert.deepEqual(Object.keys(JSON.parse(db.value)).sort(), ['cards', 'groups']);
   const b = await boot(db);
@@ -67,11 +68,11 @@ for (const platform of ['ios', 'android']) {
     const db = {};
     const app = await boot(db, undefined, {}, platform);
     app.tap('＋ カードを追加');
-    app.type('店名またはカード名', '図書');
+    app.type('店名', '図書');
     app.type('会員番号', '00031415');
     app.touch('保存', {
       beforeRelease() {
-        app.type('店名またはカード名', '図書館');
+        app.type('店名', '図書館');
         app.type('会員番号', '000314159');
       },
     });
@@ -88,7 +89,7 @@ for (const platform of ['ios', 'android']) {
     const db = {};
     const app = await boot(db, undefined, {}, platform);
     app.tap('＋ カードを追加');
-    app.type('店名またはカード名', 'Bookshop');
+    app.type('店名', 'Bookshop');
     app.type('会員番号', '0', '00', '0003', '000314159');
     app.type('バーコードの値', 'B', 'BK-', 'BK-000159');
     app.tap('バーコード形式    なし  ›');
@@ -109,7 +110,7 @@ test('iOS向けの入力欄と読み上げ操作で会員証を保存し、再�
   const db = {};
   const first = await boot(db, undefined, {}, 'ios');
   first.tap('＋ カードを追加');
-  first.type('店名またはカード名', 'Bookshop');
+  first.type('店名', 'Bookshop');
   first.type('会員番号', '000314159');
   first.tap('バーコード形式    なし  ›');
   first.tap('QRコード');
@@ -168,16 +169,16 @@ test('グループ名の入力直後に保存でき、入力エラーがある�
   app.tap('＋ カードを追加');
   app.tap('残高・期限・グループ');
   app.type('新しいグループ', '  休日  ');
-  app.type('ポイントなら空欄 / JPY', 'bad-code');
+  app.type('通貨コード', 'bad-code');
   app.tap('保存');
   assert.equal(app.state().options, false);
   assert.deepEqual(app.state().draft.groups, ['休日']);
-  app.type('店名またはカード名', '売店');
+  app.type('店名', '売店');
   app.type('会員番号', '0011');
   app.tap('保存');
   assert.equal(app.state().options, true);
   assert.equal(db.value, undefined);
-  app.type('ポイントなら空欄 / JPY', 'JPY');
+  app.type('通貨コード', 'JPY');
   app.type('新しいグループ', '近所');
   app.tap('保存');
   assert.deepEqual(JSON.parse(db.value).cards[0].groups, ['休日', '近所']);
@@ -193,7 +194,7 @@ test('番号の読み取りと検証で無効なバーコードを保存しな�
   a.tap('スキャン');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(a.state().draft.cardid, '012');
-  a.type('店名またはカード名', 'A');
+  a.type('店名', 'A');
   a.tap('保存');
   assert.equal(a.state().page, 'Editor');
   assert.match(a.state().notice, /13/);
@@ -210,7 +211,7 @@ test('読み取ったCodabarの両端は番号から外し、保存後も元の�
   await tick();
   assert.equal(app.state().draft.cardid, '001234');
   assert.equal(app.state().draft.barcodeid, 'B001234D');
-  app.type('店名またはカード名', '図書館');
+  app.type('店名', '図書館');
   app.tap('保存');
   app.tap('CODABAR を表示');
   const codes = await decode(Buffer.from(app.image.uri.split(',')[1], 'base64'));
@@ -222,7 +223,7 @@ test('保存失敗時は書き込まずに編集状態を維持する', async ()
   const db = {full: true};
   const a = await boot(db);
   a.tap('＋ カードを追加');
-  a.type('店名またはカード名', '試験');
+  a.type('店名', '試験');
   a.type('会員番号', '0001');
   a.tap('保存');
   assert.equal(a.state().page, 'Editor');
@@ -307,14 +308,14 @@ test('本家の日付を再起動後もミリ秒で維持し、編集した日�
   const again = await boot(db);
   again.tap('Book');
   again.tap('編集');
-  again.type('店名またはカード名', 'Library');
+  again.type('店名', 'Library');
   again.tap('保存');
   const load = () => decodeBackup(encodeBackup(JSON.parse(db.value))).cards[0];
   assert.equal(load().validfrom_ms, 1601510400);
   assert.equal(load().expiry_ms, 1618053234);
   again.tap('編集');
   again.tap('残高・期限・グループ');
-  again.type('YYYY-MM-DD', '1970-01-02');
+  again.type('有効開始日', '1970-01-02');
   again.tap('保存');
   assert.equal(load().validfrom, '1970-01-02');
   assert.equal(JSON.parse(db.value).cards[0].validfrom_ms, undefined);
@@ -358,7 +359,7 @@ test('保存できない端末でもカードを開いて提示でき、編集�
   assert.ok(app.image);
   app.back();
   app.tap('編集');
-  app.type('店名またはカード名', '更新した店名');
+  app.type('店名', '更新した店名');
   app.tap('保存');
   assert.equal(app.state().page, 'Editor');
   assert.equal(app.state().draft.store, '更新した店名');
@@ -385,7 +386,7 @@ test('提示できない形式も取り込み、その他のカードと一緒�
   app.tap('★ こもれび書店');
   assert.ok(!app.labels().includes('MAXICODE を表示'));
   app.tap('編集');
-  app.type('メモを入力', '移行後に追記');
+  app.type('メモ', '移行後に追記');
   app.tap('保存');
   const after = decodeBackup(encodeBackup(JSON.parse(db.value)));
   assert.equal(after.cards[0].note, '移行後に追記');
@@ -420,7 +421,7 @@ test('PDFの候補から選んだ番号だけを使い、読み込みを中止�
   app.tap('2ページ / CODE 128\n00022');
   assert.equal(app.state().draft.cardid, '00022');
   assert.equal(app.state().draft.barcodetype, 'CODE_128');
-  app.type('店名またはカード名', '書店');
+  app.type('店名', '書店');
   app.tap('PDFから読取');
   await tick();
   app.back();
@@ -445,7 +446,7 @@ test('選んだ写真から番号を読んでも、別のカードにせず下�
     return {type: 'Scanned', format: 'QR_CODE', value: 'QR123'};
   });
   app.tap('＋ カードを追加');
-  app.type('店名またはカード名', '映画館');
+  app.type('店名', '映画館');
   app.tap('写真・アイコン');
   app.tap('写真を選ぶ');
   await tick();
@@ -501,7 +502,7 @@ test('表示テーマを切り替えても編集中の値と提示するコー�
   const app = await boot(db);
   const light = app.background();
   app.tap('＋ カードを追加');
-  app.type('店名またはカード名', '書店');
+  app.type('店名', '書店');
   assert.ok(app.labels().includes('✓ 青緑'));
   db.dark = true;
   app.refresh();
@@ -576,7 +577,7 @@ test('写真を一時表示し、保存失敗後の再試行と再起動の後�
     return photo;
   });
   app.tap('＋ カードを追加');
-  app.type('店名またはカード名', '書店');
+  app.type('店名', '書店');
   app.type('会員番号', '001');
   app.tap('写真・アイコン');
   app.tap('裏面');
@@ -776,7 +777,7 @@ test('編集途中に共有リンクを読み取っても、キャンセル・�
   const db = {};
   const app = await boot(db, async () => ({type: 'Incoming', data: fixture()}));
   app.tap('＋ カードを追加');
-  app.type('店名またはカード名', '入力途中');
+  app.type('店名', '入力途中');
   for (const action of ['戻る', '取り込む']) {
     app.tap('スキャン');
     await tick();
@@ -791,7 +792,7 @@ test('編集途中に共有リンクを読み取っても、キャンセル・�
   app.tap('保存');
   assert.equal(JSON.parse(db.value).cards.length, 9);
   app.tap('編集');
-  app.type('メモを入力', 'メモ');
+  app.type('メモ', 'メモ');
   app.back();
   app.tap('破棄する');
   assert.equal(app.state().page, 'Detail');
@@ -868,7 +869,7 @@ test('Androidの共有では確認後だけ保存し、直前まで入力して�
   const app = await boot(db);
   const [first, second] = fixture().cards;
   app.tap('＋ カードを追加');
-  app.type('店名またはカード名', '入力途中');
+  app.type('店名', '入力途中');
   app.share(shareUrl(first, {share_note: true, share_balance: true}));
   assert.equal(app.state().page, 'Preview');
   assert.ok(app.labels().includes(first.cardid));
@@ -910,6 +911,62 @@ test('一覧の戻る操作は検索、絞り込みの順で解除する', async
   assert.equal(app.back(), false);
 });
 
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で英字入り会員番号とバーコードを区切りなしで検索し、元の値を保持する', async () => {
+    const wallet = fixture();
+    const card = wallet.cards[0];
+    card.cardid = 'Ab-000 123';
+    card.barcodeid = 'Z9-625-44';
+    const db = {value: JSON.stringify(wallet)};
+    const app = await boot(db, undefined, {}, platform);
+    const before = app.snapshots();
+    for (const text of ['ab000123', 'ａｂー０００１２３', 'Z962544', 'Z9–625―44']) {
+      app.type('店名・番号・メモを検索', text);
+      assert.ok(app.labels().includes('★ ' + card.store), text);
+    }
+    app.type('店名・番号・メモを検索', 'ab00123');
+    assert.ok(!app.labels().includes('★ ' + card.store));
+    assert.equal(app.snapshots(), before);
+    assert.deepEqual(JSON.parse(db.value), wallet);
+    app.type('店名・番号・メモを検索', 'z962544');
+    app.tap('★ ' + card.store);
+    assert.ok(app.labels().includes(card.cardid));
+    app.tap('QRコード を表示');
+    const [code] = await decode(Buffer.from(app.image.uri.split(',')[1], 'base64'));
+    assert.equal(code.text, card.barcodeid);
+    app.close();
+  });
+
+  test(platform + 'で半角カナと分離した濁点を検索でき、元のカードを保つ', async () => {
+    const wallet = fixture();
+    const card = wallet.cards[0];
+    card.store = 'ﾍﾞｰｶﾘｰ';
+    card.note = 'は\u309aんの予約 き゛ふと ふ゜りん';
+    card.groups = ['ｸﾞﾙｰﾌﾟ'];
+    wallet.groups.push(...card.groups);
+    const db = {value: JSON.stringify(wallet)};
+    const app = await boot(db, undefined, {}, platform);
+    const found = text => {
+      app.type('店名・番号・メモを検索', text);
+      return app.labels().includes('★ ' + card.store);
+    };
+    const before = app.snapshots();
+    assert.ok(!found('は'));
+    assert.ok(found('べーかりー ｸﾞﾙｰﾌﾟ パン'));
+    assert.ok(found('ヘ\u3099ーカリー ぐるーぷ ﾊﾟﾝ'));
+    assert.ok(found('へ゛ーかりー く゛るーふ゜ は゜ん'));
+    assert.ok(found('ギフト ﾌﾟﾘﾝ'));
+    assert.ok(!found('き'));
+    assert.ok(found('ふ'));
+    assert.ok(!found('ふりん'));
+    assert.ok(!found('へーかりー'));
+    assert.ok(!found('ばん'));
+    assert.equal(app.snapshots(), before);
+    assert.deepEqual(JSON.parse(db.value), wallet);
+    app.close();
+  });
+}
+
 test('メモの表記を揃えて連続検索し、編集後は新しい内容だけを検索する', async () => {
   const wallet = fixture();
   wallet.cards[0].note = 'メモ'.repeat(500) + 'カタカナ ＡＢＣ';
@@ -925,7 +982,7 @@ test('メモの表記を揃えて連続検索し、編集後は新しい内容�
   assert.ok(!('notes' in app.state()));
   app.tap(title);
   app.tap('編集');
-  app.type('メモを入力', 'ブルー ＸＹＺ');
+  app.type('メモ', 'ブルー ＸＹＺ');
   app.tap('保存');
   app.tap('戻る');
   search('かたかな');
@@ -981,7 +1038,7 @@ test('大量のカードはページ単位で表示し、一覧の外にある�
   app.tap('見本1000');
   assert.equal(app.state().query, '見本1000');
   app.tap('編集');
-  app.type('メモを入力', '保存テスト');
+  app.type('メモ', '保存テスト');
   db.full = true;
   app.tap('保存');
   assert.equal(app.state().draft.note, '保存テスト');
@@ -991,4 +1048,120 @@ test('大量のカードはページ単位で表示し、一覧の外にある�
   app.back();
   assert.equal(titles()[0], '見本0001');
   assert.equal(JSON.parse(db.value).cards[999].note, '保存テスト');
+});
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で決定キーを使い会員番号と2つの日付を入力し、グループを追加する', async () => {
+    const db = {};
+    const app = await boot(db, undefined, {pdf: true}, platform);
+    app.tap('最初のカードを追加');
+    app.type('店名', '図書館');
+    assert.equal(app.enter('店名'), '会員番号');
+    app.type('会員番号', '000314159');
+    assert.equal(app.enter('会員番号'), 'バーコードの値');
+    assert.equal(app.enter('バーコードの値'), 'メモ');
+    app.type('メモ', '貸出用');
+    app.tap('残高・期限・グループ');
+    assert.equal(app.state().draft.balance, '');
+    app.type('残高', '28');
+    assert.equal(app.enter('残高'), '通貨コード');
+    app.type('通貨コード', 'JPY');
+    assert.equal(app.enter('通貨コード'), '有効開始日');
+    app.type('有効開始日', '2028-02-29');
+    assert.equal(app.enter('有効開始日'), '有効期限');
+    app.type('有効期限', '2029-02-28');
+    assert.equal(app.enter('有効期限'), '新しいグループ');
+    app.type('新しいグループ', ' 仕事 ');
+    assert.equal(app.enter('新しいグループ'), undefined);
+    assert.deepEqual(app.state().draft.groups, ['仕事']);
+    assert.equal(db.value, undefined);
+    app.tap('保存');
+    const card = JSON.parse(db.value).cards[0];
+    assert.equal(card.store, '図書館');
+    assert.equal(card.cardid, '000314159');
+    assert.equal(card.note, '貸出用');
+    assert.equal(card.balance, '28');
+    assert.equal(card.balancetype, 'JPY');
+    assert.equal(card.validfrom, '2028-02-29');
+    assert.equal(card.expiry, '2029-02-28');
+    assert.deepEqual(card.groups, ['仕事']);
+    app.tap('編集');
+    assert.equal(app.state().draft.balance, '28');
+    app.back();
+    assert.equal(app.state().page, 'Detail');
+    app.close();
+  });
+}
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'の画面再作成で確定前の会員番号、写真と入力内容を引き継ぐ', async () => {
+    const db = {};
+    const photo = makePhoto('DRAFT');
+    const launch = prior => boot(db, async () => photo, {}, platform, prior?.close());
+    const first = await launch();
+    first.tap('＋ カードを追加');
+    first.type('店名', '駅の書店');
+    first.type('会員番号', '0', '001', '0001213');
+    const second = await launch(first);
+    assert.equal(second.state().page, 'Editor');
+    assert.equal(second.state().draft.cardid, '0001213');
+    second.tap('写真・アイコン');
+    second.tap('写真を選ぶ');
+    await tick();
+    const uri = second.image.uri;
+    db.wide = true;
+    const third = await launch(second);
+    assert.equal(third.state().wide, true);
+    assert.equal(third.image.uri, uri);
+    assert.equal(db.value, undefined);
+    assert.equal(db.images, undefined);
+    third.tap('閉じる');
+    third.tap('編集に戻る');
+    third.tap('保存');
+    assert.deepEqual(db.images, photo.images);
+    const card = JSON.parse(db.value).cards[0];
+    assert.equal(card.store, '駅の書店');
+    assert.equal(card.cardid, '0001213');
+    assert.deepEqual(card.photos, {front: photo.key});
+  });
+}
+
+test('画面再作成で一覧の検索を引き継ぎ、保存されている一覧が変わったら読み直す', async () => {
+  const db = {value: JSON.stringify(fixture())};
+  const first = await boot(db);
+  first.tap('お気に入り');
+  first.type('店名・番号・メモを検索', '書店');
+  const next = await boot(db, undefined, {}, 'android', first.close());
+  assert.equal(next.state().query, '書店');
+  assert.equal(next.state().starred, true);
+  next.tap('★ こもれび書店');
+  next.tap('編集');
+  next.type('会員番号', '1245');
+  db.value = '{"cards":[],"groups":[]}';
+  const last = await boot(db, undefined, {}, 'android', next.close());
+  assert.equal(last.state().page, 'Home');
+  assert.equal(last.state().wallet.cards.length, 0);
+  assert.equal(db.value, '{"cards":[],"groups":[]}');
+});
+
+test('写真の選択中に画面を作り直したら以前の結果を破棄し、選択を繰り返さない', async () => {
+  const db = {};
+  let finish;
+  let count = 0;
+  const pick = () => new Promise(resolve => { count++; finish = resolve; });
+  const app = await boot(db, pick);
+  app.tap('＋ カードを追加');
+  app.type('店名', '駅の書店');
+  app.tap('写真・アイコン');
+  app.tap('写真を選ぶ');
+  await tick();
+  const next = await boot(db, pick, {}, 'android', app.close());
+  finish(makePhoto('LATE'));
+  await tick();
+  assert.equal(count, 1);
+  assert.equal(next.state().page, 'Photos');
+  assert.equal(next.state().draft.store, '駅の書店');
+  assert.equal(next.image, undefined);
+  assert.equal(db.images, undefined);
+  assert.equal(db.value, undefined);
 });

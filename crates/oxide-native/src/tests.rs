@@ -1,6 +1,61 @@
 use crate::{prelude::*, runtime};
 
 #[test]
+fn back_applies_only_the_root_message_even_when_the_picture_stays_the_same() {
+    let mut app = runtime::<u32, _, (), _>(
+        |state, msg| *state = msg,
+        |state| {
+            let screen = col([button("Edit", 8).on_back(9)]);
+            if *state == 0 {
+                screen.on_back(1)
+            } else {
+                screen
+            }
+        },
+        None,
+    );
+    assert_eq!(app.event(0, 8, 0., 0.), 0);
+    app.start();
+    assert_eq!(app.event(1, 8, 0., 0.), 0);
+    app.event(2, 0, 6., 2.);
+    assert_eq!(app.event(0, 8, 0., 0.), 1);
+    assert_eq!(app.output(), [8.]);
+    app.event(2, 2, 6., 2.);
+    assert_eq!(app.event(0, 8, 0., 0.), 0);
+    app.save();
+    assert_eq!(app.state(), b"1");
+}
+
+#[test]
+fn back_uses_the_last_character_of_a_draft() {
+    #[derive(Clone)]
+    enum Msg {
+        Type(String),
+        Leave(String),
+    }
+    let mut app = runtime::<String, _, (), _>(
+        |state, msg| match msg {
+            Msg::Type(text) => {
+                *state = text;
+                Update::Draft
+            }
+            Msg::Leave(text) => {
+                *state = format!("!{text}");
+                Update::ViewOnly
+            }
+        },
+        |value| input(value, "", Msg::Type).on_back(Msg::Leave(value.clone())),
+        None,
+    );
+    app.start();
+    app.input(3).copy_from_slice("本".as_bytes());
+    app.change(1, 3);
+    assert_eq!(app.output(), [4.]);
+    app.event(0, 8, 0., 0.);
+    assert_eq!(app.output(), [4., 3., 1., 2., 33., '本' as u32 as f64]);
+}
+
+#[test]
 fn remount_renders_current_state_and_cancels_the_old_press() {
     let mut app = runtime::<u32, _, (), _>(
         |value, next| *value = next,

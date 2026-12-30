@@ -40,7 +40,7 @@ On Android 16, allow three CPUs for the container to reduce startup delays. Wait
   podman exec oxide-native-dev nice -n 10 node examples/todo/test/android.mjs
   ```
 
-  Add `--submit` to add and edit tasks with Enter. On a test emulator running the APK, add `--display` to verify that unsaved input survives changes to font size and display density. The test restores both settings.
+  Add `--submit` to add and edit tasks with Enter. Use `--back` to cancel editing and clear a filter with Android Back. On a test emulator running the APK, add `--display` to verify that unsaved input survives changes to font size and display density. The test restores both settings.
 
   Use an empty ToDo list on a test emulator and the release APK built in the same checkout. The test sends the final characters of a Japanese task while Add or Save is pressed. It checks keyboard and accessibility focus when toggling completion, and keyboard focus when a filter empties or restores the list. It also covers composition, emoji, keyboard submission, editing after a restart and scrolling to the 21st task.
 
@@ -123,7 +123,7 @@ bash scripts/test-ios.sh catima expo-go
 
 Start with an empty ToDo list and an empty Catima wallet. XCUITest checks the counter buttons, task persistence and QR code presentation after restarting Catima.
 
-Local runs attach screenshots to the test results under `target/ios/`. Set `OXIDE_IOS_SCREENSHOTS=0` to skip them or `OXIDE_IOS_SCREENSHOTS=export` to extract the PNGs. Pull requests keep the release screenshots for one day in the iOS workflow's artifacts.
+Local runs attach screenshots to the test results under `target/ios/`. Set `OXIDE_IOS_SCREENSHOTS=0` to skip them or `OXIDE_IOS_SCREENSHOTS=export` to extract the PNGs and verify the QR code in the Catima presentation screenshot. Pull requests keep the release screenshots for one day in the iOS workflow's artifacts.
 
 On pull requests, the iOS workflow installs the npm package and crate built from the proposed changes into Catima. On `main` it uses Catima's pinned releases.
 
