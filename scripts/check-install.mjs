@@ -139,6 +139,23 @@ serde = { version = "1", features = ["derive"] }
     run('node', '--test', 'test/converted.test.js');
     checkPrebuild(cwd);
 
+    // 日英の入力例をアプリに組み込み、イベントを受け取れる型か確認する。
+    for (const file of ['README.md', 'README.ja.md']) {
+      const blocks = readFileSync(file, 'utf8').matchAll(/^```rust\r?\n([\s\S]*?)^```\r?$/gm);
+      const sample = [...blocks].find(([, code]) => code.includes('fn shops('));
+      assert.ok(sample, `${file}に店舗の入力例がありません`);
+      write('src/lib.rs', `use oxide_native::prelude::*;
+${sample[1]}
+type Shops = [String; 2];
+fn view(names: &Shops) -> View<(usize, Edit)> { shops(names) }
+fn update(names: &mut Shops, (index, action): (usize, Edit)) {
+    if let Edit::Type(name) = action { names[index] = name; }
+}
+oxide_native::app!(Shops, update, view);
+`);
+      run('cargo', 'check', '--lib', '--locked', '--target', 'wasm32-unknown-unknown');
+    }
+
     // 同じ配布物で、通常の欄と装飾の有無が異なる番号欄を一緒に描画する。
     cpSync('scripts/fixtures/identifiers.rs', join(cwd, 'src/lib.rs'));
     cpSync('scripts/fixtures/identifiers.test.js', join(cwd, 'test/identifiers.test.js'));

@@ -16,7 +16,7 @@ enum Kind<M> {
         value: String,
         placeholder: String,
         field: Field,
-        changed: fn(String) -> M,
+        changed: Box<dyn Fn(String) -> M + Send + Sync>,
         submit: Submit<M>,
     },
 }
@@ -154,16 +154,27 @@ pub fn button<M>(label: impl ToString, message: M) -> View<M> {
 }
 
 /// 1行の入力欄。編集のたびに欄全体の文字列をメッセージに変換する。
+/// 同じ入力欄を並べるときは、行を識別する値をクロージャに持たせられる。
+///
+/// ```
+/// use oxide_native::prelude::*;
+///
+/// let names = ["本店", "支店"];
+/// let form = col(names.iter().enumerate().map(|(i, name)| {
+///     input(name, "店名", move |value| (i, value))
+///         .accessibility_label(format!("店舗{}の名前", i + 1))
+/// }));
+/// ```
 pub fn input<M>(
     value: impl ToString,
     placeholder: impl ToString,
-    changed: fn(String) -> M,
+    changed: impl Fn(String) -> M + Send + Sync + 'static,
 ) -> View<M> {
     View::new(Kind::Input {
         value: value.to_string(),
         placeholder: placeholder.to_string(),
         field: Field::Text,
-        changed,
+        changed: Box::new(changed),
         submit: Submit::Blur,
     })
 }
@@ -178,14 +189,14 @@ pub fn input<M>(
 pub fn text_area<M>(
     value: impl ToString,
     placeholder: impl ToString,
-    changed: fn(String) -> M,
+    changed: impl Fn(String) -> M + Send + Sync + 'static,
 ) -> View<M> {
     let placeholder = placeholder.to_string();
     View::new(Kind::Input {
         value: value.to_string(),
         field: Field::Multiline(placeholder.clone()),
         placeholder,
-        changed,
+        changed: Box::new(changed),
         submit: Submit::Blur,
     })
 }
@@ -205,13 +216,13 @@ pub fn identifier_input<M>(
     value: impl ToString,
     label: impl ToString,
     placeholder: impl ToString,
-    changed: fn(String) -> M,
+    changed: impl Fn(String) -> M + Send + Sync + 'static,
 ) -> View<M> {
     View::new(Kind::Input {
         value: value.to_string(),
         placeholder: placeholder.to_string(),
         field: Field::Identifier(label.to_string()),
-        changed,
+        changed: Box::new(changed),
         submit: Submit::Blur,
     })
 }
@@ -310,6 +321,64 @@ impl<M> View<M> {
         }
         nodes[0].kind = kind(count);
         Self(nodes, None)
+    }
+
+    /// 部品ごとのメッセージを親画面のメッセージに変換する。
+    /// ボタンや決定キーの値は画面を作るときに変換し、入力内容は編集のたびに変換する。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    ///
+    /// enum Action { Rename(String), Save }
+    /// enum Msg { Shop(u32, Action) }
+    ///
+    /// fn editor(name: &str) -> View<Action> {
+    ///     input(name, "店名", Action::Rename).on_submit(Action::Save)
+    /// }
+    ///
+    /// let id = 42;
+    /// let page = editor("本店").map(move |action| Msg::Shop(id, action));
+    /// ```
+    pub fn map<N>(self, convert: impl Fn(M) -> N + Clone + Send + Sync + 'static) -> View<N>
+    where
+        M: 'static,
+    {
+        let nodes = self
+            .0
+            .into_iter()
+            .map(|Node { kind, style }| {
+                let kind = match kind {
+                    Kind::Column(n) => Kind::Column(n),
+                    Kind::Row(n) => Kind::Row(n),
+                    Kind::Scroll(n, key, end) => Kind::Scroll(n, key, end.map(&convert)),
+                    Kind::Text(value, options) => Kind::Text(value, options),
+                    Kind::Button(label, msg, options) => Kind::Button(label, convert(msg), options),
+                    Kind::Input {
+                        value,
+                        placeholder,
+                        field,
+                        changed,
+                        submit,
+                    } => {
+                        let convert = convert.clone();
+                        let submit = match submit {
+                            Submit::Blur => Submit::Blur,
+                            Submit::Next => Submit::Next,
+                            Submit::Message(msg) => Submit::Message(convert(msg)),
+                        };
+                        Kind::Input {
+                            value,
+                            placeholder,
+                            field,
+                            changed: Box::new(move |value| convert(changed(value))),
+                            submit,
+                        }
+                    }
+                };
+                Node { kind, style }
+            })
+            .collect();
+        View(nodes, self.1.map(convert))
     }
 
     /// Androidの「戻る」でメッセージを送る。画面全体を返す最上位の要素に指定する。

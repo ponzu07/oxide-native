@@ -36,6 +36,16 @@ final class SmokeTests: XCTestCase {
             XCTAssertEqual(field.value as? String, text, app.debugDescription)
         }
 
+        func copyText(startingWith prefix: String) {
+            let preview = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+            XCTAssertTrue(preview.waitForExistence(timeout: 10), app.debugDescription)
+            preview.press(forDuration: 1)
+            let copy = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label IN %@", ["Copy", "コピー"])).firstMatch
+            XCTAssertTrue(copy.waitForExistence(timeout: 10), app.debugDescription)
+            copy.tap()
+        }
+
         var screenshotIndex = 0
         func attachScreenshot() {
             guard env["OXIDE_IOS_SCREENSHOTS"] != "0" else { return }
@@ -107,13 +117,7 @@ final class SmokeTests: XCTestCase {
             find("Read").tap()
             find("Edit")
             find("2028")
-            let preview = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "314")).firstMatch
-            XCTAssertTrue(preview.waitForExistence(timeout: 10), app.debugDescription)
-            preview.press(forDuration: 1)
-            let copy = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "label IN %@", ["Copy", "コピー"])).firstMatch
-            XCTAssertTrue(copy.waitForExistence(timeout: 10), app.debugDescription)
-            copy.tap()
+            copyText(startingWith: "314")
             app.terminate()
             try launch()
             find("Notebook", timeout: 120)
@@ -267,22 +271,25 @@ final class SmokeTests: XCTestCase {
             find("＋ カードを追加")
             // 一覧内と画面下部の両方の入口を試す。
             tapWhenReady(expoGo ? "最初のカードを追加" : "＋ カードを追加")
+            find("カードを追加")
             if !expoGo { find("PDFから読取") }
             let fields = [
-                (app.textViews, "店名", "Bookshop"),
-                (app.textViews, "会員番号", "000314159"),
+                (["店名", "店名 店名またはカード名"], "Bookshop"),
+                (["会員番号", "会員番号 例 0012-AB"], "000314159"),
+                (["メモ", "メモ メモを入力"], "246\n\n810"),
             ]
-            func editorField(_ inputs: XCUIElementQuery, _ name: String) -> XCUIElement {
-                let field = inputs.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            // 検索欄も「店名」で始まる。入力例の有無に合わせて名前全体を照合する。
+            func editorField(_ labels: [String]) -> XCUIElement {
+                let field = app.textViews.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
                 XCTAssertTrue(field.waitForExistence(timeout: 15), app.debugDescription)
                 return field
             }
-            for (inputs, name, value) in fields {
-                let field = editorField(inputs, name)
+            for (labels, value) in fields {
+                let field = editorField(labels)
                 field.tap()
                 // 直前の入力欄にフォーカスが残っている間は次の文字を送らない。
-                let focus = NSPredicate(format: "label BEGINSWITH %@ AND hasKeyboardFocus == 1", name)
-                let focused = inputs.matching(focus).firstMatch
+                let focus = NSPredicate(format: "label IN %@ AND hasKeyboardFocus == 1", labels)
+                let focused = app.textViews.matching(focus).firstMatch
                 if !focused.waitForExistence(timeout: 10) {
                     field.tap()
                     XCTAssertTrue(focused.waitForExistence(timeout: 10))
@@ -292,8 +299,8 @@ final class SmokeTests: XCTestCase {
             }
             find("バーコード形式    なし  ›").tap()
             find("QRコード").tap()
-            for (inputs, name, value) in fields {
-                XCTAssertEqual(editorField(inputs, name).value as? String, value)
+            for (labels, value) in fields {
+                XCTAssertEqual(editorField(labels).value as? String, value)
             }
             find("保存").tap()
             find("000314159")
@@ -302,6 +309,7 @@ final class SmokeTests: XCTestCase {
             app.terminate()
             try launch()
             tapWhenReady("★ Bookshop", timeout: 120)
+            copyText(startingWith: "246")
             tapWhenReady("QRコード を表示")
             let barcode = find("提示用バーコード")
             find("000314159")

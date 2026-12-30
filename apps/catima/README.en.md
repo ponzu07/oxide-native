@@ -2,7 +2,7 @@
 
 **English** | [日本語](README.md)
 
-This unofficial [Catima](https://github.com/CatimaLoyalty/Android) port stores loyalty cards, balances and photos on your phone. The app uses the published npm and crates.io packages for [oxide-native 0.2.10](../../README.md). Its interface is in Japanese.
+This unofficial [Catima](https://github.com/CatimaLoyalty/Android) port stores loyalty cards, balances and photos on your phone. The app uses the published npm and crates.io packages for [oxide-native 0.2.11](../../README.md). Its interface is in Japanese.
 
 [Android demo (34s MP4)](docs/demo.mp4?raw=true) | [Filter cards and show a QR code in landscape (18s MP4)](docs/demo-wide.mp4?raw=true)
 
@@ -31,7 +31,7 @@ adb -e push test/demo.csv test/demo.pdf /sdcard/Download/
 
 For iOS, follow the [Mac setup](../../README.md#run-on-ios) and run `npm ci` and `npm run ios` in this directory.
 
-Use Next on the keyboard to move between fields. In the note field, Return starts a new line. Backups preserve blank lines.
+Use Next on the keyboard to move between fields. In the note field, Return starts a new line. Backups preserve blank lines. Touch and hold the note on the card detail screen to copy selected text on Android or the whole note on iOS.
 
 ## Backups and sharing
 
@@ -69,7 +69,7 @@ Rust drives [navigation](src/lib.rs), [layout](src/ui.rs) and [card management](
 Run `npm run check` in this directory. Follow the [Android module checks](README.md#開発) for Kotlin changes. With an empty wallet on the emulator, run the matching UI test.
 
 ```sh
-node test/android.mjs --share --files --photos --codes --pdf --rotate --formats
+node test/android.mjs --share --files --photos --codes --pdf --rotate --formats --keyboard
 ```
 
 On the Android APK, `--files` also opens a [sample exported by Catima v2.46.1](test/demo-protected.zip). It contains 14 fictional cards, three groups and three images. The sample password is `StorySample26`.

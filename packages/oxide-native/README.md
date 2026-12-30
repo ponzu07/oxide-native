@@ -7,7 +7,7 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 Start in a new or empty directory with Node.js, npm and rustup installed.
 
 ```sh
-npx oxide-native@0.2.11 init my-app
+npx oxide-native@0.2.12 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -20,7 +20,7 @@ Add `--app-id org.example.notes` to `init` to set the Android application ID and
 
 Run `npm test` in the new directory to try the Rust test in `src/lib.rs`. No device or simulator is required.
 
-For a three-field form with keyboard navigation, use `npx oxide-native@0.2.11 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
+For a three-field form with keyboard navigation, use `npx oxide-native@0.2.12 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
 
 Use `--template notes` for a [multiline editor](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.rs) that saves the title and body on the device with [Expo SQLite](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.js).
 
@@ -31,8 +31,8 @@ In the reader, `text(&note.title).max_lines(2)` limits the heading to two lines.
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.11
-cargo add oxide-native@=0.2.11
+npm install --save-exact oxide-native@0.2.12
+cargo add oxide-native@=0.2.12
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.

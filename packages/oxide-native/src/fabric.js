@@ -120,6 +120,11 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       return;
     }
     if (target && tree.inputs.get(target.id) === target) {
+      if (type === 'topLayout' && target.waitForLayout) {
+        target.waitForLayout = false;
+        fabric.setNativeProps(target.node, {scrollEnabled: true, onLayout: false});
+        return;
+      }
       if (!ios && type === 'topTouchEnd') {
         fabric.dispatchCommand(target.node, 'focus', []);
         return;
@@ -345,6 +350,12 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           item.eventCount = 0;
           initial = {...props, text: value, mostRecentEventCount: 0};
           if (ios) updateInputLabel(item, initial);
+          // iOSで高さが決まる前に長文をスクロールすると、先頭行の上端が欠ける。
+          if (ios && kind === TEXT_AREA && value && fabric.setNativeProps) {
+            initial.scrollEnabled = false;
+            initial.onLayout = true;
+            item.waitForLayout = true;
+          }
         }
         item.node = fabric.createNode(nextTag, name, rootTag, initial, item);
         nextTag += 2;

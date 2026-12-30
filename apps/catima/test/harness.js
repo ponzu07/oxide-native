@@ -140,6 +140,7 @@ async function boot(
     },
     state: () => JSON.parse(engine.store()),
     snapshots: () => snapshots,
+    selectableText: () => nodes(screen).filter(n => n.props.selectable).map(n => n.children[0].props.text),
     labels: () =>
       nodes(screen)
         .flatMap(n => [n.props.text, n.props.accessibilityLabel])

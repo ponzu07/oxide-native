@@ -1,23 +1,25 @@
-# v0.2.11の確認項目
+# v0.2.12の確認項目
 
-[v0.2.10の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.10)
+[v0.2.11の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.11)
 
-## 文章を表示する
+## 入力欄の使い回し
 
-- [x] [見出しの行数と読み取り画面](scripts/fixtures/notes.test.js)
-- [x] Android16での170文字の見出しの2行表示
-- [x] Android16で本文の一部をコピーして入力欄に貼り付け
-- [x] iOSのExpo Goと通常版で20行のメモをコピーし、貼り付けと再起動後の全文を照合
+- [x] [1つの部品を使った会員番号と商品コードの入力](scripts/fixtures/identifiers.rs)
+- [x] [入力と決定キーの宛先、複数の部品を組み合わせたときの操作](crates/oxide-native/src/tests.rs)
+- [x] [AndroidとiOS向けの変換後の入力値と消去ボタン](scripts/fixtures/identifiers.test.js)
 
-## Catimaのメモ
+## 会員証のメモ
 
-- [x] [空行と絵文字を含むCSVとZIPの復元](apps/catima/test/app.test.js)
-- [x] Android16で複数行のメモを編集して再起動
+- [x] [取り込み直後と再起動後の選択範囲](apps/catima/test/app.test.js)
+- [x] [Android16での長押し、コピー、貼り付けと変更の破棄](apps/catima/test/android.mjs)
 
-## 試用APK
+## iPhoneでの長文
 
-- [x] [日本語のディレクトリ名、既存ファイルの保護と失敗時の後片付け](containers/apk.test.mjs)
-- [x] 通常のビルドからオフラインで作ったAPKへの上書きと番号の再編集
+- [x] [保存済みの本文を表示した直後の入力とスクロール](packages/oxide-native/test/fabric.test.js)
+
+## 動的な一覧
+
+- [ ] 先頭に行を挿入したときのカーソルと入力先の維持
 
 ## 継続して確認する項目
 

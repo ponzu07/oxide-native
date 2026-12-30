@@ -578,6 +578,7 @@ impl Theme {
         if !c.note.is_empty() {
             rows.push(
                 self.label(&c.note)
+                    .selectable()
                     .padding(12.)
                     .background(self.soft)
                     .radius(14.),

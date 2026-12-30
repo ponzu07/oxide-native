@@ -677,6 +677,36 @@ async function checkCameraRotation(id) {
   console.log('横向きでスキャンした番号とQR形式を縦向きでも保持');
 }
 
+async function checkMemo(memo) {
+  const note = await find(memo);
+  if (sdk >= 36) {
+    const [left, top, , bottom] = note.bounds.match(/-?\d+/g).map(Number);
+    // 空行を含む3行分の高さから、1行目のBooksを長押しする位置を決める。
+    const x = left + Math.round((bottom - top) * 0.4);
+    const y = top + Math.round((bottom - top) * 0.24);
+    shell('input', 'swipe', x, y, x, y, 950);
+    await wait(650);
+    shell('input', 'keyevent', 'KEYCODE_COPY');
+    await wait(650);
+  }
+  await press('編集');
+  const editor = await find(memo, 5, isInput);
+  if (sdk < 36) {
+    await press('戻る');
+    return;
+  }
+  shell('input', 'tap', editor.x, editor.y);
+  await find(memo, 5, n => isInput(n) && n.focused === 'true');
+  shell('input', 'keycombination', 'KEYCODE_CTRL_LEFT', 'KEYCODE_MOVE_END');
+  shell('input', 'keyevent', 'KEYCODE_PASTE');
+  await find(memo + 'Books', 5, isInput);
+  if (/mInputShown=true/.test(shell('dumpsys', 'input_method'))) shell('input', 'keyevent', 'KEYCODE_BACK');
+  await press('戻る');
+  await press('破棄する');
+  await find(memo);
+  console.log('会員証のメモからBooksをコピーして貼り付け、変更を破棄した後も元の空行を維持');
+}
+
 async function checkKeyboard() {
   const memo = 'Books\n\nFriday';
   async function enterFields(entries) {
@@ -713,10 +743,7 @@ async function checkKeyboard() {
   await find('28 JPY');
   await restart();
   await press('Library');
-  await find(memo);
-  await press('編集');
-  await find(memo, 5, isInput);
-  await press('戻る');
+  await checkMemo(memo);
   await press('削除');
   await press('削除する');
   await find('最初のカードを追加');
