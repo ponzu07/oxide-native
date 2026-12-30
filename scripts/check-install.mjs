@@ -146,6 +146,7 @@ serde = { version = "1", features = ["derive"] }
     run('node', '--test', 'test/identifiers.test.js');
     checkStarter(root, cli, output, tarball, lock);
     checkStarter(root, cli, output, tarball, lock, 'form');
+    checkStarter(root, cli, output, tarball, lock, 'notes');
     checkCatima(root, output, tarball);
   } finally {
     rmSync(root, {recursive: true, force: true});

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 2 || ( $2 != counter && $2 != todo && $2 != catima && $2 != form ) ]]; then
-  echo "Usage: $0 <simulator-udid> <counter|todo|catima|form>" >&2
+if [[ $# != 2 || ( $2 != counter && $2 != todo && $2 != catima && $2 != form && $2 != notes ) ]]; then
+  echo "Usage: $0 <simulator-udid> <counter|todo|catima|form|notes>" >&2
   exit 2
 fi
 
@@ -22,6 +22,7 @@ set -m
 project=(-w "examples/$example")
 if [[ $example == catima ]]; then project=(--prefix apps/catima); fi
 if [[ $example == form ]]; then project=(--prefix target/OxideForm); fi
+if [[ $example == notes ]]; then project=(--prefix target/OxideNotes); fi
 CI=1 EXPO_NO_DEV_MENU=1 EXPO_OFFLINE=1 FORCE_COLOR=0 nice -n 10 npm start "${project[@]}" -- \
   --localhost --port 8081 --max-workers 1 >"$log" 2>&1 &
 server=$!
@@ -84,15 +85,13 @@ url=$(curl -fsS --max-time 60 -H 'Expo-Platform: ios' -H 'Accept: application/ex
   http://127.0.0.1:8081/ | node -p 'JSON.parse(require("node:fs").readFileSync(0)).launchAsset.url')
 curl -fsS --max-time 300 --output /dev/null -- "$url"
 
-# 最初のURLを開く前にXCTestが時間切れになったときだけ試し直す。
+# Expo Goの起動と最初の画面取得でXCTestが時間切れになった場合だけ再実行する。
 # 再起動後の検証や画面操作での失敗はそのまま返す。
 launch="$PWD/target/ios/$example-expo-launch.log"
 status=0
 bash scripts/ios/smoke.sh "$udid" "$bundle" "$example" 2>&1 | tee "$launch" || status=$?
 if [[ $status == 65 && $bundle == host.exp.Exponent ]] &&
-    [[ $(grep -Fc 'Open host.exp.Exponent with URL exp://127.0.0.1:8081?' "$launch") == 1 ]] &&
-    [[ $(grep -Fc 'error:' "$launch") == 1 ]] &&
-    grep -Fq 'error: -[SmokeTests.SmokeTests testExample] : Failed to launch host.exp.Exponent: Timed out while opening an application with a url.' "$launch"; then
+    node scripts/ios/retry-expo.mjs < "$launch"; then
   echo "Expo Go timed out before the first interaction. Retrying once." >&2
   # 起動に失敗した直後は、XCTestが読み上げ用の情報を取得できないことがある。
   if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then

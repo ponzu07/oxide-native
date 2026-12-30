@@ -1,6 +1,40 @@
 use crate::{prelude::*, runtime};
 
 #[test]
+fn multiline_preserves_newlines_and_keeps_its_label_and_keyboard_action() {
+    let mut out = vec![];
+    let area = |value: &str| text_area(value, "例", |s| s).accessibility_label("本文");
+    let old = area("a");
+    old.encode(None, &mut out);
+    assert_eq!(&out[..2], &[1., 60.]);
+    assert_eq!(
+        &out[6..],
+        &[
+            1.,
+            97.,
+            1.,
+            '例' as u32 as f64,
+            2.,
+            '本' as u32 as f64,
+            '文' as u32 as f64
+        ]
+    );
+    let updated = area("a\n📚");
+    updated.encode(Some(&old), &mut out);
+    assert_eq!(out, [3., 1., 3., 97., 10., '📚' as u32 as f64]);
+    let mut next = area("").focus_next().background(0xff123456);
+    next.encode(Some(&updated), &mut out);
+    assert_eq!(&out[..2], &[1., 110.]);
+    assert_eq!(next.change(1, "a\n\nb"), Some("a\n\nb".to_owned()));
+    assert_eq!(next.submit_message(1), None);
+    let last = area("").accessibility_label(" ").on_submit("save".into());
+    last.encode(Some(&next), &mut out);
+    assert_eq!(&out[..2], &[1., 80.]);
+    assert_eq!(&out[out.len() - 2..], &[1., '例' as u32 as f64]);
+    assert_eq!(last.submit_message(1).unwrap(), "save");
+}
+
+#[test]
 fn back_applies_only_the_root_message_even_when_the_picture_stays_the_same() {
     let mut app = runtime::<u32, _, (), _>(
         |state, msg| *state = msg,

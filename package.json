@@ -14,7 +14,7 @@
     "android": "npm run android -w examples/counter",
     "ios": "npm run ios -w examples/counter",
     "ios:todo": "npm run ios -w examples/todo",
-    "test": "cargo test --workspace && npm run build:js --workspaces --if-present && node --test --test-concurrency=1 packages/oxide-native/test/*.test.js examples/*/test/*.test.js containers/*.test.mjs",
+    "test": "cargo test --workspace && npm run build:js --workspaces --if-present && node --test --test-concurrency=1 packages/oxide-native/test/*.test.js examples/*/test/*.test.js containers/*.test.mjs scripts/ios/*.test.mjs",
     "bench": "npm run bench -w examples/counter",
     "bench:todo": "npm run bench -w examples/todo",
     "todo": "npm start -w examples/todo --",

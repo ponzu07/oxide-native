@@ -51,6 +51,7 @@ for (const path of [
   'scripts/metro-watch.js', 'scripts/convert.js',
   'scripts/ios.js', 'scripts/watch.js', 'scripts/doctor.js', 'ios/OxideNativeProvider.mm', 'OxideNative.podspec',
   'scripts/init.js', 'scripts/template/index.js', 'scripts/template/lib.rs', 'scripts/template/form.rs',
+  'scripts/template/notes.rs', 'scripts/template/notes.js',
 ]) assert.ok(files.includes(path), `npmの配布物に${path}がありません`);
 
 const cargoArgs = ['--locked', '--package', crate.name, '--allow-dirty'];

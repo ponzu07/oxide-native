@@ -69,13 +69,14 @@ function start() {
 }
 
 const command = process.argv[2];
-const usage = 'Usage: oxide-native build | start [Expo options] | doctor | init <directory> [--template counter|form]';
+const usage = 'Usage: oxide-native build | start [Expo options] | doctor | init <directory> [--template counter|form|notes]';
 if (command === '--version' || command === '-v') {
   console.log(require('../package.json').version);
 } else if (command === '--help' || command === '-h' ||
            (command === 'init' && ['--help', '-h'].includes(process.argv[3]))) {
   console.log(usage);
   console.log('  init    Create a Rust and Expo app in a new or empty directory. Defaults to counter.');
+  console.log('          Use form for keyboard navigation or notes for multiline editing with local storage.');
   console.log('  doctor  Check installed versions, Expo configuration and Rust targets offline.');
 } else if (command === 'init' && process.argv[3] && !process.argv[3].startsWith('-') &&
            (process.argv.length === 4 || (process.argv.length === 6 && process.argv[4] === '--template'))) {

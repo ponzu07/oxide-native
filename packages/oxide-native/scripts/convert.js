@@ -1,13 +1,24 @@
 'use strict';
 
-const {execFileSync} = require('node:child_process');
+const childProcess = require('node:child_process');
 const {lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync} = require('node:fs');
+const os = require('node:os');
 const {dirname} = require('node:path');
 
-function convert(wasm) {
-  return execFileSync(process.execPath, [
-    require.resolve('binaryen/bin/wasm2js'), wasm, '-O', '--all-features',
-  ], {maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit']});
+function converter() {
+  const single = os.availableParallelism?.() === 1;
+  let baseline;
+  return (wasm, bytes) => {
+    const args = [require.resolve('binaryen/bin/wasm2js'), wasm, '-O', '--all-features'];
+    // 1CPUでは変換器の最適化が処理を待たせるため、小さなアプリでだけ省く。
+    if (single && bytes <= 128 * 1024) {
+      baseline ??= childProcess.spawnSync(process.execPath, ['--liftoff-only', '-e', ''],
+        {stdio: 'ignore'}).status === 0;
+      if (baseline) args.unshift('--liftoff-only');
+    }
+    return childProcess.execFileSync(process.execPath, args,
+      {maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit']});
+  };
 }
 
 function matches(output, js) {
@@ -21,12 +32,12 @@ function matches(output, js) {
 }
 
 // 保存と取り消しで同じ成果物に戻ったときは再変換しない。保持するのは直近2件、合計8MiBまで。
-exports.createWriter = function createWriter(output, transform = convert) {
+exports.createWriter = function createWriter(output, transform = converter()) {
   const recent = [];
   return function write(wasm) {
     const input = readFileSync(wasm);
     const at = recent.findIndex(entry => entry.input.equals(input));
-    const js = at < 0 ? transform(wasm) : recent.splice(at, 1)[0].js;
+    const js = at < 0 ? transform(wasm, input.length) : recent.splice(at, 1)[0].js;
     // 別のビルドが変換中にファイルを差し替えた場合は結果を記憶しない。
     if (input.length + js.length <= 4 * 1024 * 1024 && (at >= 0 || input.equals(readFileSync(wasm)))) {
       recent.unshift({input, js});

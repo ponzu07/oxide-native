@@ -26,6 +26,7 @@ enum Field {
     Text,
     Named(String),
     Identifier(String),
+    Multiline(String),
 }
 
 enum Submit<M> {
@@ -161,6 +162,28 @@ pub fn input<M>(
     })
 }
 
+/// 複数行の入力欄。改行を含む全文を受け取る。
+/// 標準では改行キーで行を追加する。[送信](View::on_submit)か[次に移動](View::focus_next)を指定すると改行キーの動作が変わる。
+///
+/// ```
+/// use oxide_native::prelude::*;
+/// let note = text_area("返却日\n金曜日", "メモを入力", |s| s).accessibility_label("メモ");
+/// ```
+pub fn text_area<M>(
+    value: impl ToString,
+    placeholder: impl ToString,
+    changed: fn(String) -> M,
+) -> View<M> {
+    let placeholder = placeholder.to_string();
+    View::new(Kind::Input {
+        value: value.to_string(),
+        field: Field::Multiline(placeholder.clone()),
+        placeholder,
+        changed,
+        submit: Submit::Blur,
+    })
+}
+
 /// 会員番号や商品コードを先頭の0も含めて文字列で受け取る。
 /// 数字以外も入力できる。iOSでは数字と記号のキーボードで始まり、改行キーで編集を終える。
 ///
@@ -214,6 +237,7 @@ impl<M> Node<M> {
                     Field::Text => 5,
                     Field::Identifier(_) => 7,
                     Field::Named(_) => 9,
+                    Field::Multiline(_) => 60,
                 };
                 f64::from(code + submit.code())
             }
@@ -248,7 +272,9 @@ impl<M> Node<M> {
             } => {
                 encode_string(value, out);
                 encode_string(placeholder, out);
-                if let Field::Identifier(label) | Field::Named(label) = field {
+                if let Field::Identifier(label) | Field::Named(label) | Field::Multiline(label) =
+                    field
+                {
                     encode_string(label, out);
                 }
             }
@@ -292,7 +318,7 @@ impl<M> View<M> {
         self.1.as_ref()
     }
 
-    /// [`input`]と[`identifier_input`]でキーボードの決定キーを押したときに送るメッセージ。
+    /// [`input`]、[`identifier_input`]、[`text_area`]でキーボードの決定キーを押したときに送るメッセージ。
     /// 変換中の文字の確定や、別の欄への移動だけでは送らない。
     ///
     /// ```
@@ -345,15 +371,13 @@ impl<M> View<M> {
             }
             Kind::Input {
                 field, placeholder, ..
-            } => {
-                *field = match field {
-                    Field::Identifier(_) => {
-                        Field::Identifier(if empty { placeholder.clone() } else { label })
-                    }
-                    _ if empty => Field::Text,
-                    _ => Field::Named(label),
-                };
-            }
+            } => match field {
+                Field::Identifier(name) | Field::Multiline(name) => {
+                    *name = if empty { placeholder.clone() } else { label };
+                }
+                _ if empty => *field = Field::Text,
+                _ => *field = Field::Named(label),
+            },
             _ => {}
         }
         self

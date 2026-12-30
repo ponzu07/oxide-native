@@ -1,3 +1,6 @@
+/** Show a storage alert now or only the most recent pending one when the app becomes active. */
+export function showStorageError(title: string, message: string): void;
+
 /** Exports of generated/app.mjs, created by oxide-native build. */
 export interface GeneratedApp {
   readonly memory: {readonly buffer: ArrayBufferLike};
@@ -17,6 +20,8 @@ export interface GeneratedApp {
 export interface Storage {
   /** Change this identifier when switching storage locations during hot reload. */
   readonly key?: string;
+  /** Compare the selected data on every text edit, including Update::Draft and Update::ViewOnly. */
+  readonly saveOnEdit?: boolean;
   read(): string | null | undefined;
   write(json: string): void;
   onError(action: 'read' | 'write', error: unknown): void;

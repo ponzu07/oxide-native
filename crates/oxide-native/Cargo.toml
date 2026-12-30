@@ -1,6 +1,6 @@
 [package]
 name = "oxide-native"
-version = "0.2.9"
+version = "0.2.10"
 edition.workspace = true
 license.workspace = true
 description = "Describe Android and iOS views in Rust and update them through React Native Fabric"

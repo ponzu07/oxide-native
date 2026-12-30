@@ -22,16 +22,18 @@ jobs:
   simulator:
     name: simulator (${{ matrix.example }}${{ matrix.second && format(' + {0}', matrix.second) || '' }})
     runs-on: ${{ inputs.intel && matrix.example == 'counter' && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 165 || matrix.second && 120 || 60 }}
+    timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 225 || matrix.second && 120 || 60 }}
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
         include:
           - example: counter
             second: todo
+          - example: catima
+            second: ''
           - example: form
-            second: catima
+            second: notes
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
       RUSTUP_TOOLCHAIN: 1.99.1
@@ -57,7 +59,7 @@ jobs:
           if [[ $(uname -m) == x86_64 ]]; then simulator=x86_64-apple-ios; fi
           echo "Rust simulator target $simulator"
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$simulator,aarch64-apple-ios,wasm32-unknown-unknown"
-          if [[ $primary == form ]]; then
+          if [[ $primary == form || ( $primary == catima && $GITHUB_EVENT_NAME == pull_request ) ]]; then
             version=$(node -p 'require("./packages/oxide-native/package.json").version')
             candidate="$RUNNER_TEMP/oxide-native-$version"
             nice -n 10 npm pack --workspace packages/oxide-native --ignore-scripts --pack-destination "$RUNNER_TEMP"
@@ -65,15 +67,13 @@ jobs:
             tar -xzf "target/package/oxide-native-$version.crate" -C "$RUNNER_TEMP"
             tar -xzf "$candidate.tgz" -C "$RUNNER_TEMP"
             for example in "$primary" "$second"; do
-              if [[ $example == catima && $GITHUB_EVENT_NAME != pull_request ]]; then
-                npm ci --prefix apps/catima
-                continue
-              fi
+              [[ -n $example ]] || continue
               (
                 if [[ $example == catima ]]; then
                   cd apps/catima
                 else
                   dir=target/OxideForm
+                  if [[ $example == notes ]]; then dir=target/OxideNotes; fi
                   node "$RUNNER_TEMP/package/scripts/cli.js" init "$dir" --template "$example"
                   cd "$dir"
                 fi
@@ -83,6 +83,8 @@ jobs:
                 nice -n 10 cargo tree --locked -p oxide-native | grep -F "oxide-native v$version ($candidate)"
               )
             done
+          elif [[ $primary == catima ]]; then
+            npm ci --prefix apps/catima
           else
             npm ci
           fi
@@ -92,7 +94,7 @@ jobs:
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} expo-go
       - name: Build and test ${{ matrix.example }} for release
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
-        timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 45 || 30 }}
+        timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 75 || 30 }}
         env:
           OXIDE_IOS_SCREENSHOTS: ${{ github.event_name == 'pull_request' && 'export' || '0' }}
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} release
@@ -104,7 +106,7 @@ jobs:
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.second }} expo-go
       - name: Build and test ${{ matrix.second }} for release
         if: ${{ !cancelled() && matrix.second && steps.dependencies.outcome == 'success' }}
-        timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 45 || 30 }}
+        timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 75 || 30 }}
         env:
           OXIDE_IOS_SCREENSHOTS: ${{ github.event_name == 'pull_request' && 'export' || '0' }}
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.second }} release

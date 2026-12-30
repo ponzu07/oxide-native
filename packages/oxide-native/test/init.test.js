@@ -47,7 +47,7 @@ test('依存先をインストールせずに両OSのアプリを作り、npmと
     ['.gitignore', 'Cargo.toml', 'app.json', 'index.js', 'package.json', 'src']);
 });
 
-test('フォームを指定したときだけ入力欄を作り、ひな形の指定が違う場合は何も作らない', t => {
+test('フォームとカウンターを作成し、ひな形の指定が違う場合は何も作らない', t => {
   const {root, run, read} = sandbox(t);
   for (const name of ['unknown', '../form', '']) {
     const result = run('app', '--template', name);
@@ -61,6 +61,25 @@ test('フォームを指定したときだけ入力欄を作り、ひな形の�
   assert.equal(run('example', '--template', 'counter').status, 0);
   assert.equal(run('standard').status, 0);
   assert.equal(read('example/src/lib.rs'), read('standard/src/lib.rs'));
+  for (const dir of ['example', 'cards']) {
+    assert.ok(!JSON.parse(read(dir + '/package.json')).dependencies['expo-sqlite']);
+  }
+});
+
+test('メモのひな形では端末に本文を保存し、別のアプリと保存先を分ける', t => {
+  const {run, read} = sandbox(t);
+  for (const dir of ['本棚', '予定']) {
+    const result = run(dir, '--template', 'notes');
+    assert.equal(result.status, 0, result.stderr);
+    const {dependencies} = JSON.parse(read(dir + '/package.json'));
+    assert.match(dependencies['expo-sqlite'], /^58\./);
+    assert.match(read(dir + '/src/lib.rs'), /text_area\(/);
+    const entry = read(dir + '/index.js');
+    assert.match(entry, /expo-sqlite\/kv-store/);
+    assert.match(entry, /saveOnEdit: true/);
+    assert.ok(entry.includes(JSON.parse(read(dir + '/app.json')).expo.slug));
+  }
+  assert.notEqual(read('本棚/index.js'), read('予定/index.js'));
 });
 
 test('空のディレクトリに作成し、同じ場所での再実行は既存のファイルを残す', t => {

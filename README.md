@@ -15,7 +15,7 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.9 init my-app
+npx oxide-native@0.2.10 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -25,9 +25,14 @@ npm start
 Open the QR code in Expo Go. Tap +, edit the font size in `src/lib.rs` and save. The count stays the same. Before distributing your app, replace both example identifiers in `app.json`.
 Run `npm test` in the new directory to check the Rust logic in `src/lib.rs` without a device or simulator.
 
-To try the [card form](packages/oxide-native/scripts/template/form.rs), use `npx oxide-native@0.2.9 init my-app --template form` for the first command. Tap Next to move from the card name to the number and note, then tap Done to preview the card.
+Add a template option to the first command to try a different app.
 
-[Watch the form on Android, from typing to previewing and editing a card (19s MP4)](docs/assets/card-form.mp4?raw=true)
+| Option | Template | Try it |
+| --- | --- | --- |
+| `--template form` | [Card form](packages/oxide-native/scripts/template/form.rs) | Tap Next to move through the fields, then Done to preview the card. |
+| `--template notes` | [Notebook](packages/oxide-native/scripts/template/notes.rs) | Write a few lines. Reopen the app to continue editing the [locally saved note](packages/oxide-native/scripts/template/notes.js). |
+
+Android demos (MP4) | [Fill in and edit a card (19s)](docs/assets/card-form.mp4?raw=true) | [Save a note, restart the app, and keep writing (21s)](docs/assets/notes.mp4?raw=true)
 
 <details>
 <summary>Create an app and open it in Expo Go with Podman on x86_64 Linux</summary>
@@ -39,7 +44,9 @@ containers/expo init ../my-app
 containers/expo start ../my-app 192.168.1.20
 ```
 
-Add `--template form` to the first command to try the card form. Connect your phone and computer to the same trusted network and replace `192.168.1.20` with your computer's IPv4 address. Scan the QR code in Expo Go and edit `../my-app/src/lib.rs`. Press Ctrl+C to stop. Use the second command to start again.
+For the card form or notebook, append `--template form` or `--template notes` to the first command. Connect your phone and computer to the same trusted network and replace `192.168.1.20` with your computer's IPv4 address. Scan the QR code in Expo Go and edit `../my-app/src/lib.rs`. Press Ctrl+C to stop. Use the second command to start again.
+
+If port 8081 is busy, append `--port 8082` to the start command.
 
 Run `containers/expo test ../my-app` to rebuild and test offline. To resume an interrupted install or set up the cache after moving the app, run `containers/expo install ../my-app`.
 
@@ -85,10 +92,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.9
+npm install --save-exact oxide-native@0.2.10
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.9
+cargo add oxide-native@=0.2.10
 cargo add serde --features derive
 ```
 
@@ -119,6 +126,8 @@ identifier_input(&s.number, "Member ID", "e.g. 0012-AB", Msg::Number)
 Give each field a unique, stable label for screen readers and a separate hint for empty fields. Validate the format in your app.
 
 You can also name a regular text input with `.accessibility_label("Start date")`. Use `.focus_next()` to move to the next input in view order. If there are no more inputs, editing ends. Use `.on_submit(Msg::Save)` on a field that submits the form.
+
+Use `text_area(&state.note, "Write a note", Msg::Note)` for multiline text. Each edit sends the entire string, including line breaks. Return inserts a newline unless you specify `.focus_next()` or `.on_submit(...)`.
 
 ## Run the counter
 
@@ -176,6 +185,8 @@ input(&s.draft, "New task", Msg::Type).on_submit(Msg::Submit)
 
 When an edit only copies the field's text into a draft, return `Update::Draft` to skip rebuilding the list and serializing saved data. [ToDo](examples/todo/src/lib.rs) returns `Update::ViewOnly` for filters and `Update::Render` when saved data can change.
 
+To resume typing after a restart, include the draft in the [data saved by Rust](packages/oxide-native/scripts/template/notes.rs) and set `saveOnEdit: true` in the [storage adapter](packages/oxide-native/scripts/template/notes.js). This compares the selected data on each edit, even when the screen stays the same.
+
 ToDo groups tasks into pages of 100. Each page starts with 20 tasks. As you approach the end, `scroll(rows).on_end_reached(Msg::More)` tells Rust to send just the next 20 rows. Your draft stays in place when you change pages. Filters and storage cover the full list. [Measure how much data Rust sends](CONTRIBUTING.md#run-the-checks).
 
 To switch storage locations during hot reload, pass the key used by your callbacks as the [storage adapter's `key`](packages/oxide-native/README.md#save-data-between-launches).
@@ -201,7 +212,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.8 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.9 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

@@ -7,7 +7,7 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 Start in a new or empty directory with Node.js, npm and rustup installed.
 
 ```sh
-npx oxide-native@0.2.9 init my-app
+npx oxide-native@0.2.10 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -17,15 +17,17 @@ npm start
 Open the QR code in Expo Go and edit `src/lib.rs`. Replace both example identifiers in `app.json` before distribution.
 Run `npm test` in the new directory to try the Rust test in `src/lib.rs`. No device or simulator is required.
 
-For a three-field form with keyboard navigation, use `npx oxide-native@0.2.9 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
+For a three-field form with keyboard navigation, use `npx oxide-native@0.2.10 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
+
+Use `--template notes` for a [multiline editor](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.rs) that saves the title and body on the device with [Expo SQLite](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.js).
 
 ## Add to an Expo app
 
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.9
-cargo add oxide-native@=0.2.9
+npm install --save-exact oxide-native@0.2.10
+cargo add oxide-native@=0.2.10
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.
@@ -66,13 +68,18 @@ Pass a [synchronous storage adapter](https://github.com/ponzu07/oxide-native/blo
 
 - `read()` returns a JSON string or `null` for a new installation.
 - `write(json)` runs when the selected data changes. Throw if the write fails.
+- Set `saveOnEdit: true` to compare the selected data on every text change, including edits that return `Update::Draft` or `Update::ViewOnly`. Include the draft in the data selected by Rust.
 - `onError(action, error)` receives `'read'` or `'write'`. A failed read at startup disables writes to protect existing data. Failed writes are retried on the next input, tap or move to the background.
 
 Set `key` to the storage identifier your callbacks use. Change it when you switch accounts or storage locations. Hot reload and screen recreation keep drafts when the key and saved contents match. If the saved data has changed, the app loads it from storage.
 
 If the same key temporarily becomes unreadable, the app keeps the current screen and pauses writes. It checks the saved contents before retrying so it won’t overwrite a separate update or deletion. Unsaved changes are lost when the app process exits.
 
-TypeScript declarations for `register`, `Storage` and `GeneratedApp` are included.
+If a hot reload cannot restore unsaved edits, the current screen stays active. Save the changes and reload your code again.
+
+Use `showStorageError(title, message)` from `oxide-native` in `onError` to notify the user. If the app is in the background, only the latest alert appears on return, even after hot reload.
+
+TypeScript declarations for `register`, `showStorageError`, `Storage` and `GeneratedApp` are included.
 
 ## Upgrading Android projects
 
