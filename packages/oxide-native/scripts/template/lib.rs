@@ -34,3 +34,12 @@ fn view(state: &State) -> View<Msg> {
 }
 
 oxide_native::app!(State, update, view);
+
+#[test]
+fn reset_clears_a_negative_count() {
+    let mut state = State::default();
+    update(&mut state, Msg::Change(-1));
+    assert_eq!(state.count, -1);
+    update(&mut state, Msg::Reset);
+    assert_eq!(state.count, 0);
+}

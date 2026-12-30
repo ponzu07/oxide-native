@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 2 || ( $2 != counter && $2 != todo && $2 != catima ) ]]; then
-  echo "Usage: $0 <simulator-udid> <counter|todo|catima>" >&2
+if [[ $# != 2 || ( $2 != counter && $2 != todo && $2 != catima && $2 != form ) ]]; then
+  echo "Usage: $0 <simulator-udid> <counter|todo|catima|form>" >&2
   exit 2
 fi
 
@@ -21,6 +21,7 @@ fi
 set -m
 project=(-w "examples/$example")
 if [[ $example == catima ]]; then project=(--prefix apps/catima); fi
+if [[ $example == form ]]; then project=(--prefix target/OxideForm); fi
 CI=1 EXPO_NO_DEV_MENU=1 EXPO_OFFLINE=1 FORCE_COLOR=0 nice -n 10 npm start "${project[@]}" -- \
   --localhost --port 8081 --max-workers 1 >"$log" 2>&1 &
 server=$!
@@ -57,9 +58,16 @@ status=0
 wait "$boot" || status=$?
 boot=
 if ((status)); then exit "$status"; fi
+bundle=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+# 同じMacで次のアプリを開く前に、検証用のExpo Goに残ったデータを消す。
+if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${OXIDE_IOS_FRESH_EXPO:-} == 1 ]]; then
+  [[ $bundle == host.exp.Exponent ]] || exit 1
+  if xcrun simctl get_app_container "$udid" "$bundle" app >/dev/null 2>&1; then
+    xcrun simctl uninstall "$udid" "$bundle"
+  fi
+fi
 echo "Installing Expo Go $version on $udid"
 xcrun simctl install "$udid" "$app"
-bundle=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
 xcrun simctl get_app_container "$udid" "$bundle" app
 
 SECONDS=0

@@ -5,7 +5,8 @@ case "${1:-}" in
   counter) scheme=OxideCounter ;;
   todo) scheme=OxideTasks ;;
   catima) scheme=CatimaOxide ;;
-  *) echo 'Usage: bash scripts/test-ios.sh counter|todo|catima release|expo-go' >&2; exit 2 ;;
+  form) scheme=OxideForm ;;
+  *) echo 'Usage: bash scripts/test-ios.sh counter|todo|catima|form release|expo-go' >&2; exit 2 ;;
 esac
 mode=${2:-release}
 [[ "$mode" == release || "$mode" == expo-go ]] || exit 2
@@ -14,6 +15,7 @@ cd "$(dirname "$0")/.."
 root=$PWD
 out="$root/target/ios/$1"
 mkdir -p "$out"
+echo "Testing $1 in $mode"
 xcodebuild -version
 
 export IOS_SIM_SDK
@@ -34,7 +36,11 @@ if [[ "$mode" == expo-go ]]; then
   exec bash scripts/ios/expo-go.sh "$udid" "$1"
 fi
 
-if [[ $1 == catima ]]; then cd apps/catima; else cd "examples/$1"; fi
+case "$1" in
+  catima) cd apps/catima ;;
+  form) cd target/OxideForm ;;
+  *) cd "examples/$1" ;;
+esac
 bundle_id=$(node -p 'require("./app.json").expo.ios.bundleIdentifier')
 npx expo prebuild --platform ios --no-clean --no-install
 (cd ios && pod install)

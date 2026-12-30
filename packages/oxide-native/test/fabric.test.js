@@ -410,7 +410,8 @@ test('iOSの入力中も同じ欄を保ち、一覧のスクロールでキー�
   assert.equal(field.props.numberOfLines, 1);
   assert.equal(field.props.submitBehavior, 'blurAndSubmit');
   assert.equal(field.props.accessible, true);
-  assert.equal(field.props.accessibilityLabel, '追加');
+  assert.equal(field.props.placeholder, '追加');
+  assert.equal(field.props.accessibilityLabel, null);
   assert.ok(!('underlineColorAndroid' in field.props));
   assert.equal(scroll.name, 'RCTScrollView');
   assert.equal(scroll.props.keyboardDismissMode, 'on-drag');
@@ -521,6 +522,54 @@ function form(...fields) {
   ];
 }
 
+test('iOSで空欄と入力済みのどちらでも同じ名前を1回だけ読み上げる', () => {
+  const {render, frames, fabric, commands} = sample('ios');
+  const fields = () => frames.at(-1).children[0].children;
+  const label = ({props, handle}) =>
+    [props.accessibilityLabel, !handle.value && props.placeholder].filter(Boolean).join(' ');
+  render(form(['店名', ''], ['例 0001', '', '会員番号']));
+  const [name, number] = fields();
+  assert.deepEqual(fields().map(label), ['店名', '会員番号 例 0001']);
+  const change = (field, text, eventCount) => fabric.emit(field.handle, 'topChange', {text, eventCount});
+  change(name, 'と', 1);
+  assert.equal(label(fields()[0]), '店名');
+  assert.equal(frames.length, 2);
+  change(name, '図書館', 2);
+  change(name, '', 1);
+  change(number, '0123', 1);
+  assert.equal(frames.length, 2);
+  assert.deepEqual(fields().map(label), ['店名', '会員番号']);
+  change(name, '', 3);
+  assert.equal(label(fields()[0]), '店名');
+  assert.equal(frames.length, 3);
+  assert.deepEqual(commands, []);
+  render([3, 2, ...string('古本屋')]);
+  assert.equal(label(fields()[0]), '店名');
+  render([3, 2, 0]);
+  assert.equal(label(fields()[0]), '店名');
+  assert.equal(fields()[0].tag, name.tag);
+  assert.equal(commands.length, 2);
+});
+
+test('iOSで名前と入力例が一致する欄も、入力例の変更と再描画で作り直さない', () => {
+  const {render, frames, fabric, commands} = sample('ios', (_id, _phase, value) => {
+    render(form(['番号', value, '番号']));
+  });
+  const field = () => frames.at(-1).children[0].children[0];
+  render(form(['例 0001', '', '番号']));
+  const initial = field();
+  assert.equal(initial.props.accessibilityLabel, '番号');
+  render(form(['番号', '', '番号']));
+  assert.equal(field().props.accessibilityLabel, null);
+  fabric.emit(initial.handle, 'topChange', {text: '123', eventCount: 1});
+  assert.equal(field().props.accessibilityLabel, '番号');
+  assert.equal(frames.length, 3);
+  assert.deepEqual(commands, []);
+  render(form(['別の例', '', '番号']));
+  assert.equal(field().props.accessibilityLabel, '番号');
+  assert.equal(field().tag, initial.tag);
+});
+
 test('iOSでは番号欄だけ数字と記号から始め、改行キーで編集を終える', () => {
   const {render, frames} = sample('ios');
   render([
@@ -566,6 +615,64 @@ test('Androidの番号欄で英字や記号を入力でき、タップすると�
 });
 
 for (const platform of ['android', 'ios']) {
+  test(`${platform}で読み上げ名で同じ日付欄を区別し、確定した文字を反映して次の欄に進む`, () => {
+    const {render, frames, fabric, commands, events} = sample(platform);
+    const date = (id, label, value = '') => [
+      49, id, 0, 0, 16, ...string(value), ...string('YYYY-MM-DD'), ...string(label),
+    ];
+    render([1, 1, 1, 0, 0, 16, 4,
+      ...date(2, '開始日'), 3, 3, 0, 0, 16, ...string('から'), ...date(4, '終了日'),
+      47, 5, 0, 0, 16, ...string('000'), ...string('例'), ...string('番号'),
+    ]);
+    const [start, , end, id] = frames.at(-1).children[0].children;
+    for (const node of [start, end]) {
+      assert.equal(node.props.placeholder, 'YYYY-MM-DD');
+      assert.equal(node.props.multiline, platform === 'ios');
+      assert.equal(node.props.keyboardType, undefined);
+      assert.equal(node.props.autoCorrect, undefined);
+      assert.equal(node.props.onSubmitEditing, true);
+      assert.equal(node.props.returnKeyType, 'next');
+      assert.equal(node.props.submitBehavior, 'submit');
+    }
+    assert.equal(start.props.accessibilityLabel, '開始日');
+    assert.equal(end.props.accessibilityLabel, '終了日');
+    assert.equal(id.props.onSubmitEditing, undefined);
+    const submit = (field, text, eventCount) =>
+      fabric.emit(field.handle, 'topSubmitEditing', {text, eventCount});
+    submit(start, '2027', 4);
+    submit(start, '202', 3);
+    submit(end, '');
+    submit(id, '000');
+    assert.deepEqual(events, [[2, 4, '2027']]);
+    assert.deepEqual(commands, [[end, 'focus', []], [id, 'focus', []]]);
+    render([1, 1, 1, 0, 0, 16, 2, ...date(2, '終了日'), ...date(3, '開始日', '2027')]);
+    const [movedEnd, movedStart] = frames.at(-1).children[0].children;
+    assert.equal(movedStart.handle, start.handle);
+    assert.equal(movedEnd.handle, end.handle);
+    assert.equal(movedStart.props.onSubmitEditing, null);
+    submit(movedStart, '2027');
+    assert.equal(commands.length, 2);
+    submit(movedEnd, '');
+    assert.deepEqual(commands.at(-1), [movedStart, 'focus', []]);
+  });
+
+  test(`${platform}で次の入力欄が変わった場合は古い決定で移動しない`, () => {
+    const {render, frames, fabric, commands, events} = sample(platform, () => {
+      render([1, 1, 1, 0, 0, 16, 2, ...id('07'), 5, 3, 0, 0, 16, ...string(''), ...string('理由')]);
+    });
+    const id = value => [47, 2, 0, 0, 16, ...string(value), ...string('例'), ...string('番号')];
+    render([1, 1, 1, 0, 0, 16, 2, ...id('0'), 5, 3, 0, 0, 16, ...string(''), ...string('店名')]);
+    const [number] = frames[0].children[0].children;
+    assert.equal(number.props.autoCorrect, false);
+    assert.equal(number.props.returnKeyType, 'next');
+    fabric.emit(number.handle, 'topSubmitEditing', {text: '07', eventCount: 1});
+    assert.deepEqual(events, [[2, 4, '07']]);
+    assert.deepEqual(commands, []);
+    const [kept, reason] = frames.at(-1).children[0].children;
+    fabric.emit(kept.handle, 'topSubmitEditing', {text: '07'});
+    assert.deepEqual(commands, [[reason, 'focus', []]]);
+  });
+
   test(`${platform}で入力を大文字に直した直後も変換前の文字で届く決定を1回だけ受け取る`, () => {
     const {render, frames, fabric, events} = sample(platform, (id, phase, text) => {
       if (phase === 4) render([3, id, ...string(text.toUpperCase())]);
@@ -671,8 +778,8 @@ for (const platform of ['android', 'ios']) {
     render(search(true, '001'));
     fabric.emit(field.handle, 'topChange', {text: '0012', eventCount: 3});
     assert.deepEqual(events, [[5, 4, '0'], [4, 4, '001'], [5, 4, '0012']]);
-    assert.equal(frames[1].children[0].children[1].children[0].tag, field.tag);
-    assert.equal(frames[2].children[0].children[2].children[0].tag, field.tag);
+    assert.equal(frames.at(-2).children[0].children[1].children[0].tag, field.tag);
+    assert.equal(frames.at(-1).children[0].children[2].children[0].tag, field.tag);
     assert.deepEqual(commands, []);
   });
 
@@ -710,7 +817,7 @@ for (const platform of ['android', 'ios']) {
     const [number] = frames[0].children[0].children;
     fabric.emit(number.handle, 'topChange', {eventCount: 3, text: '001'});
     render(form(['店名', '書店'], ['番号', '001']));
-    const [store, kept] = frames[1].children[0].children;
+    const [store, kept] = frames.at(-1).children[0].children;
     fabric.emit(number.handle, 'topChange', {eventCount: 4, text: '002'});
     fabric.emit(store.handle, 'topChange', {eventCount: 1, text: '本屋'});
     assert.deepEqual(events, [[2, 4, '001'], [3, 4, '002'], [2, 4, '本屋']]);
@@ -752,7 +859,7 @@ for (const platform of ['android', 'ios']) {
     const [name, number] = frames[0].children[0].children;
     fabric.emit(name.handle, 'topChange', {eventCount: 4, text: 'さくら'});
     render(form(['名前', ''], ['名前', 'さくら'], ['番号', '0001']));
-    const [, kept, last] = frames[1].children[0].children;
+    const [, kept, last] = frames.at(-1).children[0].children;
     assert.equal(kept.tag, name.tag);
     assert.equal(last.tag, number.tag);
     fabric.emit(name.handle, 'topChange', {eventCount: 3, text: 'さく'});

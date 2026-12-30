@@ -8,7 +8,10 @@ const {version} = require('../package.json');
 const json = data => JSON.stringify(data, null, 2) + '\n';
 const template = name => readFileSync(join(__dirname, 'template', name), 'utf8');
 
-exports.init = function init(destination) {
+exports.init = function init(destination, example = 'counter') {
+  if (example !== 'counter' && example !== 'form') {
+    throw new Error('Choose --template counter or --template form.');
+  }
   const dir = resolve(destination);
   const existing = lstatSync(dir, {throwIfNoEntry: false});
   if (existing && (!existing.isDirectory() || readdirSync(dir).length)) {
@@ -30,6 +33,7 @@ exports.init = function init(destination) {
       main: 'index.js',
       scripts: {
         start: 'oxide-native start',
+        test: 'cargo test --lib',
         'build:js': 'oxide-native build',
         android: 'expo run:android --variant release --no-bundler',
         ios: 'expo run:ios --configuration Release --no-bundler',
@@ -71,7 +75,7 @@ codegen-units = 1
 panic = "abort"
 strip = "debuginfo"
 `,
-    'src/lib.rs': template('lib.rs'),
+    'src/lib.rs': template(example === 'form' ? 'form.rs' : 'lib.rs'),
     'index.js': template('index.js'),
     '.gitignore': 'node_modules/\ntarget/\ngenerated/\n.expo/\ndist/\n/android/\n/ios/\n*.log\n.env*.local\n',
   };
@@ -86,5 +90,5 @@ strip = "debuginfo"
   rustup target add wasm32-unknown-unknown
   npm start
 
-Edit src/lib.rs to change the app. Before publishing, replace ${identifier} in app.json.`);
+Edit src/lib.rs and run npm test to check your changes. Before publishing, replace ${identifier} in app.json.`);
 };

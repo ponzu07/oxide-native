@@ -50,7 +50,7 @@ for (const path of [
   'android/OxideNative.h', 'android/specs/NativeOxide.ts', 'README.md',
   'scripts/metro-watch.js', 'scripts/convert.js',
   'scripts/ios.js', 'scripts/watch.js', 'scripts/doctor.js', 'ios/OxideNativeProvider.mm', 'OxideNative.podspec',
-  'scripts/init.js', 'scripts/template/index.js', 'scripts/template/lib.rs',
+  'scripts/init.js', 'scripts/template/index.js', 'scripts/template/lib.rs', 'scripts/template/form.rs',
 ]) assert.ok(files.includes(path), `npmの配布物に${path}がありません`);
 
 const cargoArgs = ['--locked', '--package', crate.name, '--allow-dirty'];

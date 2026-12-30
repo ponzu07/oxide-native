@@ -56,6 +56,8 @@ public final class InputTest extends Instrumentation {
             if ("create".equals(stage)) createTask();
             else if ("edit".equals(stage)) editTask();
             else if ("list".equals(stage)) loadMore();
+            else if ("pages".equals(stage)) turnPages();
+            else if ("last".equals(stage)) checkLastTask();
             else if ("overlap".equals(stage)) finishTypingDuringPress();
             else if ("draft".equals(stage)) recreateWhileTyping();
             else if ("storage".equals(stage)) recreateDuringWriteFailure(false);
@@ -289,19 +291,20 @@ public final class InputTest extends Instrumentation {
                                              : AccessibilityNodeInfo.CHECKED_STATE_FALSE);
     }
 
-    private void loadMore() throws Exception {
+    private void addTasks(int count) throws Exception {
         await("タスクはまだありません");
-        for (int i = 0; i < 21; i++) {
+        for (int i = 0; i < count; i++) {
             String title = "用事" + i;
             focus();
-            onMain(() -> ime.commitText(title, 1));
-            onMain(() -> ime.performEditorAction(EditorInfo.IME_ACTION_DONE));
+            check(onMain(() -> ime.commitText(title, 1)), "入力できません " + title);
+            check(onMain(() -> ime.performEditorAction(EditorInfo.IME_ACTION_DONE)), "確定できません " + title);
             await(title);
         }
-        View first = await("用事20を編集");
+    }
+
+    private void scrollToEnd() throws Exception {
         View more = await("さらに表示");
         onMain(() -> {
-            check(find(root(), "用事0") == null, "初回から全件を表示しています");
             View view = more;
             while (!(view instanceof ScrollView) && view.getParent() instanceof View) {
                 view = (View) view.getParent();
@@ -313,6 +316,52 @@ public final class InputTest extends Instrumentation {
             list.scrollTo(0, list.getChildAt(0).getHeight());
             return null;
         });
+    }
+
+    private void turnPages() throws Exception {
+        addTasks(101);
+        await("1 / 2");
+        View first = await("用事100を編集");
+        focus();
+        check(onMain(() -> ime.commitText("入力途中", 1)), "下書きを入力できません");
+        for (int i = 61; i > 0; i -= 20) {
+            scrollToEnd();
+            await("用事" + i);
+            check(onMain(() -> first == find(root(), "用事100を編集")), "先頭のボタンが変わりました");
+        }
+        check(onMain(() -> find(root(), "用事0") == null && find(root(), "さらに表示") == null),
+            "100件を超えて表示しています");
+        tap("次のページ");
+        await("用事0を編集");
+        check(onMain(() -> find(root(), "用事100") == null), "前のページが残っています");
+        verify("入力途中", 4, -1, -1);
+        tap("用事0を削除");
+        await("用事100");
+        tap("元に戻す");
+        await("2 / 2");
+        tap("用事0を完了");
+        await("残り 100 件");
+        tap("前のページ");
+        await("用事100");
+        verify("入力途中", 4, -1, -1);
+        progress.append("\n101件目の削除、取り消し、完了とページ移動中の下書きを確認");
+    }
+
+    private void checkLastTask() throws Exception {
+        await("用事100");
+        await("残り 100 件");
+        tap("完了");
+        await("用事0");
+        check(onMain(() -> find(root(), "用事100") == null && find(root(), "次のページ") == null),
+            "絞り込みが反映されていません");
+        progress.append("\n再起動後に101件目の完了と絞り込みを確認");
+    }
+
+    private void loadMore() throws Exception {
+        addTasks(21);
+        View first = await("用事20を編集");
+        check(onMain(() -> find(root(), "用事0") == null), "初回から全件を表示しています");
+        scrollToEnd();
         await("用事0");
         check(onMain(() -> first == find(root(), "用事20を編集")), "追加表示で先頭のボタンを作り直しました");
         check(onMain(() -> find(root(), "さらに表示")) == null, "末尾に表示ボタンが残っています");

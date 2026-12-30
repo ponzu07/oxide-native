@@ -39,9 +39,9 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 ${dependencies}`);
   }
   library(join(root, 'local'), 'oxide-native', version);
-  library(join(root, 'old'), 'oxide-native', '0.0.1');
+  library(join(root, 'oxide-native'), 'oxide-native', '0.0.1');
   library(app, 'mobile', '1.0.0', '[dependencies]\nui={package="oxide-native",path="../../local"}\n');
-  library(other, 'other', '1.0.0', '[dependencies]\noxide-native={path="../../old"}\n');
+  library(other, 'other', '1.0.0', '[dependencies]\noxide-native={path="../../oxide-native"}\n');
   function install(name, version) {
     const path = join(dir, 'node_modules', name);
     mkdirSync(path, {recursive: true});
@@ -57,6 +57,46 @@ ${dependencies}`);
   const prepare = () => execFileSync('cargo', ['generate-lockfile', '--offline', '--quiet'], {cwd: dir});
   return {root, dir, app, other, install, write, lock, prepare};
 }
+
+test('ビルドしたアプリでnpmとRustの版が違うときだけ、初回に対処方法を案内する', t => {
+  const {app, other, install, prepare, lock} = workspace(t);
+  prepare();
+  const before = readFileSync(lock);
+  const run = cwd => {
+    const result = spawnSync(process.execPath, ['-e', `
+      const {buildLibrary} = require(${JSON.stringify(require.resolve('../scripts/cargo'))});
+      for (let i = 0; i < 2; i++) {
+        const output = buildLibrary('wasm32-unknown-unknown', 'cdylib', new Set());
+        if (!require('node:fs').existsSync(output)) process.exit(2);
+      }
+    `], {cwd, encoding: 'utf8', env: {...process.env, CARGO_NET_OFFLINE: 'true'}});
+    assert.equal(result.status, 0, result.stderr);
+    return result.stderr;
+  };
+  assert.doesNotMatch(run(app), /differs from npm/);
+  const warning = run(other);
+  assert.ok(warning.includes('Rust oxide-native 0.0.1 differs from npm ' + version), warning);
+  assert.equal(warning.match(/npx oxide-native doctor/g)?.length, 1);
+  install('oxide-native', '0.0.1');
+  assert.doesNotMatch(run(other), /differs from npm/);
+  assert.ok(run(app).includes('Rust oxide-native ' + version + ' differs from npm 0.0.1'));
+  assert.deepEqual(readFileSync(lock), before);
+});
+
+test('新しいAPIを古いRustでビルドしたときはコンパイルエラーと版違いを両方表示する', t => {
+  const {other, prepare, write} = workspace(t);
+  prepare();
+  write(join(other, 'src/lib.rs'), 'pub fn render() { oxide_native::new_input(); }');
+  const result = spawnSync(process.execPath, [require.resolve('../scripts/cli'), 'build'], {
+    cwd: other, encoding: 'utf8', env: {...process.env, CARGO_NET_OFFLINE: 'true'},
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /new_input/);
+  assert.ok(result.stderr.includes('Rust oxide-native 0.0.1 differs from npm ' + version));
+  assert.match(result.stderr, /npx oxide-native doctor/);
+  assert.doesNotMatch(result.stderr, /watchInputs:|\n    at /);
+  assert.equal(existsSync(join(other, 'generated/app.mjs')), false);
+});
 
 test('アプリが別名で参照したクレートとnpmの版を照合し、別のメンバーの版は混ぜない', t => {
   const {dir, app, other, lock, prepare} = workspace(t);

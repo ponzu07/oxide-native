@@ -248,6 +248,54 @@ fn identifiers_preserve_the_value_and_separate_the_label_from_the_hint() {
 }
 
 #[test]
+fn field_labels_and_next_keys_keep_the_input_mode() {
+    let mut output = Vec::new();
+    let first = input("", "年", |s| s)
+        .accessibility_label("開始")
+        .focus_next();
+    first.encode(None, &mut output);
+    assert_eq!(&output[..2], &[1., 49.]);
+    assert_eq!(
+        &output[6..],
+        &[
+            0.,
+            1.,
+            '年' as u32 as f64,
+            2.,
+            '開' as u32 as f64,
+            '始' as u32 as f64
+        ]
+    );
+    let updated = input("2", "年", |s| s)
+        .focus_next()
+        .accessibility_label("開始");
+    updated.encode(Some(&first), &mut output);
+    assert_eq!(output, [3., 1., 1., 50.]);
+    let last = input("2", "年", |s| s)
+        .focus_next()
+        .on_submit("保存".into())
+        .accessibility_label("開始");
+    last.encode(Some(&updated), &mut output);
+    assert_eq!(&output[..2], &[1., 29.]);
+    assert_eq!(last.submit_message(1).map(String::as_str), Some("保存"));
+    let next = last.focus_next();
+    assert!(next.submit_message(1).is_none());
+    next.encode(Some(&updated), &mut output);
+    assert!(output.is_empty());
+    let number = identifier_input("0", "会員番号", "例", |s| s)
+        .accessibility_label("ID")
+        .focus_next()
+        .bold();
+    number.encode(None, &mut output);
+    assert_eq!(&output[..2], &[1., 57.]);
+    assert!(output.ends_with(&[2., 73., 68.]));
+    input("", "年", |s| s)
+        .accessibility_label("  ")
+        .encode(None, &mut output);
+    assert_eq!(&output[..2], &[1., 5.]);
+}
+
+#[test]
 fn changing_the_input_kind_label_or_hint_rebuilds_the_field() {
     let old = identifier_input("01", "ID", "例", |s| s);
     let mut output = Vec::new();

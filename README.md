@@ -15,7 +15,7 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.7 init my-app
+npx oxide-native@0.2.8 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -23,6 +23,11 @@ npm start
 ```
 
 Open the QR code in Expo Go. Tap +, edit the font size in `src/lib.rs` and save. The count stays the same. Before distributing your app, replace both example identifiers in `app.json`.
+Run `npm test` in the new directory to check the Rust logic in `src/lib.rs` without a device or simulator.
+
+To try the [card form](packages/oxide-native/scripts/template/form.rs), use `npx oxide-native@0.2.8 init my-app --template form` for the first command. Tap Next to move from the card name to the number and note, then tap Done to preview the card.
+
+[Watch the form on Android, from typing to previewing and editing a card (19s MP4)](docs/assets/card-form.mp4?raw=true)
 
 <details>
 <summary>Create and preview the app with Podman on x86_64 Linux</summary>
@@ -36,7 +41,7 @@ podman run --rm --init --cpus=2 --security-opt label=disable \
   -v oxide-my-app-cargo:/cache -e CARGO_HOME=/cache \
   -v "$PWD/../my-app:/work/my-app" -w /work/my-app \
   localhost/oxide-native-expo nice -n 10 sh -ec '
-    npx --yes oxide-native@0.2.7 init .
+    npx --yes oxide-native@0.2.8 init .
     npm install --ignore-scripts
     npm run build:js
     npx oxide-native doctor
@@ -96,10 +101,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.7
+npm install --save-exact oxide-native@0.2.8
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.7
+cargo add oxide-native@=0.2.8
 cargo add serde --features derive
 ```
 
@@ -108,6 +113,8 @@ cargo add serde --features derive
 3. Run `npx oxide-native start --ios` or `npx oxide-native start --android` to build and launch Expo Go. To generate only `generated/app.mjs`, run `npx oxide-native build`.
 
 Run `npx oxide-native doctor` from the app directory to check Rust and npm versions, Expo configuration and the WebAssembly target before building.
+
+If you see a version warning, update the Rust crate and npm package to the same version. A build can succeed even when an older renderer cannot display a new input field.
 
 The CLI rebuilds when you save Rust code, `Cargo.toml` or files embedded with `include_str!` or `include_bytes!` in the app or its local dependencies. If the first build fails, `start` waits for you to fix the Rust code and launches Expo when the build succeeds. The npm package includes [TypeScript declarations for registration and storage](packages/oxide-native/src/index.d.ts).
 
@@ -119,13 +126,15 @@ For release builds, install the [iOS targets](#run-on-ios) on a Mac or run `rust
 
 ### Membership numbers and product codes
 
-Use `identifier_input` for codes such as `0012-AB`. It keeps leading zeros and disables autocorrection. On iOS, the keyboard opens with numbers and punctuation. Return ends editing.
+Use `identifier_input` for codes such as `0012-AB`. It keeps leading zeros and disables autocorrection. On iOS, the keyboard opens with numbers and punctuation.
 
 ```rust
 identifier_input(&s.number, "Member ID", "e.g. 0012-AB", Msg::Number)
 ```
 
 Give each field a unique, stable label for screen readers and a separate hint for empty fields. Validate the format in your app.
+
+You can also name a regular text input with `.accessibility_label("Start date")`. Use `.focus_next()` to move to the next input in view order. If there are no more inputs, editing ends. Use `.on_submit(Msg::Save)` on a field that submits the form.
 
 ## Run the counter
 
@@ -183,9 +192,7 @@ input(&s.draft, "New task", Msg::Type).on_submit(Msg::Submit)
 
 When an edit only copies the field's text into a draft, return `Update::Draft` to skip rebuilding the list and serializing saved data. [ToDo](examples/todo/src/lib.rs) returns `Update::ViewOnly` for filters and `Update::Render` when saved data can change.
 
-ToDo shows 20 tasks initially. With `scroll(rows).on_end_reached(Msg::More)`, it adds another 20 as you approach the end. Filters and storage cover the full list.
-
-Rust sends only the new rows when extending this list. In the [Node benchmark](CONTRIBUTING.md#run-the-checks), scrolling through 1,000 tasks after the first page transfers 1.16 MB of view updates, down from 29.87 MB in v0.2.6. The benchmark uses a mock renderer.
+ToDo groups tasks into pages of 100. Each page starts with 20 tasks. As you approach the end, `scroll(rows).on_end_reached(Msg::More)` tells Rust to send just the next 20 rows. Your draft stays in place when you change pages. Filters and storage cover the full list. [Measure how much data Rust sends](CONTRIBUTING.md#run-the-checks).
 
 To switch storage locations during hot reload, pass the key used by your callbacks as the [storage adapter's `key`](packages/oxide-native/README.md#save-data-between-launches).
 
@@ -206,7 +213,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.6 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.7 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

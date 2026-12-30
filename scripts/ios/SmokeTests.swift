@@ -26,9 +26,13 @@ final class SmokeTests: XCTestCase {
             return element
         }
 
+        var screenshotIndex = 0
         func attachScreenshot() {
             guard env["OXIDE_IOS_SCREENSHOTS"] != "0" else { return }
-            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshotIndex += 1
+            let png = XCUIScreen.main.screenshot().pngRepresentation
+            let screenshot = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+            screenshot.name = "oxide-\(screenshotIndex)"
             screenshot.lifetime = .keepAlways
             add(screenshot)
         }
@@ -41,11 +45,43 @@ final class SmokeTests: XCTestCase {
                 find(button).tap()
                 find(count)
             }
+        case "form":
+            find("New card", timeout: 120)
+            let inputs = [
+                (app.textViews, "Card name", "Library"),
+                (app.textViews, "Card number", "000314159"),
+                (app.textViews, "Note", "Books")
+            ]
+            for (i, (query, name, text)) in inputs.enumerated() {
+                let field = query.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+                XCTAssertTrue(field.waitForExistence(timeout: 15), app.debugDescription)
+                let focus = NSPredicate(format: "label BEGINSWITH %@ AND hasKeyboardFocus == 1", name)
+                let active = query.matching(focus).firstMatch
+                if i == 0 {
+                    XCTAssertEqual(field.label, name)
+                    field.tap()
+                    if !active.waitForExistence(timeout: 5) { field.tap() }
+                }
+                XCTAssertTrue(active.waitForExistence(timeout: 10), app.debugDescription)
+                field.typeText(text)
+                let filled = query.matching(NSPredicate(format: "label == %@ AND value == %@", name, text)).firstMatch
+                XCTAssertTrue(filled.waitForExistence(timeout: 10), app.debugDescription)
+                field.typeText("\n")
+            }
+            for (_, _, text) in inputs { find(text) }
+            attachScreenshot()
+            find("Edit").tap()
+            find("New card")
+            for (query, name, text) in inputs {
+                let filled = NSPredicate(format: "label BEGINSWITH %@ AND value == %@", name, text)
+                XCTAssertTrue(query.matching(filled).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+            }
         case "todo":
             find("マイタスク", timeout: 120)
             find("タスクはまだありません")
             let field = app.textViews.firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
+            XCTAssertEqual(field.label, "新しいタスク")
 
             // Expo Goの起動直後は、入力欄が見えてもキーボードの準備が終わっていない。
             let focused = app.textViews.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
@@ -123,15 +159,25 @@ final class SmokeTests: XCTestCase {
             find("タスクはまだありません")
 
             // 追加表示された最後の行の操作が、先頭の行に届かないことも確認する。
-            for n in 1...21 {
+            let tasks = (1001...1011).map { String($0) } + [
+                "Buy train tickets", "Check the weather", "Pick up a map", "Pack a raincoat",
+                "Send a postcard", "Reserve a table", "Visit the museum", "Charge the camera",
+                "Water the plants", "Pack a lunch"
+            ]
+            for (index, task) in tasks.enumerated() {
                 focusField()
-                let task = String(1000 + n)
                 field.typeText(task)
                 XCTAssertEqual(field.value as? String, task)
+                if index == 0 { XCTAssertEqual(field.label, "新しいタスク") }
                 submit()
-                find("残り \(n) 件")
+                find("残り \(index + 1) 件")
                 find(task + "を完了")
             }
+            find("Charge the cameraを完了").tap()
+            find("残り 20 件")
+            attachScreenshot()
+            find("Charge the cameraを完了").tap()
+            find("残り 21 件")
             let list = app.scrollViews.firstMatch
             XCTAssertTrue(list.waitForExistence(timeout: 10), app.debugDescription)
             let last = app.descendants(matching: .any).matching(
@@ -147,8 +193,8 @@ final class SmokeTests: XCTestCase {
             find("完了").tap()
             find("1001")
             find("すべて").tap()
-            for n in (1...21).reversed() {
-                find("\(1000 + n)を削除").tap()
+            for task in tasks.reversed() {
+                find(task + "を削除").tap()
             }
             find("タスクはまだありません")
         case "catima":
@@ -179,18 +225,15 @@ final class SmokeTests: XCTestCase {
             // 一覧内と画面下部の両方の入口を試す。
             tapWhenReady(expoGo ? "最初のカードを追加" : "＋ カードを追加")
             if !expoGo { find("PDFから読取") }
+            let fields = [
+                (app.textViews, "店名またはカード名", "Bookshop"),
+                (app.textViews, "会員番号", "000314159"),
+            ]
             func editorField(_ inputs: XCUIElementQuery, _ name: String) -> XCUIElement {
                 let field = inputs.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
                 XCTAssertTrue(field.waitForExistence(timeout: 15), app.debugDescription)
                 return field
             }
-            // 公開済みのv0.2.6は店名にUITextFieldを使う。
-            _ = editorField(app.textViews, "会員番号")
-            let names = app.textFields.firstMatch.exists ? app.textFields : app.textViews
-            let fields = [
-                (names, "店名またはカード名", "Bookshop"),
-                (app.textViews, "会員番号", "000314159"),
-            ]
             for (inputs, name, value) in fields {
                 let field = editorField(inputs, name)
                 field.tap()
@@ -241,6 +284,7 @@ final class SmokeTests: XCTestCase {
                 app.terminate()
                 app.open(URL(fileURLWithPath: path))
                 find("カード8件・グループ3件", timeout: 90)
+                attachScreenshot()
                 tapWhenReady("戻る")
                 find("最初のカードを追加")
 

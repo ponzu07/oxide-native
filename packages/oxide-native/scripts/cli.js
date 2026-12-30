@@ -69,17 +69,18 @@ function start() {
 }
 
 const command = process.argv[2];
-const usage = 'Usage: oxide-native build | start [Expo options] | doctor | init <directory>';
+const usage = 'Usage: oxide-native build | start [Expo options] | doctor | init <directory> [--template counter|form]';
 if (command === '--version' || command === '-v') {
   console.log(require('../package.json').version);
 } else if (command === '--help' || command === '-h' ||
            (command === 'init' && ['--help', '-h'].includes(process.argv[3]))) {
   console.log(usage);
-  console.log('  init    Create a Rust and Expo app in a new or empty directory.');
+  console.log('  init    Create a Rust and Expo app in a new or empty directory. Defaults to counter.');
   console.log('  doctor  Check installed versions, Expo configuration and Rust targets offline.');
-} else if (command === 'init' && process.argv.length === 4 && process.argv[3] && !process.argv[3].startsWith('-')) {
+} else if (command === 'init' && process.argv[3] && !process.argv[3].startsWith('-') &&
+           (process.argv.length === 4 || (process.argv.length === 6 && process.argv[4] === '--template'))) {
   try {
-    require('./init').init(process.argv[3]);
+    require('./init').init(process.argv[3], process.argv[5]);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
@@ -92,5 +93,13 @@ if (command === '--version' || command === '-v') {
 } else if (!existsSync('Cargo.toml')) {
   console.error('Run oxide-native in the app directory containing Cargo.toml.');
   process.exitCode = 1;
-} else if (command === 'start') start();
-else build();
+} else {
+  try {
+    if (command === 'start') start();
+    else build();
+  } catch (error) {
+    if (!error.watchInputs) throw error;
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

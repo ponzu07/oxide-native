@@ -15,10 +15,33 @@ enum Kind<M> {
     Input {
         value: String,
         placeholder: String,
-        identifier_label: Option<String>,
+        field: Field,
         changed: fn(String) -> M,
-        submit: Option<M>,
+        submit: Submit<M>,
     },
+}
+
+#[derive(PartialEq)]
+enum Field {
+    Text,
+    Named(String),
+    Identifier(String),
+}
+
+enum Submit<M> {
+    Blur,
+    Message(M),
+    Next,
+}
+
+impl<M> Submit<M> {
+    fn code(&self) -> u8 {
+        match self {
+            Self::Blur => 0,
+            Self::Message(_) => 20,
+            Self::Next => 40,
+        }
+    }
 }
 
 #[derive(Default, PartialEq)]
@@ -132,9 +155,9 @@ pub fn input<M>(
     View::new(Kind::Input {
         value: value.to_string(),
         placeholder: placeholder.to_string(),
-        identifier_label: None,
+        field: Field::Text,
         changed,
-        submit: None,
+        submit: Submit::Blur,
     })
 }
 
@@ -158,9 +181,9 @@ pub fn identifier_input<M>(
     View::new(Kind::Input {
         value: value.to_string(),
         placeholder: placeholder.to_string(),
-        identifier_label: Some(label.to_string()),
+        field: Field::Identifier(label.to_string()),
         changed,
-        submit: None,
+        submit: Submit::Blur,
     })
 }
 
@@ -186,17 +209,13 @@ impl<M> Node<M> {
             Kind::Button(..) => 4.0,
             Kind::Scroll(_, _, Some(_)) => 26.0,
             Kind::Scroll(_, _, None) => 6.0,
-            Kind::Input {
-                identifier_label,
-                submit,
-                ..
-            } => {
-                let field = if identifier_label.is_some() { 7.0 } else { 5.0 };
-                if submit.is_some() {
-                    field + 20.0
-                } else {
-                    field
-                }
+            Kind::Input { field, submit, .. } => {
+                let code = match field {
+                    Field::Text => 5,
+                    Field::Identifier(_) => 7,
+                    Field::Named(_) => 9,
+                };
+                f64::from(code + submit.code())
             }
         };
         let style = &self.style;
@@ -224,12 +243,12 @@ impl<M> Node<M> {
             Kind::Input {
                 value,
                 placeholder,
-                identifier_label,
+                field,
                 ..
             } => {
                 encode_string(value, out);
                 encode_string(placeholder, out);
-                if let Some(label) = identifier_label {
+                if let Field::Identifier(label) | Field::Named(label) = field {
                     encode_string(label, out);
                 }
             }
@@ -266,27 +285,58 @@ impl<M> View<M> {
     /// ```
     pub fn on_submit(mut self, message: M) -> Self {
         if let Kind::Input { submit, .. } = &mut self.0[0].kind {
-            *submit = Some(message);
+            *submit = Submit::Message(message);
         }
         self
     }
 
-    /// [ボタン](button)の表示を変えずに、読み上げる名前を付ける。
-    /// 指定がない場合と空白だけの場合はボタンの表示を使う。
+    /// キーボードの「次へ」で、画面の定義順に次の入力欄へ移る。
+    /// 次の欄がなければ編集を終える。[決定時の送信](Self::on_submit)と併用すると後の指定が優先される。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    ///
+    /// enum Msg { Name(String), Number(String), Save }
+    /// let form = col([
+    ///     input("", "店名", Msg::Name).focus_next(),
+    ///     identifier_input("", "会員番号", "例 0001", Msg::Number).on_submit(Msg::Save),
+    /// ]);
+    /// ```
+    pub fn focus_next(mut self) -> Self {
+        if let Kind::Input { submit, .. } = &mut self.0[0].kind {
+            *submit = Submit::Next;
+        }
+        self
+    }
+
+    /// ボタンや入力欄に表示とは別の読み上げ名を付ける。
+    /// 空白だけの場合はボタンの表示や入力欄の案内文を使う。
     ///
     /// ```
     /// use oxide_native::prelude::*;
     ///
     /// let remove = button("削除", 1).accessibility_label("買い物を削除");
+    /// let start = input("", "YYYY-MM-DD", |s| s).accessibility_label("開始日");
     /// ```
     pub fn accessibility_label(mut self, label: impl ToString) -> Self {
-        if let Kind::Button(_, _, options) = &mut self.0[0].kind {
-            let label = label.to_string();
-            options.label = if label.trim().is_empty() {
-                String::new()
-            } else {
-                label
-            };
+        let label = label.to_string();
+        let empty = label.trim().is_empty();
+        match &mut self.0[0].kind {
+            Kind::Button(_, _, options) => {
+                options.label = if empty { String::new() } else { label };
+            }
+            Kind::Input {
+                field, placeholder, ..
+            } => {
+                *field = match field {
+                    Field::Identifier(_) => {
+                        Field::Identifier(if empty { placeholder.clone() } else { label })
+                    }
+                    _ if empty => Field::Text,
+                    _ => Field::Named(label),
+                };
+            }
+            _ => {}
         }
         self
     }
@@ -417,7 +467,10 @@ impl<M> View<M> {
 
     pub(crate) fn submit_message(&self, id: u32) -> Option<&M> {
         match &self.0.get(id.checked_sub(1)? as usize)?.kind {
-            Kind::Input { submit, .. } => submit.as_ref(),
+            Kind::Input {
+                submit: Submit::Message(msg),
+                ..
+            } => Some(msg),
             _ => None,
         }
     }
@@ -568,20 +621,20 @@ impl<M> View<M> {
                     Kind::Input {
                         value,
                         placeholder,
-                        identifier_label,
+                        field,
                         submit,
                         ..
                     },
                     Kind::Input {
                         value: old,
                         placeholder: hint,
-                        identifier_label: old_label,
+                        field: old_field,
                         submit: old_submit,
                         ..
                     },
                 ) if placeholder == hint
-                    && identifier_label == old_label
-                    && submit.is_some() == old_submit.is_some() =>
+                    && field == old_field
+                    && submit.code() == old_submit.code() =>
                 {
                     if value == old {
                         continue;

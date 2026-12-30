@@ -86,11 +86,12 @@ function installPackage(cwd, pkg, output, {name, filename, integrity}, lock) {
   return join(cwd, 'node_modules/.bin/oxide-native');
 }
 
-function checkStarter(root, cli, output, tarball, lock) {
-  const cwd = join(root, 'starter');
+function checkStarter(root, cli, output, tarball, lock, example = 'starter') {
+  const cwd = join(root, example);
   const run = (cmd, ...args) => execFileSync(cmd, args, {cwd, stdio: 'inherit'});
   const {name, version} = tarball;
-  execFileSync(cli, ['init', cwd], {cwd: root, stdio: 'inherit'});
+  const flags = example === 'starter' ? [] : ['--template', example];
+  execFileSync(cli, ['init', cwd, ...flags], {cwd: root, stdio: 'inherit'});
   const pkg = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
   assert.equal(pkg.dependencies[name], version);
   const manifest = join(cwd, 'Cargo.toml');
@@ -100,9 +101,10 @@ function checkStarter(root, cli, output, tarball, lock) {
   const local = installPackage(cwd, pkg, output, tarball, lock);
   run('cargo', 'fmt', '--check');
   run('npm', 'run', 'build:js');
+  run('npm', 'test', '--', '--locked');
   run(local, 'doctor');
-  cpSync('scripts/fixtures/starter.test.js', join(cwd, 'test/starter.test.js'));
-  run('node', '--test', 'test/starter.test.js');
+  cpSync(`scripts/fixtures/${example}.test.js`, join(cwd, 'test/app.test.js'));
+  run('node', '--test', 'test/app.test.js');
   checkPrebuild(cwd);
 }
 
@@ -143,6 +145,7 @@ serde = { version = "1", features = ["derive"] }
     run('npm', 'run', 'build:js');
     run('node', '--test', 'test/identifiers.test.js');
     checkStarter(root, cli, output, tarball, lock);
+    checkStarter(root, cli, output, tarball, lock, 'form');
     checkCatima(root, output, tarball);
   } finally {
     rmSync(root, {recursive: true, force: true});

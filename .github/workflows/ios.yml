@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       intel:
-        description: Use an Intel Mac for the counter
+        description: Use an Intel Mac for counter and todo
         type: boolean
         default: false
 
@@ -20,19 +20,24 @@ concurrency:
 
 jobs:
   simulator:
+    name: simulator (${{ matrix.example }}${{ matrix.second && format(' + {0}', matrix.second) || '' }})
     runs-on: ${{ inputs.intel && matrix.example == 'counter' && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 80 || 60 }}
+    timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 165 || matrix.second && 120 || 60 }}
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
-        example: [counter, todo, catima]
+        include:
+          - example: counter
+            second: todo
+          - example: form
+            second: catima
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
       RUSTUP_TOOLCHAIN: 1.99.1
       CARGO_BUILD_JOBS: 2
       EXPO_NO_TELEMETRY: 1
       COCOAPODS_DISABLE_STATS: true
-      # 結果ファイルを保存しないため、記録用の画面撮影は省く。
       OXIDE_IOS_SCREENSHOTS: '0'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -44,34 +49,70 @@ jobs:
           package-manager-cache: false
       - name: Install dependencies
         id: dependencies
+        env:
+          primary: ${{ matrix.example }}
+          second: ${{ matrix.second }}
         run: |
           simulator=aarch64-apple-ios-sim
           if [[ $(uname -m) == x86_64 ]]; then simulator=x86_64-apple-ios; fi
           echo "Rust simulator target $simulator"
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$simulator,aarch64-apple-ios,wasm32-unknown-unknown"
-          if [[ ${{ matrix.example }} == catima && $GITHUB_EVENT_NAME == pull_request ]]; then
+          if [[ $primary == form ]]; then
             version=$(node -p 'require("./packages/oxide-native/package.json").version')
             candidate="$RUNNER_TEMP/oxide-native-$version"
             nice -n 10 npm pack --workspace packages/oxide-native --ignore-scripts --pack-destination "$RUNNER_TEMP"
             nice -n 10 cargo package --locked --no-verify -p oxide-native
             tar -xzf "target/package/oxide-native-$version.crate" -C "$RUNNER_TEMP"
-            (
-              cd apps/catima
-              nice -n 10 cargo add --path "$candidate"
-              nice -n 10 npm install --save-exact --ignore-scripts --no-audit --no-fund "$candidate.tgz"
-              test "$(node_modules/.bin/oxide-native --version)" = "$version"
-              nice -n 10 cargo tree --locked -p oxide-native | grep -F "oxide-native v$version ($candidate)"
-            )
-          elif [[ ${{ matrix.example }} == catima ]]; then
-            npm ci --prefix apps/catima
+            tar -xzf "$candidate.tgz" -C "$RUNNER_TEMP"
+            for example in "$primary" "$second"; do
+              if [[ $example == catima && $GITHUB_EVENT_NAME != pull_request ]]; then
+                npm ci --prefix apps/catima
+                continue
+              fi
+              (
+                if [[ $example == catima ]]; then
+                  cd apps/catima
+                else
+                  dir=target/OxideForm
+                  node "$RUNNER_TEMP/package/scripts/cli.js" init "$dir" --template "$example"
+                  cd "$dir"
+                fi
+                nice -n 10 cargo add --path "$candidate"
+                nice -n 10 npm install --save-exact --ignore-scripts --no-audit --no-fund "$candidate.tgz"
+                test "$(node_modules/.bin/oxide-native --version)" = "$version"
+                nice -n 10 cargo tree --locked -p oxide-native | grep -F "oxide-native v$version ($candidate)"
+              )
+            done
           else
             npm ci
           fi
           ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
-      - name: Test in Expo Go
+      - name: Test ${{ matrix.example }} in Expo Go
         timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 30 || 25 }}
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} expo-go
-      - name: Build and test the release app
+      - name: Build and test ${{ matrix.example }} for release
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 45 || 30 }}
+        env:
+          OXIDE_IOS_SCREENSHOTS: ${{ github.event_name == 'pull_request' && 'export' || '0' }}
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} release
+      - name: Test ${{ matrix.second }} in Expo Go
+        if: ${{ !cancelled() && matrix.second && steps.dependencies.outcome == 'success' }}
+        env:
+          OXIDE_IOS_FRESH_EXPO: '1'
+        timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 30 || 25 }}
+        run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.second }} expo-go
+      - name: Build and test ${{ matrix.second }} for release
+        if: ${{ !cancelled() && matrix.second && steps.dependencies.outcome == 'success' }}
+        timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 45 || 30 }}
+        env:
+          OXIDE_IOS_SCREENSHOTS: ${{ github.event_name == 'pull_request' && 'export' || '0' }}
+        run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.second }} release
+      - name: Save iPhone screenshots
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.dependencies.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-${{ matrix.example }}-${{ github.run_attempt }}
+          path: target/ios/*-preview/*.png
+          if-no-files-found: error
+          retention-days: 1

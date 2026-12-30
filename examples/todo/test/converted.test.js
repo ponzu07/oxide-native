@@ -352,6 +352,56 @@ for (const platform of ['android', 'ios']) {
     }
   });
 
+  test(`${platform}で100件ずつ切り替え、最後の1件の編集、削除と取り消し、絞り込みを行う`, async () => {
+    const tasks = Array.from({length: 201}, (_, i) => ({title: '用事' + (i + 1), done: false}));
+    const writes = [];
+    const app = open(await import(`../generated/app.mjs?pages-${platform}`), {
+      read: () => JSON.stringify(tasks), write: json => writes.push(JSON.parse(json)), onError: assert.fail,
+    }, platform);
+    const items = () => app.labels().filter(label => label.startsWith('用事'));
+    assert.ok(app.labels().includes('1 / 3'));
+    app.tap('前へ');
+    app.type('下書き');
+    for (let i = 1; i <= 5; i++) app.nearEnd(i * 1400);
+    assert.equal(items().length, 100);
+    assert.equal(items().at(-1), '用事100');
+    assert.ok(!app.labels().includes('さらに表示'));
+    const stale = app.pendingTap('削除');
+    app.tap('次へ');
+    stale();
+    assert.equal(items()[0], '用事101');
+    assert.equal(items().length, 20);
+    app.tap('さらに表示');
+    assert.equal(items().length, 40);
+    app.tap('次へ');
+    app.tap('次へ');
+    assert.deepEqual(items(), ['用事201']);
+    assert.deepEqual(writes, []);
+    app.tap('編集');
+    assert.equal(app.field(), '用事201');
+    app.type('用事201改');
+    app.submit();
+    assert.equal(app.field(), '下書き');
+    app.tap('削除');
+    assert.ok(app.labels().includes('2 / 2'));
+    assert.equal(items()[0], '用事101');
+    app.tap('元に戻す');
+    assert.ok(app.labels().includes('3 / 3'));
+    assert.deepEqual(items(), ['用事201改']);
+    app.tap('未完了');
+    assert.ok(app.labels().includes('1 / 3'));
+    app.tap('次へ');
+    app.tap('次へ');
+    app.tap('○');
+    assert.ok(app.labels().includes('2 / 2'));
+    app.tap('完了');
+    assert.deepEqual(items(), ['用事201改']);
+    assert.ok(!app.labels().includes('次へ'));
+    assert.equal(app.field(), '下書き');
+    assert.deepEqual(writes.map(list => list.length), [201, 200, 201, 201]);
+    assert.deepEqual(writes.at(-1)[200], {title: '用事201改', done: true});
+  });
+
   test(`${platform}の長い一覧は順に表示し、絞り込み後も元のタスクを編集して全件を保存する`, async () => {
     const tasks = Array.from({length: 47}, (_, i) => ({title: '用事' + i, done: i % 2 === 1}));
     const writes = [];

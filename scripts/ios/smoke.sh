@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 3 || ( $3 != counter && $3 != todo && $3 != catima ) ]]; then
-  echo "Usage: $0 <simulator-udid> <bundle-id> <counter|todo|catima>" >&2
+if [[ $# != 3 || ( $3 != counter && $3 != todo && $3 != catima && $3 != form ) ]]; then
+  echo "Usage: $0 <simulator-udid> <bundle-id> <counter|todo|catima|form>" >&2
   exit 2
 fi
 
@@ -84,3 +84,8 @@ if [[ -e $result ]]; then mv "$result" "$work/previous.xcresult"; fi
 nice -n 10 xcodebuild test -project "$work/Smoke.xcodeproj" -scheme SmokeTests \
   -destination "platform=iOS Simulator,id=$udid" -destination-timeout 180 -parallel-testing-enabled NO -jobs 1 \
   -derivedDataPath "$work/build" -resultBundlePath "$result"
+
+if [[ ${OXIDE_IOS_SCREENSHOTS:-} == export ]]; then
+  xcrun xcresulttool export attachments --path "$result" --output-path "$work/attachments"
+  node scripts/ios/preview.mjs "$work/attachments" "target/ios/$example-preview"
+fi
