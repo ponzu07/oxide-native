@@ -69,13 +69,50 @@ function checkCatima(root, output, {name, version, filename, integrity}) {
   run('node', 'test/exchange.mjs', 'verify', sample);
 }
 
+// 依存先の版はロックファイルに揃え、ワークスペースのリンクを配布物に差し替える。
+function installPackage(cwd, pkg, output, {name, filename, integrity}, lock) {
+  pkg.overrides = JSON.parse(readFileSync('package.json', 'utf8')).overrides;
+  const resolved = 'file:' + join(output, filename);
+  pkg.dependencies[name] = resolved;
+  const packages = Object.fromEntries(Object.entries(lock.packages)
+    .filter(([path, item]) => path.startsWith('node_modules/') && !item.link));
+  packages[''] = {name: pkg.name, version: pkg.version, dependencies: pkg.dependencies};
+  packages['node_modules/' + name] = {...lock.packages['packages/' + name], resolved, integrity};
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify(pkg));
+  writeFileSync(join(cwd, 'package-lock.json'), JSON.stringify({
+    name: pkg.name, version: pkg.version, lockfileVersion: lock.lockfileVersion, packages,
+  }));
+  execFileSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {cwd, stdio: 'inherit'});
+  return join(cwd, 'node_modules/.bin/oxide-native');
+}
+
+function checkStarter(root, cli, output, tarball, lock) {
+  const cwd = join(root, 'starter');
+  const run = (cmd, ...args) => execFileSync(cmd, args, {cwd, stdio: 'inherit'});
+  const {name, version} = tarball;
+  execFileSync(cli, ['init', cwd], {cwd: root, stdio: 'inherit'});
+  const pkg = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
+  assert.equal(pkg.dependencies[name], version);
+  const manifest = join(cwd, 'Cargo.toml');
+  const cargo = readFileSync(manifest, 'utf8');
+  assert.ok(cargo.includes(`${name} = "=${version}"`));
+  writeFileSync(manifest, cargo + `\n[patch.crates-io]\n${name} = { path = "../${name}-${version}" }\n`);
+  const local = installPackage(cwd, pkg, output, tarball, lock);
+  run('cargo', 'fmt', '--check');
+  run('npm', 'run', 'build:js');
+  run(local, 'doctor');
+  cpSync('scripts/fixtures/starter.test.js', join(cwd, 'test/starter.test.js'));
+  run('node', '--test', 'test/starter.test.js');
+  checkPrebuild(cwd);
+}
+
 // 作業ツリーのパッケージを解決できない場所で、両方の配布物を使う。
 export function checkInstall(output, tarball, lock) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'oxide install '));
   const cwd = join(root, 'todo');
   const run = (cmd, ...args) => execFileSync(cmd, args, {cwd, stdio: 'inherit'});
   const write = (file, data) => writeFileSync(join(cwd, file), data);
-  const {name, version, filename, integrity} = tarball;
+  const {name, version} = tarball;
   try {
     for (const file of ['src', 'test/converted.test.js', 'index.js', 'app.json']) {
       cpSync('examples/todo/' + file, join(cwd, file), {recursive: true});
@@ -92,21 +129,8 @@ oxide-native = { path = "../${name}-${version}", version = "=${version}" }
 serde = { version = "1", features = ["derive"] }
 `);
 
-    // 依存先のバージョンは元のロックファイルに揃え、ワークスペースのリンクだけを外す。
     const pkg = JSON.parse(readFileSync('examples/todo/package.json', 'utf8'));
-    pkg.overrides = JSON.parse(readFileSync('package.json', 'utf8')).overrides;
-    const resolved = 'file:' + join(output, filename);
-    pkg.dependencies[name] = resolved;
-    const packages = Object.fromEntries(Object.entries(lock.packages)
-      .filter(([path, item]) => path.startsWith('node_modules/') && !item.link));
-    packages[''] = {...lock.packages['examples/todo'], dependencies: pkg.dependencies};
-    packages['node_modules/' + name] = {...lock.packages['packages/' + name], resolved, integrity};
-    write('package.json', JSON.stringify(pkg));
-    write('package-lock.json', JSON.stringify({
-      name: pkg.name, version: pkg.version, lockfileVersion: lock.lockfileVersion, packages,
-    }));
-    run('npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund');
-    const cli = join(cwd, 'node_modules/.bin/oxide-native');
+    const cli = installPackage(cwd, pkg, output, tarball, lock);
     assert.equal(execFileSync(cli, ['--version'], {cwd, encoding: 'utf8'}).trim(), version);
     run('npm', 'run', 'build:js');
     run(cli, 'doctor');
@@ -118,6 +142,7 @@ serde = { version = "1", features = ["derive"] }
     cpSync('scripts/fixtures/identifiers.test.js', join(cwd, 'test/identifiers.test.js'));
     run('npm', 'run', 'build:js');
     run('node', '--test', 'test/identifiers.test.js');
+    checkStarter(root, cli, output, tarball, lock);
     checkCatima(root, output, tarball);
   } finally {
     rmSync(root, {recursive: true, force: true});

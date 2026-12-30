@@ -4,11 +4,45 @@
 
 oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます。コードを保存するとExpo Goで動作中のアプリに変更が反映されます。同じRustコードから両OS向けのリリース版も作れます。画面の描画にはReact NativeのFabricを使い、Reactコンポーネントを書く必要はありません。
 
-[導入する](#expoアプリに導入する) | [iOS](#iosで動かす) | [Android](#カウンターを動かす) | [ToDo](#todoアプリを動かす) | [Catima移植版](apps/catima/) | [カウンターとToDoのデモ(25秒、MP4)](docs/assets/demo.mp4?raw=true) | [開発に参加する](CONTRIBUTING.md)
+[新規作成](#新しいアプリを作る) | [導入する](#expoアプリに導入する) | [iOS](#iosで動かす) | [Android](#カウンターを動かす) | [ToDo](#todoアプリを動かす) | [Catima移植版](apps/catima/) | [カウンターとToDoのデモ(25秒、MP4)](docs/assets/demo.mp4?raw=true) | [開発に参加する](CONTRIBUTING.md)
 
 [![3回タップしてカウントを3にした後、Rustで文字サイズを48から96に変更すると、3のまま数字が大きくなります。](docs/assets/hot-reload.gif)](docs/assets/demo.mp4?raw=true)
 
 *Android16エミュレーターで録画し、ビルドの待ち時間を省いています。*
+
+## 新しいアプリを作る
+
+Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
+
+```sh
+npx oxide-native@0.2.6 init my-app
+cd my-app
+npm install
+rustup target add wasm32-unknown-unknown
+npm start
+```
+
+QRコードをExpo Goで開きます。+ボタンを押してから`src/lib.rs`の文字サイズを変更して保存すると、カウントを保ったまま数字の大きさが変わります。アプリを配布する前に`app.json`でAndroidとiOSの識別子を変更してください。
+
+<details>
+<summary>Podmanでアプリを作成してビルドする(x86_64 Linux)</summary>
+
+リポジトリのルートで実行します。Rust、Node.js、npmはコンテナ内で動き、隣に作った`../my-app`にソースが残ります。
+
+```sh
+podman build -t localhost/oxide-native-dev containers
+mkdir ../my-app
+podman run --rm --init --cpus=2 --security-opt label=disable \
+  -v "$PWD/../my-app:/work/my-app" -w /work/my-app \
+  localhost/oxide-native-dev nice -n 10 sh -ec '
+    npx --yes oxide-native@0.2.6 init .
+    npm install --ignore-scripts
+    npm run build:js
+    npx oxide-native doctor
+  '
+```
+
+</details>
 
 ## 仕組み
 
@@ -52,10 +86,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.5
+npm install --save-exact oxide-native@0.2.6
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.5
+cargo add oxide-native@=0.2.6
 cargo add serde --features derive
 ```
 
@@ -160,7 +194,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.4で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.5で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

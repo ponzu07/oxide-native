@@ -15,8 +15,8 @@ concurrency:
 
 jobs:
   simulator:
-    runs-on: macos-26
-    timeout-minutes: 50
+    runs-on: ${{ matrix.example == 'counter' && 'macos-26-intel' || 'macos-26' }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -40,7 +40,10 @@ jobs:
       - name: Install dependencies
         id: dependencies
         run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios,wasm32-unknown-unknown
+          simulator=aarch64-apple-ios-sim
+          if [[ $(uname -m) == x86_64 ]]; then simulator=x86_64-apple-ios; fi
+          echo "Rust simulator target $simulator"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$simulator,aarch64-apple-ios,wasm32-unknown-unknown"
           if [[ ${{ matrix.example }} == catima && $GITHUB_EVENT_NAME == pull_request ]]; then
             version=$(node -p 'require("./packages/oxide-native/package.json").version')
             candidate="$RUNNER_TEMP/oxide-native-$version"
@@ -61,9 +64,9 @@ jobs:
           fi
           ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
       - name: Test in Expo Go
-        timeout-minutes: 20
+        timeout-minutes: 25
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} expo-go
       - name: Build and test the release app
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
-        timeout-minutes: 25
+        timeout-minutes: 30
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} release

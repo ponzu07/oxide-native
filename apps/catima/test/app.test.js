@@ -675,6 +675,38 @@ test('再取り込みで消失した写真だけを復旧でき、確認前の�
   assert.deepEqual(db.images, photo.images);
 });
 
+test('同じ写真を選び直すと、カード内容も最終使用日時も同じまま消失した画像を復旧できる', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: 1800000000000});
+  const photo = makePhoto('RECOVERY');
+  const wallet = fixture();
+  wallet.cards[0].photos = {front: photo.key};
+  const db = {value: JSON.stringify(wallet), images: new Map()};
+  const app = await boot(db, async () => photo);
+  app.tap('★ こもれび書店');
+  const saved = db.value;
+  app.tap('編集');
+  app.tap('写真・アイコン');
+  app.tap('写真を選ぶ');
+  await tick();
+  app.tap('閉じる');
+  app.tap('編集に戻る');
+  assert.equal(db.images.size, 0);
+  db.full = true;
+  app.tap('保存');
+  assert.equal(app.state().page, 'Editor');
+  assert.equal(db.images.size, 0);
+  db.full = false;
+  app.tap('保存');
+  assert.equal(app.state().page, 'Detail');
+  assert.equal(db.value, saved);
+  assert.deepEqual(db.images, photo.images);
+  app.close();
+  const restored = await boot(db);
+  restored.tap('★ こもれび書店');
+  restored.tap('表面');
+  assert.equal(restored.image.photo, true);
+});
+
 test('写真を外した下書きはカードを保存するまで反映しない', async () => {
   const photo = makePhoto('FRONT');
   const wallet = fixture();
