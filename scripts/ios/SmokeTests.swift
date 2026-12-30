@@ -117,14 +117,33 @@ final class SmokeTests: XCTestCase {
             find(title + "を削除").tap()
             find("タスクはまだありません")
         case "catima":
-            // 起動時や提示画面を閉じた直後は、ラベルが見えてもまだタップできないことがある。
             func tapWhenReady(_ label: String, timeout: TimeInterval = 15) {
-                let button = find(label, timeout: timeout)
-                XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 30), app.debugDescription)
-                button.tap()
+                let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+                XCTAssertTrue(button.waitForExistence(timeout: timeout), app.debugDescription)
+                // Expo Goの起動中は、名前が現れてもタップ位置を計算できないことがある。
+                let limit = Date().addingTimeInterval(30)
+                var previous = CGRect.null
+                while Date() < limit {
+                    if app.state == .runningForeground && button.exists {
+                        let frame = button.frame
+                        if !frame.isEmpty && frame == previous && app.frame.contains(frame)
+                            && button.isEnabled && button.isHittable {
+                            button.tap()
+                            return
+                        }
+                        previous = frame
+                    } else {
+                        previous = .null
+                    }
+                    Thread.sleep(forTimeInterval: 0.4)
+                }
+                XCTFail("タップできません \(label) \(previous)\n\(app.debugDescription)")
             }
             find("最初のカードを追加", timeout: 120)
-            tapWhenReady("＋ カードを追加", timeout: 120)
+            find("＋ カードを追加")
+            // 一覧内と画面下部の両方の入口を試す。
+            tapWhenReady(expoGo ? "最初のカードを追加" : "＋ カードを追加")
+            if !expoGo { find("PDFから読取") }
             let fields = [
                 (app.textFields, "店名またはカード名", "Bookshop"),
                 (app.textViews, "会員番号", "000314159"),
@@ -145,13 +164,13 @@ final class SmokeTests: XCTestCase {
                     XCTAssertTrue(focused.waitForExistence(timeout: 10))
                 }
                 field.typeText(value)
-                // キー送信が終わっても、入力欄にはまだ途中の文字列が見えることがある。
+                // 入力中に案内文が読み上げ名から外れる。入力した欄の値だけを待つ。
                 if field.value as? String != value {
-                    let typed = NSPredicate(format: "label == %@ AND value == %@", name, value)
-                    let filled = inputs.matching(typed).firstMatch
-                    XCTAssertTrue(filled.waitForExistence(timeout: 5), app.debugDescription)
+                    let typed = NSPredicate(format: "value == %@", value)
+                    let filled = XCTNSPredicateExpectation(predicate: typed, object: field)
+                    wait(for: [filled], timeout: 15)
                 }
-                XCTAssertEqual(field.value as? String, value)
+                XCTAssertEqual(field.value as? String, value, app.debugDescription)
             }
             find("バーコード形式    なし  ›").tap()
             find("QRコード").tap()
