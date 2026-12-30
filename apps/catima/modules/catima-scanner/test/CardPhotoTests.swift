@@ -5,7 +5,7 @@ import XCTest
 final class CardPhotoTests: XCTestCase {
     private func sample(_ name: String) throws -> Data {
         let bundle = Bundle(for: CardPhotoTests.self)
-        return try Data(contentsOf: XCTUnwrap(bundle.url(forResource: name, withExtension: "png")))
+        return try Data(contentsOf: XCTUnwrap(bundle.url(forResource: name, withExtension: "bin")))
     }
 
     func testRecompressedPhoto() throws {

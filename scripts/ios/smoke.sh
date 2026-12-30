@@ -17,9 +17,10 @@ cp scripts/ios/SmokeTests.swift "$work"
 if [[ $example == catima && $bundle != host.exp.Exponent ]]; then
   inbox="$(xcrun simctl get_app_container "$udid" "$bundle" data)/Documents/Inbox"
   mkdir -p "$inbox"
-  export OXIDE_RETRY_CSV="$inbox/再取り込み-$(uuidgen).csv"
+  OXIDE_RETRY_CSV="$inbox/再取り込み-$(uuidgen).csv"
   (set -C; printf '_id,store,cardid\n1,港の書店,000618\n' >"$OXIDE_RETRY_CSV")
-  export OXIDE_TEST_CSV="$inbox/会員証-$(uuidgen).csv"
+  OXIDE_TEST_CSV="$inbox/会員証-$(uuidgen).csv"
+  export OXIDE_RETRY_CSV OXIDE_TEST_CSV
   cp -n apps/catima/test/demo.csv "$OXIDE_TEST_CSV"
   scanner=apps/catima/modules/catima-scanner
   cp "$scanner"/ios/Card*.swift "$scanner"/test/Card*Tests.swift "$work"
@@ -29,8 +30,9 @@ const {writeFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {barcodePng} = require('./apps/catima/lib/barcode');
 const {photoSamples} = require('./apps/catima/test/photo-samples');
+// XcodeがPNGを再圧縮して比較用の2枚を同じバイト列に変えるのを防ぐ。
 for (const [name, bytes] of Object.entries(photoSamples())) {
-  writeFileSync(join(process.argv[2], name + '.png'), bytes);
+  writeFileSync(join(process.argv[2], name + '.bin'), bytes);
 }
 for (const [file, barcodetype, cardid] of [
   ['code.png', 'CODE_128', 'BK-000159'],
@@ -51,7 +53,7 @@ target = project.new_target(:ui_test_bundle, 'SmokeTests', :ios, '16.4')
 target.add_file_references([project.main_group.new_file('SmokeTests.swift')])
 if File.exist?('CardCodeReaderTests.swift')
   target.add_file_references(Dir['Card*.swift'].sort.map { |f| project.main_group.new_file(f) })
-  %w[demo.pdf code.png qr.png original.png compressed.png changed.png].each do |f|
+  %w[demo.pdf code.png qr.png original.bin compressed.bin changed.bin].each do |f|
     target.resources_build_phase.add_file_reference(project.main_group.new_file(f))
   end
 end
