@@ -10,6 +10,7 @@ const {join} = require('node:path');
 const {createInterface} = require('node:readline');
 const test = require('node:test');
 const {buildLibrary} = require('../scripts/cargo');
+const {createWriter} = require('../scripts/convert');
 const {watchSources} = require('../scripts/watch');
 
 function workspace(t) {
@@ -17,6 +18,70 @@ function workspace(t) {
   t.after(() => rmSync(root, {recursive: true, force: true}));
   return root;
 }
+
+test('同じ内容の保存では再読込を起こさず、取り消しや出力の削除から復旧する', t => {
+  const dir = workspace(t);
+  const wasm = join(dir, 'app.wasm');
+  const output = join(dir, 'generated', 'app.mjs');
+  const convert = t.mock.fn(file => Buffer.from('js' + readFileSync(file, 'utf8')));
+  const write = createWriter(output, convert);
+  function save(contents) {
+    writeFileSync(wasm, contents);
+    const generated = write(wasm);
+    assert.equal(readFileSync(output, 'utf8'), 'js' + contents);
+    return generated;
+  }
+  save('1');
+  const before = fs.statSync(output).ino;
+  assert.equal(save('1'), undefined);
+  assert.equal(fs.statSync(output).ino, before);
+  save('2');
+  save('1');
+  writeFileSync(output, 'js0');
+  save('1');
+  rmSync(output);
+  save('1');
+  assert.equal(convert.mock.callCount(), 2);
+  save('3');
+  save('2');
+  assert.equal(convert.mock.callCount(), 4);
+});
+
+test('入力と出力が合わせて4MiBを超えたら記憶しない', t => {
+  const dir = workspace(t);
+  const wasm = join(dir, 'app.wasm');
+  const output = join(dir, 'app.mjs');
+  const convert = t.mock.fn(() => Buffer.alloc(4 * 1024 * 1024 - 1));
+  const write = createWriter(output, convert);
+  for (const value of ['a', 'a', 'ab', 'ab', 'a']) {
+    writeFileSync(wasm, value);
+    write(wasm);
+  }
+  assert.equal(convert.mock.callCount(), 3);
+});
+
+test('変換中の差し替えと変換失敗を記憶せず、直前の正常な出力を保つ', t => {
+  const dir = workspace(t);
+  const wasm = join(dir, 'app.wasm');
+  const output = join(dir, 'app.mjs');
+  const convert = t.mock.fn(file => {
+    if (readFileSync(file, 'utf8') === 'error') throw Error('変換失敗');
+    if (!convert.mock.callCount()) writeFileSync(wasm, 'new');
+    return readFileSync(file);
+  });
+  const write = createWriter(output, convert);
+  writeFileSync(wasm, 'old');
+  write(wasm);
+  assert.equal(readFileSync(output, 'utf8'), 'new');
+  writeFileSync(wasm, 'old');
+  write(wasm);
+  assert.equal(readFileSync(output, 'utf8'), 'old');
+  writeFileSync(wasm, 'error');
+  assert.throws(() => write(wasm), /変換失敗/);
+  assert.throws(() => write(wasm), /変換失敗/);
+  assert.equal(readFileSync(output, 'utf8'), 'old');
+  assert.equal(convert.mock.callCount(), 4);
+});
 
 test('アプリの外でもバージョンと使い方を確認できる', t => {
   const cwd = workspace(t);
@@ -28,6 +93,49 @@ test('アプリの外でもバージョンと使い方を確認できる', t => 
   const missing = run('build');
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /Cargo.toml/);
+});
+
+test('起動元だけの終了要求でもExpoの停止を待ち、同じアプリを再起動できる', {
+  timeout: 30000, skip: process.platform === 'win32',
+}, async t => {
+  const cwd = workspace(t);
+  const expo = join(cwd, 'node_modules/expo');
+  mkdirSync(join(cwd, 'src'));
+  mkdirSync(join(expo, 'bin'), {recursive: true});
+  writeFileSync(join(cwd, 'Cargo.toml'),
+    '[package]\nname="quit"\nversion="0.1.0"\nedition="2024"\n[lib]\ncrate-type=["cdylib"]\n');
+  writeFileSync(join(cwd, 'src/lib.rs'), '#[unsafe(no_mangle)] pub extern "C" fn value() -> u32 { 1 }');
+  writeFileSync(join(expo, 'package.json'), '{"name":"expo"}');
+  writeFileSync(join(expo, 'bin/cli'), `
+    const timer = setTimeout(() => process.exit(3), 3000);
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+      process.once(signal, () => setTimeout(() => {
+        require('node:fs').writeFileSync('stopped', signal);
+        clearTimeout(timer);
+      }, 25));
+    }
+    console.log('Ready');
+  `);
+  const cli = [process.execPath, require.resolve('../scripts/cli'), 'start'];
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP', 'shell']) {
+    const wrapped = signal === 'shell';
+    const stop = wrapped ? 'SIGTERM' : signal;
+    // npmが起動したシェルにだけ終了要求が届く場合も確認する。
+    const [command, ...args] = wrapped ? ['sh', '-c', '"$@"; :', 'sh', ...cli] : cli;
+    const child = spawn(command, args, {
+      cwd, env: {...process.env, CI: '1', npm_lifecycle_event: wrapped ? 'start' : ''}, signal: t.signal,
+    });
+    const exit = once(child, 'exit');
+    let errors = '';
+    child.stderr.on('data', data => { errors += data; });
+    for await (const line of createInterface({input: child.stdout})) {
+      if (line === 'Ready') assert.ok(child.kill(stop));
+    }
+    const [code, reason] = await exit;
+    assert.equal(reason, stop, errors);
+    assert.equal(code, null);
+    assert.equal(readFileSync(join(cwd, 'stopped'), 'utf8'), stop);
+  }
 });
 
 test('初回のコンパイル失敗から復帰し、アプリのExpoを一度だけ起動する', {timeout: 30000}, async t => {

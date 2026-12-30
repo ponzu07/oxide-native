@@ -48,7 +48,7 @@ for (const path of [
   'src/converted.js', 'src/fabric.js', 'src/protocol.js', 'src/session.js',
   'scripts/android.js', 'scripts/cargo.js', 'android/CMakeLists.txt', 'android/OxideNative.cpp',
   'android/OxideNative.h', 'android/specs/NativeOxide.ts', 'README.md',
-  'scripts/metro-watch.js',
+  'scripts/metro-watch.js', 'scripts/convert.js',
   'scripts/ios.js', 'scripts/watch.js', 'scripts/doctor.js', 'ios/OxideNativeProvider.mm', 'OxideNative.podspec',
   'scripts/init.js', 'scripts/template/index.js', 'scripts/template/lib.rs',
 ]) assert.ok(files.includes(path), `npmの配布物に${path}がありません`);

@@ -32,7 +32,7 @@ async function readBackup(file) {
 
 // 同じ会員証をCatimaで再保存したときだけ、PNGの再圧縮による重複を避ける。
 // 元の画像は置き換えない。残高やメモなどの照合は通常どおりRustで行う。
-async function matchPhotos(incoming, images, wallet, readImage, protection) {
+async function matchPhotos(incoming, images, wallet, readImage, reader) {
   const identity = card => JSON.stringify([card.store.trim(), card.cardid]);
   const byNumber = new Map();
   for (const card of wallet.cards) {
@@ -52,7 +52,7 @@ async function matchPhotos(incoming, images, wallet, readImage, protection) {
       const after = card.photos[side];
       if (before === after) continue;
       try {
-        if (await protection.samePhotoAsync(readImage(before), images.get(after))) card.photos[side] = before;
+        if (await reader.samePhotoAsync(readImage(before), images.get(after))) card.photos[side] = before;
       } catch {
         // 比較できない写真は異なるものとして両方残す。
       }
@@ -60,25 +60,25 @@ async function matchPhotos(incoming, images, wallet, readImage, protection) {
   }
 }
 
-async function importBackup(bytes, protection, wallet, readImage, sourceUri) {
+async function importBackup(bytes, reader, wallet, readImage, sourceUri) {
   const images = new Map();
   const summary = {};
   let data;
   try {
     data = decodeBackup(bytes, images, summary);
   } catch (e) {
-    if (!(e instanceof ProtectedBackup) || !protection) throw e;
+    if (!(e instanceof ProtectedBackup) || !reader?.unprotectAsync) throw e;
     let plain;
     try {
-      plain = await protection.unprotectAsync(sourceUri);
+      plain = await reader.unprotectAsync(sourceUri);
     } catch {
       throw new BackupError('パスワードまたはZIPの内容を確認してください。');
     }
     if (plain == null) return {type: 'Cancel'};
     data = decodeBackup(plain, images, summary);
   }
-  if (images.size && wallet?.cards.length && protection?.samePhotoAsync) {
-    await matchPhotos(data, images, wallet, readImage, protection);
+  if (images.size && wallet?.cards.length && reader?.samePhotoAsync) {
+    await matchPhotos(data, images, wallet, readImage, reader);
   }
   return {type: 'Incoming', data, images, ...summary};
 }

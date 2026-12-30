@@ -2,30 +2,27 @@
 'use strict';
 
 const {execFileSync, spawn} = require('node:child_process');
-const {existsSync, mkdirSync, renameSync, writeFileSync} = require('node:fs');
+const {existsSync} = require('node:fs');
 const {createRequire} = require('node:module');
 const path = require('node:path');
 const {gzipSync} = require('node:zlib');
 const {buildLibrary} = require('./cargo');
+const {createWriter} = require('./convert');
 const {watchSources} = require('./watch');
 
-const output = path.resolve('generated/app.mjs');
+const write = createWriter(path.resolve('generated/app.mjs'));
 
 function build() {
   const sources = new Set();
   const wasm = buildLibrary('wasm32-unknown-unknown', 'cdylib', sources);
-  const js = execFileSync(process.execPath, [
-    require.resolve('binaryen/bin/wasm2js'), wasm, '-O', '--all-features',
-  ], {maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit']});
-  mkdirSync(path.dirname(output), {recursive: true});
-  const temporary = output + '.' + process.pid + '.tmp';
-  writeFileSync(temporary, js);
-  renameSync(temporary, output);
-  console.log(`Rust → JS: ${js.length} bytes (${gzipSync(js).length} gzip)`);
+  const js = write(wasm);
+  console.log(js ? `Rust → JS: ${js.length} bytes (${gzipSync(js).length} gzip)` : 'Rust → JS: unchanged');
   return {sources, wasm};
 }
 
 function start() {
+  const parent = process.ppid;
+  let parentTimer;
   const fromApp = createRequire(path.resolve('package.json'));
   const cli = path.join(path.dirname(fromApp.resolve('expo/package.json')), 'bin/cli');
   const workspace = execFileSync('cargo', ['locate-project', '--workspace', '--message-format', 'plain'],
@@ -37,13 +34,38 @@ function start() {
       const child = spawn(process.execPath, [...preload, cli, 'start', '--go', ...process.argv.slice(3)], {
         stdio: 'inherit',
       });
+      // コンテナから起動元にだけ終了要求が届いた場合も、Expoがポートを解放するまで待つ。
+      const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+      let stopping;
+      function stop(signal) {
+        if (stopping) return;
+        stopping = signal;
+        watcher.close();
+        child.kill(signal);
+      }
+      for (const signal of signals) process.on(signal, stop);
       child.on('error', error => console.error(error.message));
       child.on('close', code => {
-        watcher.close();
-        process.exitCode = code ?? 1;
+        clearInterval(parentTimer);
+        for (const signal of signals) process.off(signal, stop);
+        if (stopping) {
+          process.kill(process.pid, stopping);
+        } else {
+          watcher.close();
+          process.exitCode = code ?? 1;
+        }
       });
     },
   });
+  // npmが途中のシェルだけを止めた場合も、コンパイル待ちやExpoを残さない。
+  if (process.env.npm_lifecycle_event && process.platform !== 'win32') {
+    parentTimer = setInterval(() => {
+      if (process.ppid !== parent) {
+        clearInterval(parentTimer);
+        process.kill(process.pid, 'SIGTERM');
+      }
+    }, 500).unref();
+  }
 }
 
 const command = process.argv[2];

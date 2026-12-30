@@ -353,6 +353,7 @@ for (const platform of ['android', 'ios']) {
     render(list('', '追加', ['先頭'], 1, true));
     const first = current();
     assert.ok(first.props.onScroll);
+    assert.ok(first.props.scrollEventThrottle <= 16);
     fabric.emit(first.handle, 'topScroll', {});
     scroll(first, NaN);
     scroll(first, 0, 500);
@@ -360,9 +361,11 @@ for (const platform of ['android', 'ios']) {
     scroll(first, 599);
     assert.deepEqual(events, []);
     scroll(first, 600);
+    for (let y = 601; y <= 900; y++) scroll(first, y);
+    assert.equal(events.length, 1);
     render(list('', '追加', ['先頭', '次'], 1, true));
     scroll(current(), 650);
-    assert.deepEqual(events, [[3, 6, 0, 0]]);
+    assert.deepEqual(events, [[3, 6, 6, 0]]);
     scroll(current(), 300);
     scroll(current(), 750);
     scroll(current(), 1120, 1500);
@@ -372,6 +375,7 @@ for (const platform of ['android', 'ios']) {
     scroll(current(), 600);
     assert.equal(events.length, 4);
     render(list('', '追加', ['末尾'], 2));
+    assert.ok(!current().props.onScroll);
     scroll(current(), 800, 1300);
     assert.equal(events.length, 4);
   });

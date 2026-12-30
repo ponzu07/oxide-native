@@ -7,7 +7,7 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 Start in a new or empty directory with Node.js, npm and rustup installed.
 
 ```sh
-npx oxide-native@0.2.6 init my-app
+npx oxide-native@0.2.7 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -21,8 +21,8 @@ Open the QR code in Expo Go and edit `src/lib.rs`. Replace both example identifi
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.6
-cargo add oxide-native@=0.2.6
+npm install --save-exact oxide-native@0.2.7
+cargo add oxide-native@=0.2.7
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.
@@ -48,6 +48,8 @@ The [ToDo example](https://github.com/ponzu07/oxide-native#accessible-buttons-in
 `oxide-native start` watches Rust files and Cargo manifests in the app and its local dependencies. It also rebuilds when you edit a file embedded with `include_str!` or `include_bytes!`. If the file is missing, adding it triggers a retry, even outside `src`. The last working build stays on screen while you fix compiler errors.
 
 If Rust reports a source error on the first build, `start` waits for changes and launches Expo after the first successful build. The `build` command and CI runs exit on the first failure.
+
+Saving a comment or undoing an edit can reuse the last two small WebAssembly builds while the server runs. If the generated JavaScript is unchanged, the CLI leaves it in place so Metro keeps the current screen.
 
 If the system runs out of file watchers, the CLI checks Rust inputs and affected Expo app directories twice a second. To reduce CPU usage, it checks dependencies in `node_modules` every 30 seconds.
 

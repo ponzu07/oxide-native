@@ -15,7 +15,7 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.6 init my-app
+npx oxide-native@0.2.7 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -25,21 +25,33 @@ npm start
 Open the QR code in Expo Go. Tap +, edit the font size in `src/lib.rs` and save. The count stays the same. Before distributing your app, replace both example identifiers in `app.json`.
 
 <details>
-<summary>Create and build the app with Podman on x86_64 Linux</summary>
+<summary>Create and preview the app with Podman on x86_64 Linux</summary>
 
-Run these commands from the repository root. Rust, Node.js and npm run in the container. Your source files stay in `../my-app`.
+Run these commands from the repository root. Rust, Node.js and npm run in the container. Your source files stay in `../my-app`. Podman keeps Rust dependencies in the `oxide-my-app-cargo` volume for your next session.
 
 ```sh
-podman build -t localhost/oxide-native-dev containers
+podman build -f containers/Containerfile.expo -t localhost/oxide-native-expo containers
 mkdir ../my-app
 podman run --rm --init --cpus=2 --security-opt label=disable \
+  -v oxide-my-app-cargo:/cache -e CARGO_HOME=/cache \
   -v "$PWD/../my-app:/work/my-app" -w /work/my-app \
-  localhost/oxide-native-dev nice -n 10 sh -ec '
-    npx --yes oxide-native@0.2.6 init .
+  localhost/oxide-native-expo nice -n 10 sh -ec '
+    npx --yes oxide-native@0.2.7 init .
     npm install --ignore-scripts
     npm run build:js
     npx oxide-native doctor
   '
+```
+
+Connect your phone and computer to the same trusted network. Replace `ip` with your computer’s IPv4 address. Open the QR code in Expo Go and press Ctrl+C to stop the server. To resume later, run just this block.
+
+```sh
+ip=192.168.1.20
+podman run --rm --init -it --cpus=2 --security-opt label=disable \
+  -v oxide-my-app-cargo:/cache -e CARGO_HOME=/cache \
+  -v "$PWD/../my-app:/work/my-app" -w /work/my-app \
+  -p "$ip:8081:8081" -e EXPO_PACKAGER_PROXY_URL="http://$ip:8081" \
+  localhost/oxide-native-expo nice -n 10 ./node_modules/.bin/oxide-native start --max-workers 1
 ```
 
 </details>
@@ -84,10 +96,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.6
+npm install --save-exact oxide-native@0.2.7
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.6
+cargo add oxide-native@=0.2.7
 cargo add serde --features derive
 ```
 
@@ -173,6 +185,8 @@ When an edit only copies the field's text into a draft, return `Update::Draft` t
 
 ToDo shows 20 tasks initially. With `scroll(rows).on_end_reached(Msg::More)`, it adds another 20 as you approach the end. Filters and storage cover the full list.
 
+Rust sends only the new rows when extending this list. In the [Node benchmark](CONTRIBUTING.md#run-the-checks), scrolling through 1,000 tasks after the first page transfers 1.16 MB of view updates, down from 29.87 MB in v0.2.6. The benchmark uses a mock renderer.
+
 To switch storage locations during hot reload, pass the key used by your callbacks as the [storage adapter's `key`](packages/oxide-native/README.md#save-data-between-launches).
 
 See the [emulator tests](CONTRIBUTING.md#exercise-the-android-apps) to try both examples from the terminal.
@@ -192,7 +206,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.5 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.6 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

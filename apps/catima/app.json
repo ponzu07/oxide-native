@@ -6,7 +6,24 @@
     "version": "0.1.0",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "dev.oxidenative.catima"
+      "bundleIdentifier": "dev.oxidenative.catima",
+      "infoPlist": {
+        "LSSupportsOpeningDocumentsInPlace": false,
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Catima Backup",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": ["public.comma-separated-values-text", "public.zip-archive", "public.json"]
+          },
+          {
+            "CFBundleTypeName": "Membership Card",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": ["public.png", "public.jpeg", "com.adobe.pdf"]
+          }
+        ]
+      }
     },
     "android": {
       "package": "dev.oxidenative.catima",

@@ -52,7 +52,7 @@ function createController(
   function load(next, sharedUri) {
     const changes = engine.load(JSON.stringify({...next, ...clock(), ...capabilities, ...displaySettings()}));
     if (!changes.length) throw new Error('カードデータを読み込めません。');
-    commit(changes, sharedUri);
+    return commit(changes, sharedUri);
   }
 
   function start() {
@@ -230,8 +230,8 @@ function createController(
           result => reply(result, effect),
           e => reply({type: 'Notice', text: e.message || '操作を完了できませんでした。'}),
         );
-    if (effect === 'saveBackup' || effect === 'export') defer(run);
-    else run();
+    if (effect === 'saveBackup' || effect === 'export') return defer(run);
+    return run();
   }
 
   return {
@@ -249,8 +249,7 @@ function createController(
           error('カード一覧に戻ってからもう一度ファイルを共有してください。');
           return;
         }
-        load({...state, effect: response.kind, notice: ''}, response.uri);
-        return;
+        return load({...state, effect: response.kind, notice: ''}, response.uri);
       }
       reply(response);
     },

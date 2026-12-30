@@ -40,6 +40,10 @@ function screen(platform) {
       return () => emit(target, 'topChange', {text, eventCount});
     },
     button,
+    pendingTap(label) {
+      const {handle} = button(label);
+      return () => emit(handle, platform === 'ios' ? 'topAccessibilityTap' : 'topClick', {});
+    },
     tap(label, index) {
       emit(button(label, index).handle, platform === 'ios' ? 'topAccessibilityTap' : 'topClick', {});
     },
@@ -333,13 +337,21 @@ for (const platform of ['android', 'ios']) {
     }, platform);
     const shown = () => app.labels().filter(label => label.startsWith('用事'));
     assert.equal(shown().length, 20);
+    const first = app.button('編集').handle;
+    const oldMore = app.pendingTap('さらに表示');
     app.type('下書き');
     app.nearEnd(1500);
     app.nearEnd(1500);
+    oldMore();
     assert.equal(shown().length, 40);
+    assert.ok(app.button('編集').handle === first);
+    const appended = app.button('削除', 38).handle;
     assert.equal(app.field(), '下書き');
     app.nearEnd(3000);
-    assert.equal(shown().length, 47);
+    app.nearEnd(4000);
+    assert.deepEqual(shown(), tasks.map(task => task.title));
+    assert.ok(app.button('編集').handle === first);
+    assert.ok(app.button('削除', 38).handle === appended);
     assert.ok(!app.labels().includes('さらに表示'));
     app.tap('完了');
     assert.equal(shown().length, 20);

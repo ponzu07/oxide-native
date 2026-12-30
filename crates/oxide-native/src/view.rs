@@ -442,7 +442,7 @@ impl<M> View<M> {
     pub(crate) fn encode(&self, previous: Option<&Self>, out: &mut Vec<f64>) {
         out.clear();
         if let Some(old) = previous {
-            if self.patches(old, out) {
+            if Self::patches(&self.0, &old.0, out) {
                 return;
             }
             // 全体を送り直す場合は、途中まで書いた差分を捨てる。
@@ -455,12 +455,81 @@ impl<M> View<M> {
         }
     }
 
-    fn patches(&self, old: &Self, out: &mut Vec<f64>) -> bool {
-        if self.0.len() != old.0.len() {
+    pub(crate) fn append_rows(&self, old: &Self, id: u32, out: &mut Vec<f64>) -> bool {
+        let start = id as usize;
+        if start == 0 || start > old.0.len() || self.0.len() < old.0.len() {
+            return false;
+        }
+        let index = start - 1;
+        let (scroll, before) = (&self.0[index], &old.0[index]);
+        let (Kind::Scroll(count, key, more), Kind::Scroll(previous, old_key, Some(_))) =
+            (&scroll.kind, &before.kind)
+        else {
+            return false;
+        };
+        if key != old_key || scroll.style != before.style || count < previous || *previous == 0 {
+            return false;
+        }
+
+        // 一覧の後ろに別の要素があると番号がずれる。従来どおり全体を送り直す。
+        let mut rows = 0;
+        let mut children = 0;
+        let mut last = start;
+        for (offset, node) in old.0[start..].iter().enumerate() {
+            if children == 0 {
+                rows += 1;
+                last = start + offset;
+                children = 1;
+            }
+            children -= 1;
+            if let Kind::Column(n) | Kind::Row(n) | Kind::Scroll(n, ..) = node.kind {
+                children += n;
+            }
+        }
+        if rows != *previous {
+            return false;
+        }
+        out.clear();
+        let same = |range: std::ops::Range<usize>, out: &mut Vec<f64>| {
+            Self::patches(&self.0[range.clone()], &old.0[range], out) && out.is_empty()
+        };
+        if !same(0..index, out) || !same(start..last, out) {
+            return false;
+        }
+        // 末尾の「さらに表示」ボタンは新しい行に置き換えられる。
+        let remove = !same(last..old.0.len(), out);
+        if remove && !matches!(old.0[last].kind, Kind::Button(..)) {
+            return false;
+        }
+        let from = if remove { last } else { old.0.len() };
+        let added = count - previous + usize::from(remove);
+        if added == 0
+            || self.0[from..]
+                .iter()
+                .any(|node| matches!(node.kind, Kind::Input { .. } | Kind::Scroll(..)))
+        {
+            return false;
+        }
+        out.clear();
+        out.extend([
+            crate::runtime::APPEND_ROWS,
+            f64::from(id),
+            f64::from(remove),
+            added as f64,
+            f64::from(more.is_some()),
+        ]);
+        for (index, node) in self.0.iter().enumerate().skip(from) {
+            node.encode(index, out);
+        }
+        true
+    }
+
+    fn patches(now: &[Node<M>], old: &[Node<M>], out: &mut Vec<f64>) -> bool {
+        if now.len() != old.len() {
             return false;
         }
         let mut restyled_text = false;
-        for (index, (new, old)) in self.0.iter().zip(&old.0).enumerate() {
+        for (index, (new, old)) in now.iter().zip(old).enumerate() {
             let same_style = new.style == old.style;
             let (operation, value) = match (&new.kind, &old.kind) {
                 (Kind::Button(a, _, options), Kind::Button(b, _, previous)) => {
@@ -526,7 +595,7 @@ impl<M> View<M> {
         }
         // 旧版のJavaScriptは文字装飾の差分を読めない。従来のボタンだけの画面は旧形式で送る。
         !restyled_text
-            || self.0.iter().any(
+            || now.iter().any(
                 |node| matches!(&node.kind, Kind::Button(_, _, options) if !options.is_plain()),
             )
     }

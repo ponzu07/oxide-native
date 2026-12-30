@@ -1,6 +1,6 @@
 'use strict';
 
-const {DOWN, MOVE, UP, CANCEL, CHANGE, SUBMIT, END_REACHED, SKIP_STORE} = require('./protocol');
+const {DOWN, MOVE, UP, CANCEL, CHANGE, SUBMIT, END_REACHED, SKIP_STORE, APPEND_ROWS} = require('./protocol');
 
 // Fabricの偶数タグを使い、開発用の画面が使う小さい番号を避ける。
 let nextTag = 1000000;
@@ -108,7 +108,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       } else if (target.endHeight !== content) {
         // 同じ位置で届く慣性スクロールの通知をまとめる。
         target.endHeight = content;
-        dispatch(target.id, END_REACHED, 0, 0);
+        dispatch(target.id, END_REACHED, APPEND_ROWS, 0);
       }
       return;
     }
@@ -256,11 +256,10 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     return {button, buttonKind, paragraph, text};
   }
 
-  function build(rootTag, input) {
-    const texts = new Map();
-    const buttons = new Map();
-    const scrolls = new Set();
-    const inputs = new Map();
+  function build(rootTag, input, append) {
+    const {texts, buttons, scrolls, inputs} = append ? tree : {
+      texts: new Map(), buttons: new Map(), scrolls: new Set(), inputs: new Map(),
+    };
 
     function previousChild(parent, kind, key) {
       if (!parent) return tree?.root;
@@ -349,7 +348,8 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
             flexShrink: 1,
             overflow: 'scroll',
             ...(ios && {keyboardDismissMode: 'on-drag'}),
-            ...(action && {onScroll: true, scrollEventThrottle: 64}),
+            // 短い間隔で次の末尾へ移動しても通知を落とさない。同じ高さの通知は受信時にまとめる。
+            ...(action && {onScroll: true, scrollEventThrottle: 16}),
             ...layout,
           }, kind, input.number());
           if (action) {
@@ -418,6 +418,33 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       else texts.set(id, raw);
     }
 
+    if (append) {
+      const id = input.number();
+      const scroll = [...scrolls].find(item => item.id === id);
+      if (!scroll) throw new Error('Unknown oxide-native list');
+      const content = scroll.children[0];
+      if (input.number()) {
+        const last = content.children.pop();
+        buttons.delete(last.id);
+      }
+      const count = input.number();
+      if (!input.number()) {
+        scrolls.delete(scroll);
+        scroll.endHeight = undefined;
+        const {onScroll, scrollEventThrottle, ...props} = scroll.props;
+        setProps(scroll, props);
+      }
+      // 追加した行だけを組み立て、表示済みの行は同じ親の下に残す。
+      for (let i = 0; i < count; i++) {
+        readView(content);
+        assemble(content.children.at(-1));
+      }
+      for (let p = content; p; p = p.parent) {
+        p.node = fabric.cloneNodeWithNewChildren(p.node, p.children.map(child => child.node));
+      }
+      return tree;
+    }
+
     const root = add(null, 'RCTSafeAreaView', {
       ...center, flex: 1, backgroundColor: -1, maxHeight,
     }, 'root');
@@ -476,7 +503,10 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       pointer = null;
     }
     const input = reader(changes, offset);
-    if (changes[offset] === 1) {
+    if (changes[offset] === APPEND_ROWS) {
+      input.number();
+      build(rootTag, input, true);
+    } else if (changes[offset] === 1) {
       input.number();
       // 保存先が変わったら、古い入力欄に遅れて届く通知を新しい画面に渡さない。
       if (reset) tree = undefined;

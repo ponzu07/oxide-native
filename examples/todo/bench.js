@@ -14,15 +14,19 @@ function measure(count) {
   let stores = 0;
   let rows = 0;
   let nodes = 0;
+  let scroll;
+  let lastRow;
   let bytes = 0;
   let toggle;
   const writes = [];
   const renderer = createRenderer((...args) => session.dispatch(...args), {
     createNode(tag, name, root, props, handle) {
       nodes++;
+      if (name === 'RCTScrollView') scroll = handle;
       if (props.editable) field = handle;
       if (props.accessibilityRole === 'checkbox') {
         rows++;
+        lastRow = props.accessibilityLabel;
         if (props.accessibilityLabel === '予約する本📚 99を完了') toggle = handle;
       }
       return {tag};
@@ -77,13 +81,36 @@ function measure(count) {
   nodes = bytes = 0;
   emit(toggle, 'topClick', {});
   assert.deepEqual(JSON.parse(writes[5])[0], {title: '予約する本📚 99', done: true});
-  return {
+  const edits = {
     tasks: count, initialRows, edits: times.length, conversions,
     'edit p50 (µs)': times[49].toFixed(2), 'edit p95 (µs)': times[94].toFixed(2),
     'submit p50 (ms)': submits[2].toFixed(2),
     'toggle (bytes)': bytes, 'toggle (new nodes)': nodes,
   };
+  session.start();
+  nodes = bytes = stores = rows = 0;
+  const elapsed = [];
+  for (let shown = initialRows; shown < count; shown += initialRows) {
+    const height = shown * 64;
+    const start = performance.now();
+    emit(scroll, 'topScroll', {
+      contentOffset: {y: height - 450}, contentSize: {height}, layoutMeasurement: {height: 300},
+    });
+    elapsed.push(performance.now() - start);
+  }
+  if (count) assert.equal(lastRow, '図書館で本を借りる📚 ' + (count - 1) + 'を完了');
+  assert.equal(stores, 0);
+  assert.equal(writes.length, 6);
+  elapsed.sort((a, b) => a - b);
+  return {edits, pages: {
+    tasks: count, pages: elapsed.length, rows, nodes, bytes,
+    'p50 (ms)': (elapsed[Math.floor(elapsed.length / 2)] ?? 0).toFixed(2),
+    'p95 (ms)': (elapsed[Math.floor(elapsed.length * 0.95)] ?? 0).toFixed(2),
+  }};
 }
 
 console.log('Node, edits, submissions and toggles through converted Rust, native views mocked');
-console.table([0, 50, 200, 1000, 2500].map(measure));
+const results = [0, 50, 200, 1000, 2500].map(measure);
+console.table(results.map(result => result.edits));
+console.log('Scroll to the end, totals after the first page');
+console.table(results.map(result => result.pages));

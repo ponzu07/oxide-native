@@ -24,12 +24,15 @@ import android.widget.EditText;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 public final class InputTest extends Instrumentation {
     private static final String TITLE = "図書館📚";
     private String stage;
     private Activity app;
+    private CompletableFuture<Activity> nextActivity;
     private EditText field;
     private InputConnection ime;
     private final StringBuilder progress = new StringBuilder();
@@ -63,6 +66,27 @@ public final class InputTest extends Instrumentation {
         }
     }
 
+    @Override public void callActivityOnResume(Activity activity) {
+        super.callActivityOnResume(activity);
+        // エラー通知を閉じた元の画面の再開は数えない。
+        if (nextActivity != null && activity != app && activity.getClass() == app.getClass()) {
+            nextActivity.complete(activity);
+        }
+    }
+
+    private Activity recreateApp() throws Exception {
+        CompletableFuture<Activity> next = new CompletableFuture<>();
+        try {
+            runOnMainSync(() -> {
+                nextActivity = next;
+                app.recreate();
+            });
+            return next.get(20, TimeUnit.SECONDS);
+        } finally {
+            runOnMainSync(() -> nextActivity = null);
+        }
+    }
+
     private static final String RETRY_TITLE = "保存の再試行📚";
 
     private void recreateDuringWriteFailure() throws Exception {
@@ -79,11 +103,7 @@ public final class InputTest extends Instrumentation {
                 tap("追加");
                 dismissWriteError();
                 await(RETRY_TITLE);
-                ActivityMonitor next = addMonitor(app.getClass().getName(), null, false);
-                runOnMainSync(app::recreate);
-                Activity replacement = waitForMonitorWithTimeout(next, 20000);
-                check(replacement != null && replacement != app, "画面を作り直せません");
-                app = replacement;
+                app = recreateApp();
                 await(RETRY_TITLE);
                 progress.append("\n保存に失敗したタスクを画面の再作成後も表示");
             } finally {
@@ -220,6 +240,7 @@ public final class InputTest extends Instrumentation {
             onMain(() -> ime.performEditorAction(EditorInfo.IME_ACTION_DONE));
             await(title);
         }
+        View first = await("用事20を編集");
         View more = await("さらに表示");
         onMain(() -> {
             check(find(root(), "用事0") == null, "初回から全件を表示しています");
@@ -229,10 +250,13 @@ public final class InputTest extends Instrumentation {
             }
             check(view instanceof ScrollView, "スクロール領域が見つかりません");
             ScrollView list = (ScrollView) view;
+            // 同じフレーム内で位置が続けて変わっても、最後のスクロールで続きを読み込む。
+            list.scrollTo(0, 1);
             list.scrollTo(0, list.getChildAt(0).getHeight());
             return null;
         });
         await("用事0");
+        check(onMain(() -> first == find(root(), "用事20を編集")), "追加表示で先頭のボタンを作り直しました");
         check(onMain(() -> find(root(), "さらに表示")) == null, "末尾に表示ボタンが残っています");
         tap("完了");
         await("完了したタスクはありません");

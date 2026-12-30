@@ -2,7 +2,7 @@
 
 **English** | [日本語](README.md)
 
-This unofficial [Catima](https://github.com/CatimaLoyalty/Android) port stores loyalty cards, balances and photos on your phone. The app uses the published npm and crates.io packages for [oxide-native 0.2.5](../../README.md). Its interface is in Japanese.
+This unofficial [Catima](https://github.com/CatimaLoyalty/Android) port stores loyalty cards, balances and photos on your phone. The app uses the published npm and crates.io packages for [oxide-native 0.2.6](../../README.md). Its interface is in Japanese.
 
 [Android demo (34s MP4)](docs/demo.mp4?raw=true) | [Filter cards and show a QR code in landscape (18s MP4)](docs/demo-wide.mp4?raw=true)
 
@@ -37,7 +37,8 @@ Cards and photos live in a local SQLite database. Choose **ZIPを保存** in **�
 
 - Import Catima CSV or ZIP, FidMe ZIP, Voucher Vault JSON and PKPass. The app does not verify pass signatures. Each ZIP is limited to 64 MB before and after extraction, each CSV to 4 MB and each photo to 12 MB.
 - If the Android file picker shows the contents of a ZIP, go back, press and hold the ZIP file, then tap **Open**.
-- Imports retain existing cards, combine group memberships and keep separate cards when balances or photos differ. The Android APK also compares pixels in photos recompressed by Catima.
+- In iOS Files, open a CSV, ZIP or JSON file in the app to preview it before saving. Open a PNG, JPEG or PDF to scan codes. The original stays in Files.
+- Imports retain existing cards, combine group memberships and keep separate cards when balances or photos differ. Android and iOS release builds compare pixels in photos recompressed by Catima. They keep both files if comparison fails, including photos over 4,194,304 pixels and images with transparency on iOS.
 - Use [共有](docs/share.png) to send a link or display a QR code. Anyone with the link or code can read the membership number. Balances and notes are opt-in.
 
 ## Platform support
@@ -52,7 +53,8 @@ For Code 39, the same bars can read as `+X` in standard mode or `x` in extended 
 | Scan images and saved photos | ZXing | [Vision](modules/catima-scanner/ios/) | Device dependent | QR only |
 | Scan PDFs | Yes | Yes | No | No |
 | Password-protected Catima ZIP | [Save and restore](modules/catima-backup/) | No | No | No |
-| Receive links and files from other apps | One file at a time | No | No | No |
+| Open documents from other apps | One file at a time | One file at a time | No | No |
+| Receive shared links | Yes | No | No | No |
 
 Images and PDFs can be up to 32 MB. Choose an unencrypted PDF with at most 20 pages. You can pick from up to 32 distinct codes. Repeated codes with the same format and value appear under their first page.
 

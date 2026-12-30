@@ -116,6 +116,33 @@ final class SmokeTests: XCTestCase {
             find(title)
             find(title + "を削除").tap()
             find("タスクはまだありません")
+
+            // 追加表示された最後の行の操作が、先頭の行に届かないことも確認する。
+            for n in 1...21 {
+                focusField()
+                field.typeText(String(1000 + n))
+                submit()
+                find("残り \(n) 件")
+            }
+            let list = app.scrollViews.firstMatch
+            XCTAssertTrue(list.waitForExistence(timeout: 10), app.debugDescription)
+            let last = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label == %@", "1001を完了")
+            ).firstMatch
+            for _ in 0..<10 {
+                if last.exists && last.isHittable { break }
+                list.swipeUp()
+            }
+            XCTAssertTrue(last.exists && last.isHittable, app.debugDescription)
+            last.tap()
+            find("残り 20 件")
+            find("完了").tap()
+            find("1001")
+            find("すべて").tap()
+            for n in (1...21).reversed() {
+                find("\(1000 + n)を削除").tap()
+            }
+            find("タスクはまだありません")
         case "catima":
             func tapWhenReady(_ label: String, timeout: TimeInterval = 15) {
                 let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
@@ -190,10 +217,35 @@ final class SmokeTests: XCTestCase {
             attachScreenshot()
             tapWhenReady("閉じる")
             XCTAssertTrue(barcode.wait(for: \.exists, toEqual: false, timeout: 15), app.debugDescription)
-            tapWhenReady("削除")
-            find("カードを削除")
-            tapWhenReady("削除する")
-            find("最初のカードを追加")
+            func deleteCard() {
+                tapWhenReady("削除")
+                find("カードを削除")
+                tapWhenReady("削除する")
+                find("最初のカードを追加")
+            }
+            deleteCard()
+            if !expoGo {
+                let path = try XCTUnwrap(env["OXIDE_TEST_CSV"])
+                XCTAssertFalse(path.isEmpty)
+                app.terminate()
+                app.open(URL(fileURLWithPath: path))
+                find("カード8件・グループ3件", timeout: 90)
+                tapWhenReady("戻る")
+                find("最初のカードを追加")
+
+                let retry = try XCTUnwrap(env["OXIDE_RETRY_CSV"])
+                XCTAssertFalse(retry.isEmpty)
+                app.open(URL(fileURLWithPath: retry))
+                find("カード1件・グループ0件", timeout: 90)
+                find("000618")
+                tapWhenReady("取り込む")
+                find("1件のカードを追加しました")
+                app.terminate()
+                try launch()
+                tapWhenReady("港の書店", timeout: 120)
+                find("000618")
+                deleteCard()
+            }
         default:
             XCTFail("Unknown example")
         }

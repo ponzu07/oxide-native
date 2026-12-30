@@ -15,12 +15,23 @@ mkdir -p target/ios
 work=$(mktemp -d "$PWD/target/ios/$example.XXXXXX")
 cp scripts/ios/SmokeTests.swift "$work"
 if [[ $example == catima && $bundle != host.exp.Exponent ]]; then
-  cp apps/catima/modules/catima-scanner/{ios/CardCodeReader.swift,test/CardCodeReaderTests.swift} "$work"
+  inbox="$(xcrun simctl get_app_container "$udid" "$bundle" data)/Documents/Inbox"
+  mkdir -p "$inbox"
+  export OXIDE_RETRY_CSV="$inbox/再取り込み-$(uuidgen).csv"
+  (set -C; printf '_id,store,cardid\n1,港の書店,000618\n' >"$OXIDE_RETRY_CSV")
+  export OXIDE_TEST_CSV="$inbox/会員証-$(uuidgen).csv"
+  cp -n apps/catima/test/demo.csv "$OXIDE_TEST_CSV"
+  scanner=apps/catima/modules/catima-scanner
+  cp "$scanner"/ios/Card*.swift "$scanner"/test/Card*Tests.swift "$work"
   cp apps/catima/test/demo.pdf "$work"
   node - "$work" <<'JS'
 const {writeFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {barcodePng} = require('./apps/catima/lib/barcode');
+const {photoSamples} = require('./apps/catima/test/photo-samples');
+for (const [name, bytes] of Object.entries(photoSamples())) {
+  writeFileSync(join(process.argv[2], name + '.png'), bytes);
+}
 for (const [file, barcodetype, cardid] of [
   ['code.png', 'CODE_128', 'BK-000159'],
   ['qr.png', 'QR_CODE', '000314159'],
@@ -39,8 +50,8 @@ project = Xcodeproj::Project.new('Smoke.xcodeproj')
 target = project.new_target(:ui_test_bundle, 'SmokeTests', :ios, '16.4')
 target.add_file_references([project.main_group.new_file('SmokeTests.swift')])
 if File.exist?('CardCodeReaderTests.swift')
-  target.add_file_references(%w[CardCodeReader.swift CardCodeReaderTests.swift].map { |f| project.main_group.new_file(f) })
-  %w[demo.pdf code.png qr.png].each do |f|
+  target.add_file_references(Dir['Card*.swift'].sort.map { |f| project.main_group.new_file(f) })
+  %w[demo.pdf code.png qr.png original.png compressed.png changed.png].each do |f|
     target.resources_build_phase.add_file_reference(project.main_group.new_file(f))
   end
 end
@@ -60,6 +71,8 @@ scheme.test_action.environment_variables = Xcodeproj::XCScheme::EnvironmentVaria
   {key: 'OXIDE_BUNDLE_ID', value: bundle},
   {key: 'OXIDE_EXAMPLE', value: example},
   {key: 'OXIDE_IOS_SCREENSHOTS', value: ENV.fetch('OXIDE_IOS_SCREENSHOTS', '1')},
+  {key: 'OXIDE_TEST_CSV', value: ENV.fetch('OXIDE_TEST_CSV', '')},
+  {key: 'OXIDE_RETRY_CSV', value: ENV.fetch('OXIDE_RETRY_CSV', '')},
 ])
 scheme.save_as(project.path, 'SmokeTests', true)
 RUBY

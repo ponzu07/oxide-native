@@ -5,6 +5,11 @@ on:
     branches: [main, feat/ios]
   pull_request:
   workflow_dispatch:
+    inputs:
+      intel:
+        description: Use an Intel Mac for the counter
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,8 +20,8 @@ concurrency:
 
 jobs:
   simulator:
-    runs-on: ${{ matrix.example == 'counter' && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: 60
+    runs-on: ${{ inputs.intel && matrix.example == 'counter' && 'macos-26-intel' || 'macos-26' }}
+    timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 80 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -64,9 +69,9 @@ jobs:
           fi
           ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
       - name: Test in Expo Go
-        timeout-minutes: 25
+        timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 30 || 25 }}
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} expo-go
       - name: Build and test the release app
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
-        timeout-minutes: 30
+        timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 45 || 30 }}
         run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} release
