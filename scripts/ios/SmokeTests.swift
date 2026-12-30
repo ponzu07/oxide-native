@@ -58,6 +58,13 @@ final class SmokeTests: XCTestCase {
                 }
             }
 
+            func appendToField(_ text: String) {
+                focusField()
+                // 欄の中央をタップすると、文字数によっては先頭にカーソルが置かれる。
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+                field.typeText(text)
+            }
+
             func submit() {
                 field.typeText("\n")
                 XCTAssertTrue(focused.wait(for: \.exists, toEqual: false, timeout: 10), app.debugDescription)
@@ -70,8 +77,7 @@ final class SmokeTests: XCTestCase {
             find("1")
             find("1を編集").tap()
             find("保存")
-            focusField()
-            field.typeText("2")
+            appendToField("2")
             XCTAssertEqual(field.value as? String, "12")
             find("保存").tap()
             find("12")
@@ -90,8 +96,7 @@ final class SmokeTests: XCTestCase {
             find(title + "を編集").tap()
             find("保存")
             XCTAssertEqual(field.value as? String, title)
-            focusField()
-            field.typeText("2")
+            appendToField("2")
             title += "2"
             XCTAssertEqual(field.value as? String, title)
             submit()
