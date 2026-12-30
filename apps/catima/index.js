@@ -18,7 +18,7 @@ const {createRenderer} = require('oxide-native/src/fabric');
 const {createController} = require('./lib/controller');
 const {presentation} = require('./lib/presentation');
 const {barcodePng} = require('./lib/barcode');
-const {perform, cancelScan, capabilities, takeShare} = require('./lib/device');
+const {perform, cancelScan, capabilities, takeShare, listenForDocuments} = require('./lib/device');
 
 const engine = __DEV__
   ? require('oxide-native/src/converted').converted(require('./generated/app.mjs'))
@@ -66,7 +66,10 @@ function start(rootTag) {
       }
     }),
   ];
-  if (Platform.OS === 'android') {
+  if (ios) {
+    const documents = listenForDocuments(Linking, controller.offer);
+    if (documents) subscriptions.push(documents);
+  } else if (Platform.OS === 'android') {
     subscriptions.push(Linking.addEventListener('url', checkShare));
     checkShare();
   }

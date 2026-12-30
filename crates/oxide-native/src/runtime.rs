@@ -9,6 +9,13 @@ const SUBMIT: u32 = 5;
 const END_REACHED: u32 = 6;
 const REMOUNT: u32 = 7;
 const SKIP_STORE: f64 = 4.0;
+pub(crate) const APPEND_ROWS: f64 = 6.0;
+
+enum Cause {
+    Change,
+    More(u32),
+    Other,
+}
 
 /// 操作を受け取った後の処理。更新関数の戻り値が`()`なら常に[`Update::Render`]になる。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -98,9 +105,16 @@ where
 }
 
 impl<S, M, D, R> App<S, M, D, R> {
-    fn render(&mut self) -> u32 {
+    fn render(&mut self, cause: Cause) -> u32 {
         let next = (self.view)(&self.state);
-        next.encode(self.screen.as_ref(), &mut self.output);
+        let previous = self.screen.as_ref();
+        let appended = match (cause, previous) {
+            (Cause::More(id), Some(old)) => next.append_rows(old, id, &mut self.output),
+            _ => false,
+        };
+        if !appended {
+            next.encode(previous, &mut self.output);
+        }
         self.screen = Some(next);
         self.draft = false;
         self.output.len() as u32
@@ -110,28 +124,27 @@ impl<S, M, D, R> App<S, M, D, R> {
         self.state = state;
         self.press = None;
         self.screen = None;
-        self.render()
+        self.render(Cause::Other)
     }
 
-    fn apply(&mut self, msg: M, editing: bool) -> u32
+    fn apply(&mut self, msg: M, cause: Cause) -> u32
     where
         R: Into<Update>,
     {
         let update = (self.update)(&mut self.state, msg).into();
-        if editing && update == Update::Draft {
+        if matches!(cause, Cause::Change) && update == Update::Draft {
             // 押している間に最後の文字が届いても、下書きだけなら操作先は変わらない。
             self.draft = true;
             self.output.push(SKIP_STORE);
             return 1;
         }
         self.press = None;
-        match update {
-            Update::ViewOnly => {
-                self.render();
-                self.output.insert(0, SKIP_STORE);
-                self.output.len() as u32
-            }
-            _ => self.render(),
+        let length = self.render(cause);
+        if update == Update::ViewOnly {
+            self.output.insert(0, SKIP_STORE);
+            length + 1
+        } else {
+            length
         }
     }
 }
@@ -153,7 +166,7 @@ where
         if id == 0 && phase == REMOUNT {
             // 保存用の変換ができなくても、現在の状態から新しい画面を作り直せる。
             self.screen = None;
-            return self.render();
+            return self.render(Cause::Other);
         }
         // 次の操作のメッセージには、下書きの値が含まれることがある。
         if self.draft && matches!(phase, UP | SUBMIT | END_REACHED) {
@@ -172,7 +185,13 @@ where
             let Some(msg) = msg else {
                 return 0;
             };
-            return self.apply(msg.clone(), false);
+            // 旧版のJavaScriptは末尾の通知で0を渡すため、従来どおり全体を送る。
+            let cause = if phase == END_REACHED && x == APPEND_ROWS {
+                Cause::More(id)
+            } else {
+                Cause::Other
+            };
+            return self.apply(msg.clone(), cause);
         }
         let Some(msg) = screen.message(id) else {
             return 0;
@@ -182,7 +201,7 @@ where
         } else if let Some(start) = press.filter(|p| p.contains(id, x, y)) {
             match phase {
                 MOVE => self.press = Some(start),
-                UP => return self.apply(msg.clone(), false),
+                UP => return self.apply(msg.clone(), Cause::Other),
                 _ => {}
             }
         }
@@ -204,7 +223,7 @@ where
         else {
             return 0;
         };
-        self.apply(msg, true)
+        self.apply(msg, Cause::Change)
     }
 
     fn output(&self) -> &[f64] {

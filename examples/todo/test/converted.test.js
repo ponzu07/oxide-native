@@ -40,6 +40,10 @@ function screen(platform) {
       return () => emit(target, 'topChange', {text, eventCount});
     },
     button,
+    pendingTap(label) {
+      const {handle} = button(label);
+      return () => emit(handle, platform === 'ios' ? 'topAccessibilityTap' : 'topClick', {});
+    },
     tap(label, index) {
       emit(button(label, index).handle, platform === 'ios' ? 'topAccessibilityTap' : 'topClick', {});
     },
@@ -206,6 +210,34 @@ test('アプリを離れる直前に失敗した書き込みだけを再試行�
   assert.equal(writes.length, 2);
 });
 
+test('画面の再作成で入力途中の日本語と絞り込みを残し、古い画面からの確定を無視する', async t => {
+  const {ui, register, launch} = registeredScreen(t);
+  const writes = [];
+  register(await import('../generated/app.mjs?draft-remount'), {
+    key: 'tasks',
+    read: () => writes.at(-1),
+    write: data => writes.push(data),
+    onError: assert.fail,
+  });
+  launch({rootTag: 1});
+  ui.type('既存');
+  ui.submit();
+  ui.tap('完了');
+  ui.type('図書かん📚');
+  const late = ui.pendingChange('前の画面');
+  const previous = ui.pendingTap('追加');
+  launch({rootTag: 11});
+  late();
+  previous();
+  assert.equal(ui.field(), '図書かん📚');
+  assert.ok(ui.labels().includes('完了したタスクはありません'));
+  assert.equal(writes.length, 1);
+  ui.type('図書館📚');
+  ui.submit();
+  ui.tap('すべて');
+  assert.deepEqual(JSON.parse(writes[1]).map(task => task.title), ['図書館📚', '既存']);
+});
+
 for (const failure of ['書き込み', '変換']) {
   test(failure + 'に失敗したまま画面を作り直しても最新のタスクを失わない', async t => {
     const {ui, register, launch, stateListener} = registeredScreen(t);
@@ -333,13 +365,21 @@ for (const platform of ['android', 'ios']) {
     }, platform);
     const shown = () => app.labels().filter(label => label.startsWith('用事'));
     assert.equal(shown().length, 20);
+    const first = app.button('編集').handle;
+    const oldMore = app.pendingTap('さらに表示');
     app.type('下書き');
     app.nearEnd(1500);
     app.nearEnd(1500);
+    oldMore();
     assert.equal(shown().length, 40);
+    assert.ok(app.button('編集').handle === first);
+    const appended = app.button('削除', 38).handle;
     assert.equal(app.field(), '下書き');
     app.nearEnd(3000);
-    assert.equal(shown().length, 47);
+    app.nearEnd(4000);
+    assert.deepEqual(shown(), tasks.map(task => task.title));
+    assert.ok(app.button('編集').handle === first);
+    assert.ok(app.button('削除', 38).handle === appended);
     assert.ok(!app.labels().includes('さらに表示'));
     app.tap('完了');
     assert.equal(shown().length, 20);

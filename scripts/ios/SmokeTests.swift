@@ -44,11 +44,11 @@ final class SmokeTests: XCTestCase {
         case "todo":
             find("マイタスク", timeout: 120)
             find("タスクはまだありません")
-            let field = app.textFields.firstMatch
+            let field = app.textViews.firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
 
             // Expo Goの起動直後は、入力欄が見えてもキーボードの準備が終わっていない。
-            let focused = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
+            let focused = app.textViews.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
             func focusField() {
                 if focused.exists { return }
                 field.tap()
@@ -56,6 +56,13 @@ final class SmokeTests: XCTestCase {
                     field.tap()
                     XCTAssertTrue(focused.waitForExistence(timeout: 10), app.debugDescription)
                 }
+            }
+
+            func appendToField(_ text: String) {
+                focusField()
+                // 欄の中央をタップすると、文字数によっては先頭にカーソルが置かれる。
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+                field.typeText(text)
             }
 
             func submit() {
@@ -70,8 +77,7 @@ final class SmokeTests: XCTestCase {
             find("1")
             find("1を編集").tap()
             find("保存")
-            focusField()
-            field.typeText("2")
+            appendToField("2")
             XCTAssertEqual(field.value as? String, "12")
             find("保存").tap()
             find("12")
@@ -90,8 +96,7 @@ final class SmokeTests: XCTestCase {
             find(title + "を編集").tap()
             find("保存")
             XCTAssertEqual(field.value as? String, title)
-            focusField()
-            field.typeText("2")
+            appendToField("2")
             title += "2"
             XCTAssertEqual(field.value as? String, title)
             submit()
@@ -115,6 +120,36 @@ final class SmokeTests: XCTestCase {
             find("元に戻す").tap()
             find(title)
             find(title + "を削除").tap()
+            find("タスクはまだありません")
+
+            // 追加表示された最後の行の操作が、先頭の行に届かないことも確認する。
+            for n in 1...21 {
+                focusField()
+                let task = String(1000 + n)
+                field.typeText(task)
+                XCTAssertEqual(field.value as? String, task)
+                submit()
+                find("残り \(n) 件")
+                find(task + "を完了")
+            }
+            let list = app.scrollViews.firstMatch
+            XCTAssertTrue(list.waitForExistence(timeout: 10), app.debugDescription)
+            let last = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label == %@", "1001を完了")
+            ).firstMatch
+            for _ in 0..<10 {
+                if last.exists && last.isHittable { break }
+                list.swipeUp()
+            }
+            XCTAssertTrue(last.exists && last.isHittable, app.debugDescription)
+            last.tap()
+            find("残り 20 件")
+            find("完了").tap()
+            find("1001")
+            find("すべて").tap()
+            for n in (1...21).reversed() {
+                find("\(1000 + n)を削除").tap()
+            }
             find("タスクはまだありません")
         case "catima":
             func tapWhenReady(_ label: String, timeout: TimeInterval = 15) {
@@ -144,15 +179,18 @@ final class SmokeTests: XCTestCase {
             // 一覧内と画面下部の両方の入口を試す。
             tapWhenReady(expoGo ? "最初のカードを追加" : "＋ カードを追加")
             if !expoGo { find("PDFから読取") }
-            let fields = [
-                (app.textFields, "店名またはカード名", "Bookshop"),
-                (app.textViews, "会員番号", "000314159"),
-            ]
             func editorField(_ inputs: XCUIElementQuery, _ name: String) -> XCUIElement {
                 let field = inputs.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
                 XCTAssertTrue(field.waitForExistence(timeout: 15), app.debugDescription)
                 return field
             }
+            // 公開済みのv0.2.6は店名にUITextFieldを使う。
+            _ = editorField(app.textViews, "会員番号")
+            let names = app.textFields.firstMatch.exists ? app.textFields : app.textViews
+            let fields = [
+                (names, "店名またはカード名", "Bookshop"),
+                (app.textViews, "会員番号", "000314159"),
+            ]
             for (inputs, name, value) in fields {
                 let field = editorField(inputs, name)
                 field.tap()
@@ -190,10 +228,35 @@ final class SmokeTests: XCTestCase {
             attachScreenshot()
             tapWhenReady("閉じる")
             XCTAssertTrue(barcode.wait(for: \.exists, toEqual: false, timeout: 15), app.debugDescription)
-            tapWhenReady("削除")
-            find("カードを削除")
-            tapWhenReady("削除する")
-            find("最初のカードを追加")
+            func deleteCard() {
+                tapWhenReady("削除")
+                find("カードを削除")
+                tapWhenReady("削除する")
+                find("最初のカードを追加")
+            }
+            deleteCard()
+            if !expoGo {
+                let path = try XCTUnwrap(env["OXIDE_TEST_CSV"])
+                XCTAssertFalse(path.isEmpty)
+                app.terminate()
+                app.open(URL(fileURLWithPath: path))
+                find("カード8件・グループ3件", timeout: 90)
+                tapWhenReady("戻る")
+                find("最初のカードを追加")
+
+                let retry = try XCTUnwrap(env["OXIDE_RETRY_CSV"])
+                XCTAssertFalse(retry.isEmpty)
+                app.open(URL(fileURLWithPath: retry))
+                find("カード1件・グループ0件", timeout: 90)
+                find("000618")
+                tapWhenReady("取り込む")
+                find("1件のカードを追加しました")
+                app.terminate()
+                try launch()
+                tapWhenReady("港の書店", timeout: 120)
+                find("000618")
+                deleteCard()
+            }
         default:
             XCTFail("Unknown example")
         }

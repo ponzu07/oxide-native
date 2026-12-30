@@ -7,7 +7,7 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 Start in a new or empty directory with Node.js, npm and rustup installed.
 
 ```sh
-npx oxide-native@0.2.6 init my-app
+npx oxide-native@0.2.7 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -21,8 +21,8 @@ Open the QR code in Expo Go and edit `src/lib.rs`. Replace both example identifi
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.6
-cargo add oxide-native@=0.2.6
+npm install --save-exact oxide-native@0.2.7
+cargo add oxide-native@=0.2.7
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.
@@ -49,6 +49,8 @@ The [ToDo example](https://github.com/ponzu07/oxide-native#accessible-buttons-in
 
 If Rust reports a source error on the first build, `start` waits for changes and launches Expo after the first successful build. The `build` command and CI runs exit on the first failure.
 
+Saving a comment or undoing an edit can reuse the last two small WebAssembly builds while the server runs. If the generated JavaScript is unchanged, the CLI leaves it in place so Metro keeps the current screen.
+
 If the system runs out of file watchers, the CLI checks Rust inputs and affected Expo app directories twice a second. To reduce CPU usage, it checks dependencies in `node_modules` every 30 seconds.
 
 ## Save data between launches
@@ -59,7 +61,7 @@ Pass a [synchronous storage adapter](https://github.com/ponzu07/oxide-native/blo
 - `write(json)` runs when the selected data changes. Throw if the write fails.
 - `onError(action, error)` receives `'read'` or `'write'`. A failed read blocks writes until the app starts again. A failed write is retried on the next input, tap or transition to the background.
 
-When switching storage locations during hot reload, set the optional `key` to the identifier used by your callbacks. Changing it reloads the selected data and clears drafts. Without a key, two locations with identical contents are indistinguishable.
+When switching storage locations during hot reload, set the optional `key` to the identifier used by your callbacks. Changing it reloads the selected data and clears drafts. When the app recreates a screen in the same session, it can keep drafts if the key and the saved content are unchanged. Without a key it reloads the saved content.
 
 TypeScript declarations for `register`, `Storage` and `GeneratedApp` are included.
 

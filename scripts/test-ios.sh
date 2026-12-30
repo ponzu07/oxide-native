@@ -31,7 +31,6 @@ udid=$(xcrun simctl list devices available -j | node -e '
 ')
 echo "iOS simulator SDK $IOS_SIM_SDK, device $udid"
 if [[ "$mode" == expo-go ]]; then
-  xcrun simctl bootstatus "$udid" -b
   exec bash scripts/ios/expo-go.sh "$udid" "$1"
 fi
 

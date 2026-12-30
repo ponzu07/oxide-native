@@ -38,6 +38,36 @@ exports.takeShare = function () {
   }
 };
 
+exports.listenForDocuments = function (linking, offer) {
+  if (Platform.OS !== 'ios' || !fileScanner?.takeDocumentAsync) return;
+  const pending = new Set();
+  let active = true;
+  const failed = () => {
+    if (active) offer(notice('書類を開けませんでした。ファイルを選び直してください。'));
+  };
+  async function receive(url) {
+    if (!active || typeof url !== 'string' || !url.startsWith('file:///') || pending.has(url)) return;
+    pending.add(url);
+    let copy;
+    try {
+      copy = await fileScanner.takeDocumentAsync(url);
+      if (active && copy) await offer({type: 'File', kind: copy.kind, uri: copy.uri});
+    } catch {
+      failed();
+    } finally {
+      pending.delete(url);
+      // 画面を閉じて読み込みが始まらなかった場合も、受け取ったコピーだけを削除する。
+      if (copy) removeCopy(new File(copy.uri));
+    }
+  }
+  const subscription = linking.addEventListener('url', event => receive(event.url));
+  linking.getInitialURL().then(receive, failed);
+  return {remove() {
+    active = false;
+    subscription.remove();
+  }};
+};
+
 async function scan() {
   if (androidScanner) {
     const grant = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA);
@@ -134,13 +164,16 @@ async function pick(kind, state, readImage, sharedUri) {
   const file = new File(uri);
   try {
     if (backup) {
-      return await importBackup(await readBackup(file), protection, state.wallet, readImage, file.uri);
+      const reader = android ? protection : fileScanner;
+      return await importBackup(await readBackup(file), reader, state.wallet, readImage, file.uri);
     }
     if (file.size > 32 * 1024 * 1024) throw new DeviceError('32MB以下のファイルを選んでください。');
     if (kind === 'pdf') return fromFile(await fileScanner.scanPdfAsync(file.uri));
     return await scanFile(file);
   } finally {
-    if (file.uri.startsWith(Paths.join(Paths.cache, 'DocumentPicker') + '/')) removeCopy(file);
+    if ((android || !sharedUri) && file.uri.startsWith(Paths.join(Paths.cache, 'DocumentPicker') + '/')) {
+      removeCopy(file);
+    }
   }
 }
 

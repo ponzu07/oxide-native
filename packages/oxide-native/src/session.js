@@ -6,6 +6,7 @@ const unreadable = Symbol();
 
 exports.createSession = function createSession(app, storage, render) {
   let source;
+  let sourceKey;
   let last;
   let pending;
   let writable = false;
@@ -21,8 +22,13 @@ exports.createSession = function createSession(app, storage, render) {
     }
   }
 
+  function changedElsewhere(data) {
+    return data !== unreadable && data !== source && data !== pending;
+  }
+
   function start(data = read()) {
     source = data;
+    sourceKey = storage?.key;
     pending = undefined;
     writable = !!storage && data !== unreadable;
     writeFailed = false;
@@ -42,14 +48,16 @@ exports.createSession = function createSession(app, storage, render) {
   }
 
   function sync(resetBaseline = false) {
-    if (!writable) return;
+    if (!writable || storage.key !== sourceKey) return;
     if (resetBaseline) last = undefined;
     try {
       const json = app.store();
       if (!json) throw new Error('The Rust app did not produce JSON for storage.');
-      // 例外の直前に書き込まれていたら、その内容を基準に取り消しや再試行を判定する。
-      if (pending !== undefined && storage.read() === pending) {
-        last = source = pending;
+      if (writeFailed) {
+        // 例外の直前に書き込めていたら、その内容を基準にする。別の更新は上書きしない。
+        const stored = storage.read() ?? null;
+        if (stored === pending || stored === json) last = source = stored;
+        else if (stored !== source) return;
       }
       if (last !== undefined && json !== last) {
         pending = json;
@@ -67,17 +75,22 @@ exports.createSession = function createSession(app, storage, render) {
 
   return {
     start() {
-      if (writeFailed && last !== undefined) {
+      const sameKey = storage?.key === sourceKey;
+      const data = read();
+      const retry = sameKey && writeFailed && last !== undefined && !changedElsewhere(data);
+      // 同じ保存先と確認できる場合だけ、確定前の入力や絞り込みも残す。
+      const resume = writable && sourceKey != null && sameKey && data === source;
+      if (retry || resume) {
         let changes = app.event(0, REMOUNT, 0, 0);
         // 古いRustアプリでは書き込み待ちのJSONから復元する。
         if (!changes.length && pending) changes = app.load(pending);
         if (changes.length) {
           render(changes, true);
-          sync();
+          if (writeFailed && data !== unreadable) sync();
           return;
         }
       }
-      start();
+      start(data);
     },
     retry() {
       if (writeFailed) sync();
@@ -87,13 +100,16 @@ exports.createSession = function createSession(app, storage, render) {
       const oldStorage = storage;
       app = next;
       storage = nextStorage;
-      if (!!storage !== !!oldStorage || storage?.key !== oldStorage?.key) return start();
+      if (!!storage !== !!oldStorage || storage?.key !== sourceKey) return start();
 
       // キーがない場合も、別の保存内容を古い画面の状態で上書きしない。
       let data;
       if (storage && storage !== oldStorage && storage.key == null) {
         data = read();
         if (data === unreadable || data !== source) return start(data);
+      } else if (writeFailed) {
+        data = read();
+        if (changedElsewhere(data)) return start(data);
       }
       let changes = app.restore(previous.save());
       // 状態の型が変わっても、端末に書けなかった確定済みの内容が読めれば引き継ぐ。

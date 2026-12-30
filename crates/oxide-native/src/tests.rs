@@ -294,6 +294,81 @@ fn submit_uses_the_current_action_and_cancels_a_pending_press() {
 }
 
 #[test]
+fn scroll_appends_only_new_rows_when_the_renderer_supports_it() {
+    for capability in [0., 6.] {
+        let mut app = runtime::<usize, usize, (), _>(
+            |page, value| {
+                *page = value;
+                Update::ViewOnly
+            },
+            |page| {
+                let mut rows: Vec<_> = (0..=*page)
+                    .map(|i| row([text(i), button("詳細", i)]))
+                    .collect();
+                if *page < 2 {
+                    rows.push(button("続き", page + 1));
+                }
+                let list = scroll(rows).scroll_key(3);
+                col([
+                    text("一覧"),
+                    if *page < 2 {
+                        list.on_end_reached(page + 1)
+                    } else {
+                        list
+                    },
+                ])
+            },
+            None,
+        );
+        app.start();
+        for (id, more) in [(7., 1.), (10., 0.)] {
+            app.event(3, 6, capability, 0.);
+            if capability == 0. {
+                assert_eq!(&app.output()[..2], [4., 1.]);
+            } else {
+                assert_eq!(
+                    &app.output()[..8],
+                    [4., 6., 3., 1., more + 1., more, 2., id]
+                );
+            }
+        }
+        assert_eq!(app.event(3, 6, capability, 0.), 0);
+        app.event(9, 0, 0., 0.);
+        app.event(9, 2, 0., 0.);
+        app.save();
+        assert_eq!(app.state(), b"1");
+    }
+}
+
+#[test]
+fn only_unchanged_lists_at_the_end_can_keep_their_rows() {
+    let mut output = Vec::new();
+    let old = col([text("表題"), scroll([text("先頭")]).on_end_reached(1)]);
+    let append = col([text("表題"), scroll([text("先頭"), text("次")])]);
+    assert!(append.append_rows(&old, 3, &mut output));
+    assert_eq!(&output[..7], [6., 3., 0., 1., 0., 3., 5.]);
+    for other in [
+        col([text("変更"), scroll([text("先頭"), text("次")])]),
+        col([text("表題"), scroll([text("変更"), text("次")])]),
+        col([
+            text("表題"),
+            scroll([text("先頭"), text("次")]).scroll_key(2),
+        ]),
+        col([text("表題"), scroll([text("先頭"), text("次")]).padding(1.)]),
+        col([
+            text("表題"),
+            scroll([text("先頭"), input("", "名前", |_| 1)]),
+        ]),
+        col([text("表題"), scroll([text("先頭"), scroll([text("次")])])]),
+    ] {
+        assert!(!other.append_rows(&old, 3, &mut output));
+    }
+    let old = col([scroll([text("先頭")]).on_end_reached(1), text("後ろ")]);
+    let next = col([scroll([text("先頭"), text("次")]), text("後ろ")]);
+    assert!(!next.append_rows(&old, 2, &mut output));
+}
+
+#[test]
 fn reaching_the_end_uses_the_latest_message_for_the_target_list() {
     let mut app = runtime::<u32, u32, (), _>(
         |state, value| *state = value,

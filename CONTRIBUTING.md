@@ -16,13 +16,15 @@ podman run --rm --init --cpus=2 --security-opt label=disable \
 
 If you already have a [development container](README.md#run-the-counter) open, stop Metro and run `npm run check` there.
 
-Use `npm run bench` for counter updates and `npm run bench:todo` for lists of up to 2,500 tasks. ToDo measures typing and submission times, serialization calls over 100 edits, and the bytes from Rust and new Fabric nodes for one checkbox toggle. Both benchmarks use a mock renderer in Node.
+Use `npm run bench` for counter updates and `npm run bench:todo` for lists of up to 2,500 tasks. ToDo measures typing and submission times and serialization calls over 100 edits. It reports bytes sent from Rust and new Fabric nodes for a checkbox toggle and for scrolling from the first page to the end. Both benchmarks use a mock renderer in Node.
 
 The [Catima port](apps/catima/README.en.md) has its own lockfiles and tests against the published packages. Run `npm ci --prefix apps/catima` before testing it.
 
 ## Exercise the Android apps
 
 For UI changes, try both Expo Go and the [release APK](README.md#release-build). Open one example at a time on the emulator and run its command from a second terminal.
+
+On Android 16, allow three CPUs for the container to reduce startup delays. Wait for `Android is ready.` before installing the app. The helper waits for startup broadcasts. It may reboot its own emulator up to twice if the system UI, file picker or launcher stops, or if an error dialog blocks input. This preserves app data.
 
 - Start the counter at zero. The test taps both buttons and checks that a drag leaves the count unchanged.
 
