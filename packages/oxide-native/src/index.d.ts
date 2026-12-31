@@ -27,5 +27,23 @@ export interface Storage {
   onError(action: 'read' | 'write', error: unknown): void;
 }
 
+export type ImageSource = number | {
+  readonly uri: string;
+  readonly width?: number;
+  readonly height?: number;
+  readonly scale?: number;
+};
+
+export interface Resources {
+  /** Map image names to sources or look them up synchronously as views are built. */
+  readonly images?: Readonly<Record<string, ImageSource>> |
+    ((name: string) => ImageSource | null | undefined);
+  /** Start after mounting the Rust screen. Return a cleanup function or a React Native subscription.
+   * Messages reach the current root view's on_message handler after the current call returns. */
+  readonly subscribe?: (send: (value: string) => void) => void | (() => void) | {remove(): void};
+  /** Called after rendering and checking storage. Replies from a replaced screen are ignored. */
+  readonly onCommand?: (command: string, send: (value: string) => void) => void;
+}
+
 /** Pass the generated module in Expo Go and null in native release builds. */
-export function register(app: GeneratedApp | null, storage?: Storage): void;
+export function register(app: GeneratedApp | null, storage?: Storage, resources?: Resources): void;

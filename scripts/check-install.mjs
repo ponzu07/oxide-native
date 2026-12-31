@@ -116,7 +116,7 @@ export function checkInstall(output, tarball, lock) {
   const write = (file, data) => writeFileSync(join(cwd, file), data);
   const {name, version} = tarball;
   try {
-    for (const file of ['src', 'test/converted.test.js', 'index.js', 'app.json']) {
+    for (const file of ['src', 'assets', 'test/converted.test.js', 'index.js', 'app.json']) {
       cpSync('examples/todo/' + file, join(cwd, file), {recursive: true});
     }
     run('tar', '-xzf', join(output, `${name}-${version}.crate`), '-C', root);
@@ -156,7 +156,7 @@ oxide_native::app!(Shops, update, view);
       run('cargo', 'check', '--lib', '--locked', '--target', 'wasm32-unknown-unknown');
     }
 
-    for (const sample of ['identifiers', 'rows']) {
+    for (const sample of ['identifiers', 'rows', 'messages']) {
       cpSync('scripts/fixtures/' + sample + '.rs', join(cwd, 'src/lib.rs'));
       const file = sample + '.test.js';
       cpSync('scripts/fixtures/' + file, join(cwd, 'test', file));

@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class SmokeTests: XCTestCase {
@@ -55,6 +56,29 @@ final class SmokeTests: XCTestCase {
             screenshot.name = "oxide-\(screenshotIndex)"
             screenshot.lifetime = .keepAlways
             add(screenshot)
+        }
+
+        // 読み上げ対象外の挿絵は、案内文の上に鉛筆の黄色が描かれるかを調べる。
+        func hasPencil(above label: XCUIElement) -> Bool {
+            let frame = label.frame
+            guard let image = XCUIScreen.main.screenshot().image.cgImage else { return false }
+            let scale = CGFloat(image.width) / app.frame.width
+            let area = CGRect(x: frame.midX - 80, y: frame.minY - 112, width: 160, height: 112)
+            let pixels = area.applying(CGAffineTransform(scaleX: scale, y: scale))
+            guard let crop = image.cropping(to: pixels),
+                  let context = CGContext(data: nil, width: 80, height: 56, bitsPerComponent: 8, bytesPerRow: 320,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: 80, height: 56))
+            guard let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+            return withExtendedLifetime(context) {
+                var count = 0
+                for i in stride(from: 0, to: 80 * 56 * 4, by: 4) {
+                    let red = Int(bytes[i]), green = Int(bytes[i + 1]), blue = Int(bytes[i + 2])
+                    if red > 170 && green > 85 && red > blue + 90 && green > blue + 35 { count += 1 }
+                }
+                return count >= 12
+            }
         }
 
         try launch()
@@ -123,9 +147,39 @@ final class SmokeTests: XCTestCase {
             find("Notebook", timeout: 120)
             XCTAssertEqual(title.value as? String, "2028")
             XCTAssertTrue(app.textViews.matching(saved).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+            find("Read").tap()
+            func choose(_ label: String) {
+                find("Clear note").tap()
+                let alert = app.alerts["Clear this note?"]
+                XCTAssertTrue(alert.waitForExistence(timeout: 10), app.debugDescription)
+                let choice = alert.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+                XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
+                choice.tap()
+                XCTAssertTrue(alert.wait(for: \.exists, toEqual: false, timeout: 10), app.debugDescription)
+            }
+            choose("Cancel")
+            find("2028")
+            let keptBody = NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "314", "159")
+            XCTAssertTrue(app.staticTexts.matching(keptBody).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+            choose("Clear")
+            find("Notebook")
+            app.terminate()
+            try launch()
+            find("Notebook", timeout: 120)
+            XCTAssertFalse(find("Read").isEnabled)
+            XCTAssertFalse(app.textViews.matching(saved).firstMatch.exists)
         case "todo":
             find("マイタスク", timeout: 120)
-            find("タスクはまだありません")
+            let message = find("タスクはまだありません")
+            let deadline = Date().addingTimeInterval(15)
+            while !hasPencil(above: message) {
+                guard Date() < deadline else {
+                    XCTFail("一覧が空のときの挿絵を読み込めません")
+                    return
+                }
+                Thread.sleep(forTimeInterval: 0.4)
+            }
+            attachScreenshot()
             let field = app.textViews.firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertEqual(field.label, "新しいタスク")
@@ -153,18 +207,81 @@ final class SmokeTests: XCTestCase {
                 XCTAssertTrue(focused.wait(for: \.exists, toEqual: false, timeout: 10), app.debugDescription)
             }
 
+            func rotate(_ orientation: UIDeviceOrientation, value: String, action: String) {
+                XCUIDevice.shared.orientation = orientation
+                let button = find(action)
+                let keyboard = app.keyboards.firstMatch
+                let limit = Date().addingTimeInterval(15)
+                repeat {
+                    let frame = app.frame
+                    if (frame.width > frame.height) == orientation.isLandscape,
+                       field.isHittable, button.isHittable, focused.exists, keyboard.exists,
+                       (keyboard.frame.width > 0 && keyboard.frame.height > 0),
+                       max(field.frame.maxY, button.frame.maxY) <= keyboard.frame.minY + 1 {
+                        expectValue(value, in: field)
+                        return
+                    }
+                    Thread.sleep(forTimeInterval: 0.3)
+                } while Date() < limit
+                XCTFail("回転後に入力欄、操作ボタンとキーボードを一緒に表示できません")
+            }
+            defer { XCUIDevice.shared.orientation = .portrait }
+
+            func matchesScheme(dark: Bool) -> Bool {
+                guard let image = field.screenshot().image.cgImage else { return false }
+                let width = image.width, height = image.height
+                guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                    bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue),
+                      let rgb = context.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return withExtendedLifetime(context) {
+                    // 枠と青いカーソルを除き、入力済みの「1」と背景が両方切り替わるのを待つ。
+                    var paper = 0, ink = 0
+                    for y in (height / 4)..<(height * 3 / 4) {
+                        for x in (width / 50)..<(width * 49 / 50) {
+                            let i = 4 * (y * width + x)
+                            let light = min(rgb[i], rgb[i + 1], rgb[i + 2]) > 185
+                            let dim = max(rgb[i], rgb[i + 1], rgb[i + 2]) < 90
+                            if dark ? dim : light { paper += 1 }
+                            if dark ? light : dim { ink += 1 }
+                        }
+                    }
+                    return paper > width * height / 3 && ink >= 10
+                }
+            }
+
             focusField()
             field.typeText("1")
             expectValue("1", in: field)
+            for dark in [true, false] {
+                print("OXIDE_APPEARANCE", dark ? "dark" : "light")
+                fflush(stdout)
+                let limit = Date().addingTimeInterval(60)
+                while !matchesScheme(dark: dark) {
+                    guard Date() < limit else {
+                        XCTFail("入力中の文字と背景に端末の配色が反映されません")
+                        return
+                    }
+                    Thread.sleep(forTimeInterval: 0.4)
+                }
+                XCTAssertTrue(focused.waitForExistence(timeout: 5), app.debugDescription)
+                XCTAssertEqual(field.value as? String, "1")
+            }
+            rotate(.landscapeLeft, value: "1", action: "追加")
+            field.typeText("3")
+            rotate(.portrait, value: "13", action: "追加")
             find("追加").tap()
-            find("1")
-            find("1を編集").tap()
+            find("13")
+            find("13を編集").tap()
             find("保存")
+            focusField()
+            rotate(.landscapeRight, value: "13", action: "保存")
             appendToField("2")
-            expectValue("12", in: field)
+            rotate(.portrait, value: "132", action: "保存")
             find("保存").tap()
-            find("12")
-            find("12を削除").tap()
+            find("132")
+            find("132を削除").tap()
             find("タスクはまだありません")
 
             focusField()

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {createRenderer} = require('../src/fabric');
 
-function sample(platform, update) {
+function sample(platform, update, resolveImage) {
   const frames = [];
   const events = [];
   const commands = [];
@@ -40,12 +40,158 @@ function sample(platform, update) {
   const {render, fitKeyboard} = createRenderer((...args) => {
     events.push(args);
     update?.(...args);
-  }, fabric, platform);
+  }, fabric, platform, resolveImage);
   return {
     frames, events, commands, clones, fabric,
-    render: changes => render(11, changes),
+    render: (changes, themed = false) => render(11, changes, false, themed),
     fitKeyboard: height => fitKeyboard(11, height),
   };
+}
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で配色対応の画面の不透明な背景だけを余白まで延ばす', () => {
+    const {render, frames} = sample(platform);
+    const dark = 0xff102120;
+    function draw(kind, color, style, expected, themed = true) {
+      const body = kind === 14 ? string('追加') : [16, 72, 73].includes(kind) ? [1, 0] : [0];
+      const data = [1, kind, 1, 16, 12, 16, 1, 2, -1, color, -1, 0, 0, ...body];
+      assert.equal(render(data, themed), style);
+      const root = frames.at(-1);
+      assert.equal(root.props.backgroundColor, expected | 0);
+      assert.equal(root.children[0].props.backgroundColor, color | 0);
+    }
+    draw(11, dark, 'dark-content', -1, false);
+    for (const kind of [11, 12, 16, 72, 73]) {
+      draw(kind, dark, 'light-content', dark);
+      draw(kind, 0x80102120, 'dark-content', -1);
+      draw(kind, 0xfff2f6f6, 'dark-content', 0xfff2f6f6);
+    }
+    draw(14, dark, 'dark-content', -1);
+  });
+
+  test(platform + 'で入力中の配色変更は選択範囲を動かさず、iOSの既存の文字にも反映する', () => {
+    const {render, frames, fabric, commands} = sample(platform);
+    function draw(text, background) {
+      render([
+        1, 15, 1, 8, 0, 18, 0, 0, -1, background, 12, 0, 0,
+          ...string(text), ...string('名前'),
+      ]);
+      return frames.at(-1).children[0];
+    }
+    const first = draw('', 0xffffffff);
+    const edit = (text, eventCount) => fabric.emit(first.handle, 'topChange', {text, eventCount});
+    edit('やまだ', 2);
+    edit('やま', 1);
+    const light = draw('やまだ', 0xffffffff);
+    assert.equal(light.props.text, '');
+    const dark = draw('やまだ', 0xff192d2d);
+    assert.equal(dark.tag, first.tag);
+    assert.notEqual(dark.props.color, first.props.color);
+    const latest = item => [item.props.text, item.props.mostRecentEventCount];
+    assert.deepEqual(latest(dark), platform === 'ios' ? ['やまだ', 2] : ['', 0]);
+    edit('山田', 3);
+    const back = draw('山田', 0xffffffff);
+    assert.equal(back.tag, first.tag);
+    assert.deepEqual(latest(back), platform === 'ios' ? ['山田', 3] : ['', 0]);
+    assert.deepEqual(commands, []);
+    draw('', 0xff192d2d);
+    assert.deepEqual(commands.map(c => c.slice(1)), [['setTextAndSelection', [3, '', 0, 0]]]);
+  });
+
+  test(platform + 'で入力文字と入力例の既定色は背景と4.5以上のコントラスト比を保つ', () => {
+    const {render, frames} = sample(platform);
+    const luminance = color => {
+      const [r, g, b] = [16, 8, 0].map(shift => {
+        const n = ((color >> shift) & 255) / 255;
+        return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    let tag;
+    for (const [panel, field, visible] of [
+      [0xffffffff, 0xff192d2d, 0xff192d2d],
+      [0xff102120, -1, 0xff102120],
+      [0xff000000, 0x80ffffff, 0xff808080],
+      [0xffffffff, 0xd0000000, 0xff2f2f2f],
+      [0xffffffff, 0xff757575, 0xff757575],
+      [0xff192d2d, 0xffffffff, 0xffffffff],
+    ]) {
+      for (const ink of [0xffacebcd, -1]) {
+        render([
+          1, 11, 1, 16, 12, 16, 1, 2, -1, panel, -1, 0, 0, 1,
+            15, 2, 8, 0, 18, 0, 0, ink, field, 12, 0, 0,
+              ...string(''), ...string('名前'),
+        ]);
+        const item = frames.at(-1).children[0].children[0];
+        tag ??= item.tag;
+        assert.equal(item.tag, tag);
+        const colors = [item.props.placeholderTextColor];
+        if (ink === -1) colors.push(item.props.color);
+        else assert.equal(item.props.color, ink | 0);
+        for (const color of colors) {
+          const a = luminance(color) + 0.05;
+          const b = luminance(visible) + 0.05;
+          assert.ok(Math.max(a, b) / Math.min(a, b) >= 4.5, visible.toString(16));
+        }
+      }
+    }
+  });
+
+  test(platform + 'で変化のない画像を使い回し、同じURIでも寸法や倍率が変われば更新する', () => {
+    const source = {uri: 'file:///cache/front.png', scale: 2, width: 240, height: 180};
+    const {render, frames} = sample(platform, undefined, () => ({...source}));
+    const draw = (label = '表面') => {
+      render([1, 64, 1, 0, 0, 16, 80, 60, ...string('front'), ...string(label)]);
+      return frames.at(-1).children[0];
+    };
+    const first = draw();
+    assert.equal(draw(), first);
+    const next = draw('表');
+    assert.equal(first.props.source, next.props.source);
+    assert.equal(next.props.accessibilityLabel, '表');
+    source.scale = 1;
+    const scaled = draw();
+    assert.equal(scaled.props.source[0].scale, 1);
+    assert.equal(first.props.source[0].scale, 2);
+    delete source.height;
+    assert.equal(draw().props.source[0].height, undefined);
+    source.width = 160;
+    assert.equal(draw().props.source[0].width, 160);
+    source.uri = 'file:///cache/back.png';
+    assert.equal(draw().props.source[0].uri, source.uri);
+  });
+
+  test(platform + 'で画像の表示枠と読み上げ名を保ち、再読み込み時の差し替えを反映する', () => {
+    let source = {uri: 'asset:/card.png', scale: 2, width: 240, height: 180};
+    const {render, frames} = sample(platform, undefined, name => name === 'shop' ? source : null);
+    const draw = (name, label) => {
+      render([1, 64, 1, 0, 0, 16, 80, 60, ...string(name), ...string(label)]);
+      return frames.at(-1).children[0];
+    };
+    const first = draw('shop', '店舗📚');
+    assert.equal(first.name, 'RCTImageView');
+    assert.equal(first.props.width, 80);
+    assert.equal(first.props.height, 60);
+    assert.equal(first.props.resizeMode, 'contain');
+    assert.equal(first.props.accessible, true);
+    assert.equal(first.props.accessibilityLabel, '店舗📚');
+    assert.equal(first.props.accessibilityRole, 'image');
+    assert.deepEqual(first.props.source, [source]);
+    const decoration = draw('shop', '');
+    assert.equal(first.tag, decoration.tag);
+    assert.equal(decoration.props.accessible, false);
+    assert.ok(!decoration.props.accessibilityLabel);
+    source = {uri: 'file:///cache/updated.png', width: 120, height: 90};
+    const changed = draw('shop', '写真');
+    assert.deepEqual(changed.props.source, [source]);
+    const missing = draw('other', '準備中');
+    assert.equal(missing.name, 'RCTView');
+    assert.equal(missing.props.width, 80);
+    assert.equal(missing.props.height, 60);
+    assert.equal(missing.props.accessibilityLabel, '準備中');
+    assert.equal(missing.props.source, undefined);
+    assert.equal(draw('shop', '写真').name, 'RCTImageView');
+  });
 }
 
 function editingRows(platform, mixed = false) {
@@ -1163,6 +1309,35 @@ test('iOSではボタンの文字を読み上げの対象から外し、操作�
     assert.equal(button.children[0].props.disabled, undefined);
   }
 });
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'でキーボードの全画面表示を欄ごとに指定し、入力中に切り替える', () => {
+    const {render, frames, fabric, events, commands} = sample(platform);
+    const field = (code, value) => [1, code, 1, 8, 0, 16, ...string(value), ...string('入力')];
+    const current = () => frames.at(-1).children[0];
+    render(field(25, ''));
+    const original = current();
+    assert.equal(original.props.disableFullscreenUI, undefined);
+    fabric.emit(original.handle, 'topChange', {text: '図書', eventCount: 1});
+    render(field(265, '図書'));
+    assert.equal(current().handle, original.handle);
+    assert.equal(current().props.disableFullscreenUI, platform === 'android' ? true : undefined);
+    assert.equal(current().props.submitBehavior, 'blurAndSubmit');
+    render(field(25, '図書'));
+    assert.equal(current().handle, original.handle);
+    assert.equal(current().props.disableFullscreenUI, platform === 'android' ? null : undefined);
+    assert.deepEqual(commands, []);
+    assert.deepEqual(events, [[1, 4, '図書']]);
+
+    for (const kind of [7, 9, 60]) {
+      render([...field(240 + kind, '1'), ...string('名前')]);
+      assert.equal(current().props.disableFullscreenUI, platform === 'android' ? true : undefined);
+      assert.equal(current().props.accessibilityLabel, '名前');
+    }
+    assert.equal(current().props.submitBehavior, 'newline');
+    assert.throws(() => render([1, 243, 1, 0, 0, 16, 0]), /Unknown oxide-native view/);
+  });
+}
 
 function delayedFrame(t) {
   t.mock.timers.enable({apis: ['setTimeout']});

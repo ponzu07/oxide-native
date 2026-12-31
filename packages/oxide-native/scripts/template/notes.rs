@@ -25,26 +25,33 @@ enum Msg {
     Body(String),
     Read,
     Edit,
+    ConfirmClear,
+    Clear,
 }
 
-fn update(state: &mut State, msg: Msg) -> Update {
+fn update(state: &mut State, msg: Msg) -> Response {
     let empty = state.note.is_empty();
     match msg {
         Msg::Title(title) => state.note.title = title,
         Msg::Body(body) => state.note.body = body,
         Msg::Read => {
             state.reading = !empty;
-            return Update::ViewOnly;
+            return Update::ViewOnly.into();
         }
         Msg::Edit => {
             state.reading = false;
-            return Update::ViewOnly;
+            return Update::ViewOnly.into();
+        }
+        Msg::ConfirmClear => return Update::ViewOnly.send("confirm-clear"),
+        Msg::Clear => {
+            *state = State::default();
+            return Update::Render.into();
         }
     }
     if empty == state.note.is_empty() {
-        Update::Draft
+        Update::Draft.into()
     } else {
-        Update::Render
+        Update::Render.into()
     }
 }
 
@@ -82,12 +89,16 @@ fn view(state: &State) -> View<Msg> {
                 .color(INK)])
             .stretch()
             .grow(),
+            button("Clear note", Msg::ConfirmClear)
+                .background(0xff902638)
+                .padding(12.),
         ])
         .stretch()
         .grow()
         .padding(24.)
         .gap(14.)
-        .on_back(Msg::Edit);
+        .on_back(Msg::Edit)
+        .on_message(|value| (value == "clear").then_some(Msg::Clear));
     }
     scroll([
         text("Notebook").align_start().bold().size(26.).color(INK),

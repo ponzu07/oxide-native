@@ -3,7 +3,8 @@
     "name": "Oxide Tasks",
     "slug": "oxide-todo",
     "version": "0.1.0",
-    "orientation": "portrait",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "dev.oxidenative.todo"
     },

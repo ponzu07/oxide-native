@@ -23,6 +23,7 @@ exports.converted = function converted(wasm) {
   }
 
   return {
+    memory: wasm.memory,
     start: () => read(wasm.oxide_start()),
     event: (id, phase, x, y) => read(wasm.oxide_event(id, phase, x, y)),
     change: (id, text) => read(wasm.oxide_change(id, write(encoder.encode(text)))),

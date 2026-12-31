@@ -13,5 +13,5 @@ register(__DEV__ ? require('./generated/app.mjs') : null, {
       showStorageError('タスクを保存できません', '端末の空き容量を確認してください。');
     }
   },
-});
+}, {images: {empty: require('./assets/empty.png')}});
 if (__DEV__ && module.hot) module.hot.accept();

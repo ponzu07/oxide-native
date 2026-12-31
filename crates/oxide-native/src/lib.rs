@@ -26,13 +26,13 @@ mod tests;
 mod view;
 
 #[doc(hidden)]
-pub use runtime::{Runtime, runtime};
+pub use runtime::{Runtime, responsive_runtime, runtime, themed_runtime};
 
 /// 画面の組み立てに使う関数と型。
 pub mod prelude {
-    pub use crate::runtime::Update;
+    pub use crate::runtime::{ColorScheme, Response, Update, Window};
     pub use crate::view::{
-        View, button, col, identifier_input, input, row, scroll, text, text_area,
+        View, button, col, identifier_input, image, input, row, scroll, text, text_area,
     };
 }
 
@@ -43,6 +43,45 @@ pub mod prelude {
 ///
 /// 第4引数で端末に保存する部分への参照を返し、第5引数で保存内容から初期状態を作る。
 /// 開発中のコード差し替えでは、この指定に関係なく状態全体を引き継ぐ。
+///
+/// `themed = view`を指定すると、画面の第2引数に端末の配色が届く。
+/// 配色が変わると、現在の状態から画面を作り直す。
+///
+/// ```
+/// use oxide_native::prelude::*;
+///
+/// fn update(_: &mut (), _: ()) {}
+///
+/// fn view(_: &(), scheme: ColorScheme) -> View<()> {
+///     let (ink, paper) = match scheme {
+///         ColorScheme::Light => (0xff172d34, 0xfff2f6f6),
+///         ColorScheme::Dark => (0xffe6f5f2, 0xff102120),
+///     };
+///     col([text("本棚").color(ink)]).grow().background(paper)
+/// }
+///
+/// oxide_native::app!((), update, themed = view);
+/// ```
+///
+/// `responsive = view`では、配色に加えてウィンドウの大きさと文字倍率を受け取る。
+/// 向きや表示設定が変わっても状態は保持される。
+///
+/// ```
+/// use oxide_native::prelude::*;
+///
+/// fn update(_: &mut (), _: ()) {}
+///
+/// fn view(_: &(), window: Window) -> View<()> {
+///     let actions = [button("編集", ()), button("削除", ())];
+///     if window.width < 360.0 || window.font_scale >= 1.5 {
+///         col(actions).stretch().gap(8.0)
+///     } else {
+///         row(actions).gap(16.0)
+///     }
+/// }
+///
+/// oxide_native::app!((), update, responsive = view);
+/// ```
 ///
 /// 状態は`Default`、`serde::Serialize`、`serde::de::DeserializeOwned`を実装する。
 /// メッセージには`Clone`が必要。端末への読み書きは[JavaScript側](https://github.com/ponzu07/oxide-native/blob/main/examples/todo/index.js)で設定する。
@@ -78,6 +117,22 @@ pub mod prelude {
 /// ```
 #[macro_export]
 macro_rules! app {
+    ($state:ty, $update:path, responsive = $view:path $(,)?) => {
+        $crate::app!(@export $crate::responsive_runtime::<$state, _, (), _>($update, $view, None));
+    };
+    ($state:ty, $update:path, responsive = $view:path, $persist:path, $restore:path $(,)?) => {
+        $crate::app!(@export $crate::responsive_runtime::<$state, _, _, _>(
+            $update, $view, Some(($persist, $restore))
+        ));
+    };
+    ($state:ty, $update:path, themed = $view:path $(,)?) => {
+        $crate::app!(@export $crate::themed_runtime::<$state, _, (), _>($update, $view, None));
+    };
+    ($state:ty, $update:path, themed = $view:path, $persist:path, $restore:path $(,)?) => {
+        $crate::app!(@export $crate::themed_runtime::<$state, _, _, _>(
+            $update, $view, Some(($persist, $restore))
+        ));
+    };
     ($state:ty, $update:path, $view:path $(,)?) => {
         $crate::app!(@export $crate::runtime::<$state, _, (), _>($update, $view, None));
     };

@@ -1,5 +1,7 @@
 /// 画面の要素を深さ優先で並べ、1から始まる通し番号で操作と更新の対象を指定する。
-pub struct View<M>(Vec<Node<M>>, Option<M>);
+pub struct View<M>(Vec<Node<M>>, Option<M>, Option<Receiver<M>>);
+
+type Receiver<M> = Box<dyn Fn(&str) -> Option<M> + Send + Sync>;
 
 struct Node<M> {
     kind: Kind<M>,
@@ -11,6 +13,7 @@ enum Kind<M> {
     Row(usize, Option<u32>),
     Scroll(usize, u32, Option<M>),
     Text(String, TextOptions),
+    Image(Image),
     Button(String, M, ButtonOptions),
     Input {
         value: String,
@@ -18,6 +21,7 @@ enum Kind<M> {
         field: Field,
         changed: Box<dyn Fn(String) -> M + Send + Sync>,
         submit: Submit<M>,
+        inline: bool,
     },
 }
 
@@ -49,6 +53,14 @@ impl<M> Submit<M> {
 struct TextOptions {
     selectable: bool,
     max_lines: u16,
+}
+
+#[derive(PartialEq)]
+struct Image {
+    name: String,
+    width: u16,
+    height: u16,
+    label: String,
 }
 
 #[derive(Default, PartialEq)]
@@ -144,6 +156,23 @@ pub fn text<M>(value: impl ToString) -> View<M> {
     View::new(Kind::Text(value.to_string(), TextOptions::default()))
 }
 
+/// JavaScript側で登録した画像を縦横比を保って枠に収める。幅と高さはレイアウトと同じ単位。
+/// 未登録の名前には空の枠を表示する。内容を伝える画像には[読み上げ名](View::accessibility_label)を付ける。
+///
+/// ```
+/// use oxide_native::prelude::*;
+///
+/// let logo: View<()> = image("shop", 80, 60).accessibility_label("駅前書店");
+/// ```
+pub fn image<M>(name: impl ToString, width: u16, height: u16) -> View<M> {
+    View::new(Kind::Image(Image {
+        name: name.to_string(),
+        width,
+        height,
+        label: String::new(),
+    }))
+}
+
 /// タップが成立したらメッセージを送る。
 pub fn button<M>(label: impl ToString, message: M) -> View<M> {
     View::new(Kind::Button(
@@ -176,6 +205,7 @@ pub fn input<M>(
         field: Field::Text,
         changed: Box::new(changed),
         submit: Submit::Blur,
+        inline: false,
     })
 }
 
@@ -198,6 +228,7 @@ pub fn text_area<M>(
         placeholder,
         changed: Box::new(changed),
         submit: Submit::Blur,
+        inline: false,
     })
 }
 
@@ -224,6 +255,7 @@ pub fn identifier_input<M>(
         field: Field::Identifier(label.to_string()),
         changed: Box::new(changed),
         submit: Submit::Blur,
+        inline: false,
     })
 }
 
@@ -248,18 +280,25 @@ impl<M> Node<M> {
             Kind::Row(_, Some(_)) => 63.0,
             Kind::Text(_, options) if *options != TextOptions::default() => 61.0,
             Kind::Text(..) => 3.0,
+            Kind::Image(_) => 64.0,
             Kind::Button(_, _, options) if !options.is_plain() => 8.0,
             Kind::Button(..) => 4.0,
             Kind::Scroll(_, _, Some(_)) => 26.0,
             Kind::Scroll(_, _, None) => 6.0,
-            Kind::Input { field, submit, .. } => {
+            Kind::Input {
+                field,
+                submit,
+                inline,
+                ..
+            } => {
                 let code = match field {
                     Field::Text => 5,
                     Field::Identifier(_) => 7,
                     Field::Named(_) => 9,
                     Field::Multiline(_) => 60,
                 };
-                f64::from(code + submit.code())
+                let tag = f64::from(code + submit.code());
+                if *inline { tag + 240.0 } else { tag }
             }
         };
         let style = &self.style;
@@ -282,6 +321,11 @@ impl<M> Node<M> {
                 out.push(*n as f64);
             }
             Kind::Scroll(n, key, _) => out.extend([*key as f64, *n as f64]),
+            Kind::Image(image) => {
+                out.extend([f64::from(image.width), f64::from(image.height)]);
+                encode_string(&image.name, out);
+                encode_string(&image.label, out);
+            }
             Kind::Text(value, options) => {
                 encode_string(value, out);
                 if *options != TextOptions::default() {
@@ -314,7 +358,7 @@ impl<M> Node<M> {
 
 impl<M> View<M> {
     fn new(kind: Kind<M>) -> Self {
-        Self(vec![Node::new(kind)], None)
+        Self(vec![Node::new(kind)], None, None)
     }
 
     fn group(kind: fn(usize) -> Kind<M>, children: impl IntoIterator<Item = Self>) -> Self {
@@ -327,7 +371,7 @@ impl<M> View<M> {
             count += 1;
         }
         nodes[0].kind = kind(count);
-        Self(nodes, None)
+        Self(nodes, None, None)
     }
 
     /// 部品ごとのメッセージを親画面のメッセージに変換する。
@@ -359,12 +403,14 @@ impl<M> View<M> {
                     Kind::Row(n, key) => Kind::Row(n, key),
                     Kind::Scroll(n, key, end) => Kind::Scroll(n, key, end.map(&convert)),
                     Kind::Text(value, options) => Kind::Text(value, options),
+                    Kind::Image(image) => Kind::Image(image),
                     Kind::Button(label, msg, options) => Kind::Button(label, convert(msg), options),
                     Kind::Input {
                         value,
                         placeholder,
                         field,
                         changed,
+                        inline,
                         submit,
                     } => {
                         let convert = convert.clone();
@@ -378,6 +424,7 @@ impl<M> View<M> {
                             placeholder,
                             field,
                             changed: Box::new(move |value| convert(changed(value))),
+                            inline,
                             submit,
                         }
                     }
@@ -385,7 +432,33 @@ impl<M> View<M> {
                 Node { kind, style }
             })
             .collect();
-        View(nodes, self.1.map(convert))
+        let back = self.1.map(&convert);
+        let receive = self.2.map(|receive| {
+            Box::new(move |value: &str| receive(value).map(&convert)) as Receiver<N>
+        });
+        View(nodes, back, receive)
+    }
+
+    /// JavaScriptの`subscribe`から受け取った文字列をメッセージに変換する。
+    /// 画面全体を返す最上位の要素に指定する。`None`を返した通知は無視する。
+    /// 押下中に通知を処理すると、ボタンは最初の通知直前のメッセージを保つ。
+    /// 最新の入力は更新時に状態から読む。対象の変更時に操作を取り消すには行に[`Self::key`]を指定する。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    /// enum Msg { Refresh }
+    /// let home = text("予定").on_message(|value| (value == "active").then_some(Msg::Refresh));
+    /// ```
+    pub fn on_message(
+        mut self,
+        receive: impl Fn(&str) -> Option<M> + Send + Sync + 'static,
+    ) -> Self {
+        self.2 = Some(Box::new(receive));
+        self
+    }
+
+    pub(crate) fn receive(&self, value: &str) -> Option<M> {
+        self.2.as_ref()?(value)
     }
 
     /// Androidの「戻る」でメッセージを送る。画面全体を返す最上位の要素に指定する。
@@ -422,6 +495,21 @@ impl<M> View<M> {
         self
     }
 
+    /// Androidのキーボードに、画面全体を入力に使わないよう求める。
+    /// 横向きでも入力欄の隣に操作ボタンを残したいときに使う。
+    /// キーボードによっては指定が反映されない。iOSの動作は変わらない。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    /// let field = input("", "タスク", |s| s).disable_fullscreen_input();
+    /// ```
+    pub fn disable_fullscreen_input(mut self) -> Self {
+        if let Kind::Input { inline, .. } = &mut self.0[0].kind {
+            *inline = true;
+        }
+        self
+    }
+
     /// キーボードの「次へ」で、画面の定義順に次の入力欄へ移る。
     /// 次の欄がなければ編集を終える。[決定時の送信](Self::on_submit)と併用すると後の指定が優先される。
     ///
@@ -441,8 +529,8 @@ impl<M> View<M> {
         self
     }
 
-    /// ボタンや入力欄に表示とは別の読み上げ名を付ける。
-    /// 空白だけの場合はボタンの表示や入力欄の案内文を使う。
+    /// ボタンや入力欄、画像に表示とは別の読み上げ名を付ける。
+    /// 空白だけの場合はボタンの表示や入力欄の案内文を使い、画像は読み上げない。
     ///
     /// ```
     /// use oxide_native::prelude::*;
@@ -456,6 +544,9 @@ impl<M> View<M> {
         match &mut self.0[0].kind {
             Kind::Button(_, _, options) => {
                 options.label = if empty { String::new() } else { label };
+            }
+            Kind::Image(image) => {
+                image.label = if empty { String::new() } else { label };
             }
             Kind::Input {
                 field, placeholder, ..
@@ -629,6 +720,19 @@ impl<M> View<M> {
         }
     }
 
+    pub(crate) fn same_button(&self, previous: &Self, id: u32) -> bool {
+        fn button<M>(view: &View<M>, id: u32) -> Option<(&str, &ButtonOptions, &Style)> {
+            let node = view.0.get(id.checked_sub(1)? as usize)?;
+            match &node.kind {
+                Kind::Button(label, _, options) if !options.disabled => {
+                    Some((label, options, &node.style))
+                }
+                _ => None,
+            }
+        }
+        button(self, id).is_some_and(|current| Some(current) == button(previous, id))
+    }
+
     pub(crate) fn submit_message(&self, id: u32) -> Option<&M> {
         match &self.0.get(id.checked_sub(1)? as usize)?.kind {
             Kind::Input {
@@ -782,12 +886,14 @@ impl<M> View<M> {
                     continue;
                 }
                 (Kind::Text(a, _), Kind::Text(b, _)) if a == b => continue,
+                (Kind::Image(a), Kind::Image(b)) if a == b => continue,
                 (Kind::Text(value, _), Kind::Text(..)) => (2.0, value),
                 (
                     Kind::Input {
                         value,
                         placeholder,
                         field,
+                        inline,
                         submit,
                         ..
                     },
@@ -795,11 +901,13 @@ impl<M> View<M> {
                         value: old,
                         placeholder: hint,
                         field: old_field,
+                        inline: old_inline,
                         submit: old_submit,
                         ..
                     },
                 ) if placeholder == hint
                     && field == old_field
+                    && inline == old_inline
                     && submit.code() == old_submit.code() =>
                 {
                     if value == old {
@@ -820,7 +928,7 @@ impl<M> View<M> {
     }
 }
 
-fn encode_string(value: &str, out: &mut Vec<f64>) {
+pub(crate) fn encode_string(value: &str, out: &mut Vec<f64>) {
     out.push(value.chars().count() as f64);
     out.extend(value.chars().map(|c| c as u32 as f64));
 }
