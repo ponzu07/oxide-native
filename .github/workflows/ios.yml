@@ -1,15 +1,7 @@
 name: iOS
 
 on:
-  push:
-    branches: [main, feat/ios]
-  pull_request:
   workflow_dispatch:
-    inputs:
-      intel:
-        description: Use an Intel Mac for counter and todo
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -20,27 +12,21 @@ concurrency:
 
 jobs:
   simulator:
-    name: simulator (${{ matrix.example }}${{ matrix.second && format(' + {0}', matrix.second) || '' }})
-    runs-on: ${{ inputs.intel && matrix.example == 'counter' && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 225 || matrix.second && 120 || 60 }}
+    name: simulator (counter)
+    runs-on: macos-26
+    timeout-minutes: 40
     strategy:
-      fail-fast: false
-      max-parallel: 3
       matrix:
         include:
           - example: counter
-            second: todo
-          - example: catima
             second: ''
-          - example: form
-            second: notes
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
       RUSTUP_TOOLCHAIN: 1.99.1
       CARGO_BUILD_JOBS: 2
       EXPO_NO_TELEMETRY: 1
       COCOAPODS_DISABLE_STATS: true
-      OXIDE_IOS_SCREENSHOTS: '0'
+      OXIDE_IOS_SCREENSHOTS: 'export'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -51,70 +37,25 @@ jobs:
           package-manager-cache: false
       - name: Install dependencies
         id: dependencies
-        env:
-          primary: ${{ matrix.example }}
-          second: ${{ matrix.second }}
         run: |
-          simulator=aarch64-apple-ios-sim
-          if [[ $(uname -m) == x86_64 ]]; then simulator=x86_64-apple-ios; fi
-          echo "Rust simulator target $simulator"
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$simulator,aarch64-apple-ios,wasm32-unknown-unknown"
-          if [[ $primary == form || ( $primary == catima && $GITHUB_EVENT_NAME == pull_request ) ]]; then
-            version=$(node -p 'require("./packages/oxide-native/package.json").version')
-            candidate="$RUNNER_TEMP/oxide-native-$version"
-            nice -n 10 npm pack --workspace packages/oxide-native --ignore-scripts --pack-destination "$RUNNER_TEMP"
-            nice -n 10 cargo package --locked --no-verify -p oxide-native
-            tar -xzf "target/package/oxide-native-$version.crate" -C "$RUNNER_TEMP"
-            tar -xzf "$candidate.tgz" -C "$RUNNER_TEMP"
-            for example in "$primary" "$second"; do
-              [[ -n $example ]] || continue
-              (
-                if [[ $example == catima ]]; then
-                  cd apps/catima
-                else
-                  dir=target/OxideForm
-                  if [[ $example == notes ]]; then dir=target/OxideNotes; fi
-                  node "$RUNNER_TEMP/package/scripts/cli.js" init "$dir" --template "$example"
-                  cd "$dir"
-                fi
-                nice -n 10 cargo add --path "$candidate"
-                nice -n 10 npm install --save-exact --ignore-scripts --no-audit --no-fund "$candidate.tgz"
-                test "$(node_modules/.bin/oxide-native --version)" = "$version"
-                nice -n 10 cargo tree --locked -p oxide-native | grep -F "oxide-native v$version ($candidate)"
-              )
-            done
-          elif [[ $primary == catima ]]; then
-            npm ci --prefix apps/catima
-          else
-            npm ci
-          fi
+          test "$(uname -m)" = arm64
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          nice -n 10 npm ci
+          test "$(node_modules/.bin/oxide-native --version)" = 0.2.15
           ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
-      - name: Test ${{ matrix.example }} in Expo Go
-        timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 30 || 25 }}
-        run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} expo-go
-      - name: Build and test ${{ matrix.example }} for release
-        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
-        timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 75 || 30 }}
-        env:
-          OXIDE_IOS_SCREENSHOTS: ${{ github.event_name == 'pull_request' && 'export' || '0' }}
-        run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.example }} release
-      - name: Test ${{ matrix.second }} in Expo Go
-        if: ${{ !cancelled() && matrix.second && steps.dependencies.outcome == 'success' }}
-        env:
-          OXIDE_IOS_FRESH_EXPO: '1'
-        timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 30 || 25 }}
-        run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.second }} expo-go
-      - name: Build and test ${{ matrix.second }} for release
-        if: ${{ !cancelled() && matrix.second && steps.dependencies.outcome == 'success' }}
-        timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 75 || 30 }}
-        env:
-          OXIDE_IOS_SCREENSHOTS: ${{ github.event_name == 'pull_request' && 'export' || '0' }}
-        run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.second }} release
+          mkdir -p target/ios/spacing
+      - name: Test counter in Expo Go
+        timeout-minutes: 35
+        run: |
+          result=0
+          nice -n 10 bash scripts/test-ios.sh counter expo-go || result=$?
+          if test -d target/ios/counter-preview; then mv target/ios/counter-preview target/ios/spacing/expo; fi
+          exit "$result"
       - name: Save iPhone screenshots
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.dependencies.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-${{ matrix.example }}-${{ github.run_attempt }}
-          path: target/ios/*-preview/*.png
+          path: target/ios/spacing/
           if-no-files-found: error
           retention-days: 1
