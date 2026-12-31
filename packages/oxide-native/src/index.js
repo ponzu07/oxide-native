@@ -14,14 +14,34 @@ exports.showStorageError = function showStorageError(title, message) {
     Alert.alert(title, message);
     return;
   }
-  const subscription = AppState.addEventListener('change', state => {
-    if (state !== 'active' || pendingAlert !== subscription) return;
+  const show = () => {
+    if (pendingAlert !== notice || AppState.currentState !== 'active') return;
     pendingAlert = undefined;
-    subscription.remove();
+    notice.remove();
     Alert.alert(title, message);
+  };
+  const subscription = AppState.addEventListener('change', state => {
+    if (state !== 'active') return;
+    // 画面の再作成で通知の順番が変わっても、保存の再試行を先に終える。
+    if (notice.waitForRetry) queueMicrotask(show);
+    else show();
   });
-  pendingAlert = subscription;
+  const notice = {remove: () => subscription.remove()};
+  pendingAlert = notice;
 };
+
+function reportWriteError(storage, error) {
+  const previous = pendingAlert;
+  storage.onError('write', error);
+  const notice = pendingAlert;
+  if (!notice || notice === previous) return;
+  notice.waitForRetry = true;
+  return () => {
+    if (pendingAlert !== notice) return;
+    pendingAlert = undefined;
+    notice.remove();
+  };
+}
 
 let entry;
 let active;
@@ -141,7 +161,7 @@ exports.register = function register(wasm, storage, {images, subscribe, onComman
   // 同じアプリの画面を作り直しても、失敗した保存を再試行できるようにする。
   entry = {
     app,
-    session: createSession(app, storage, render, value => active.channel?.command?.(value)),
+    session: createSession(app, storage, render, value => active.channel?.command?.(value), reportWriteError),
     hasStorage: !!storage,
     images,
     subscribe,
@@ -196,7 +216,7 @@ function mount({rootTag}) {
   // 開発中は再読み込みで保存処理を後から追加できる。
   if (__DEV__ || entry.hasStorage) {
     active.subscriptions.push(AppState.addEventListener('change', state => {
-      if (state === 'background' && active.renderer === renderer) session.retry();
+      if (active.renderer === renderer && (state === 'background' || state === 'active')) session.retry();
     }));
   }
 

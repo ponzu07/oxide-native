@@ -27,26 +27,6 @@ final class SmokeTests: XCTestCase {
             return element
         }
 
-        func expectValue(_ text: String, in field: XCUIElement) {
-            // キーの送信後も途中の値が返ることがある。再入力せずに同じ欄の反映を待つ。
-            if field.value as? String != text {
-                let typed = NSPredicate(format: "value == %@", text)
-                let filled = XCTNSPredicateExpectation(predicate: typed, object: field)
-                wait(for: [filled], timeout: 15)
-            }
-            XCTAssertEqual(field.value as? String, text, app.debugDescription)
-        }
-
-        func copyText(startingWith prefix: String) {
-            let preview = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
-            XCTAssertTrue(preview.waitForExistence(timeout: 10), app.debugDescription)
-            preview.press(forDuration: 1)
-            let copy = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "label IN %@", ["Copy", "コピー"])).firstMatch
-            XCTAssertTrue(copy.waitForExistence(timeout: 10), app.debugDescription)
-            copy.tap()
-        }
-
         var screenshotIndex = 0
         func attachScreenshot() {
             guard env["OXIDE_IOS_SCREENSHOTS"] != "0" else { return }
@@ -59,54 +39,32 @@ final class SmokeTests: XCTestCase {
         }
 
         try launch()
-        find("New card", timeout: 120)
-        let inputs = [("card-name","Card name","Library"),("card-number","Card number","000314159"),("card-note","Note","Books")]
-        func field(_ name:String) -> XCUIElement {
-            let query = NSPredicate(format:"identifier == %@",name)
-            let item = app.textViews.matching(query).firstMatch
-            XCTAssertTrue(item.waitForExistence(timeout:10),app.debugDescription)
-            XCTAssertEqual(item.identifier,name)
-            return item
-        }
-        let preview = app.buttons["card-preview"]
-        XCTAssertTrue(preview.waitForExistence(timeout:10),app.debugDescription)
-        XCTAssertEqual(preview.identifier,"card-preview")
-        XCTAssertEqual(preview.label,"Preview")
-        XCTAssertFalse(preview.isEnabled)
+        let mode = expoGo ? "expo" : "release"
+        find("Empty", timeout: 120)
+        let save = find("Save note")
+        let cutoff = Date().addingTimeInterval(25)
+        while !save.isHittable && Date() < cutoff { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(save.isHittable, app.debugDescription)
         attachScreenshot()
-        for (id,label,value) in inputs {
-            let item = field(id)
-            XCTAssertTrue(item.label.hasPrefix(label),app.debugDescription)
-            item.tap()
-            if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { item.tap() }
-            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:10),app.debugDescription)
-            item.typeText(value)
-            expectValue(value,in:field(id))
-            XCTAssertEqual(field(id).label,label)
-            print("TEST_ID",id,value)
-            attachScreenshot()
-        }
-        XCTAssertTrue(preview.isEnabled)
-        if !preview.isHittable { app.swipeUp() }
-        preview.tap()
-        let number = app.staticTexts["saved-number"]
-        XCTAssertTrue(number.waitForExistence(timeout:10),app.debugDescription)
-        XCTAssertEqual(number.identifier,"saved-number")
-        XCTAssertEqual(number.label,"000314159")
-        print("TEST_ID",number.identifier,number.label)
-        let edit = app.buttons["card-edit"]
-        XCTAssertTrue(edit.waitForExistence(timeout:10),app.debugDescription)
-        XCTAssertEqual(edit.identifier,"card-edit")
-        XCTAssertEqual(edit.label,"Edit")
+        save.tap()
+        find("Saving paused")
+        find("Note 000314159")
         attachScreenshot()
-        edit.tap()
-        for (id,label,value) in inputs {
-            let item = field(id)
-            expectValue(value,in:item)
-            XCTAssertEqual(item.label,label)
-            print("ID_RETAINED",id,value)
-        }
+        print("RETRY_PAUSED", mode)
+        XCUIDevice.shared.press(.home)
+        let paused = Date().addingTimeInterval(25)
+        while app.state == .runningForeground && Date() < paused { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(app.state == .runningBackground || app.state == .runningBackgroundSuspended)
+        app.activate()
+        find("Saved on return", timeout: 20)
+        find("Note 000314159")
         attachScreenshot()
-        print("ID_DONE",expoGo ? "expo" : "release")
+        print("RETRY_RECOVERED", mode)
+        app.terminate()
+        try launch()
+        find("Restored from SQLite", timeout: 100)
+        find("Note 000314159")
+        attachScreenshot()
+        print("RETRY_RESTORED", mode, "000314159")
     }
 }

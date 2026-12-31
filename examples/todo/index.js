@@ -1,3 +1,24 @@
+const {AppState} = require('react-native');
+const storage = require('expo-sqlite/kv-store').default;
 const {register} = require('oxide-native');
-register(__DEV__ ? require('./generated/app.mjs') : null);
+
+const key = 'oxide-native.note.preview.v1';
+let paused = false;
+let report;
+register(__DEV__ ? require('./generated/app.mjs') : null, {
+  key,
+  read: () => storage.getItemSync(key),
+  write(json) {
+    if (AppState.currentState === 'background') paused = true;
+    if (!paused || AppState.currentState !== 'active') throw new Error('Storage unavailable');
+    storage.setItemSync(key, json);
+    if (storage.getItemSync(key) === json) report('Saved on return');
+  },
+  onError(action) {
+    if (action === 'write') report('Saving paused');
+    else throw new Error('Read failed');
+  },
+}, {
+  subscribe(send) { report = send; },
+});
 if (__DEV__ && module.hot) module.hot.accept();
