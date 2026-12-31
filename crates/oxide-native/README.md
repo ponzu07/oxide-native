@@ -2,7 +2,7 @@
 
 Define views and state transitions in Rust. The companion JavaScript package renders the views through React Native Fabric on Android and iOS.
 
-To [create a starter app](https://github.com/ponzu07/oxide-native#create-an-app), run `npx oxide-native@0.2.24 init my-app`.
+To [create a starter app](https://github.com/ponzu07/oxide-native#create-an-app), run `npx oxide-native@0.2.26 init my-app`.
 
 Add `--template form` to try [a card form that checks each required field on blur](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs). Use `.focus_next()` to move between fields and `.on_submit(message)` to submit the form.
 
@@ -15,6 +15,8 @@ For single-line fields, use `.keyboard_type(KeyboardType::NumberPad)` to request
 Use `.test_id("card-number")` to find a control in UI tests even when its visible text or screen reader label changes. The [form template](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs) uses stable IDs for its inputs and buttons. Choose a unique ID within each screen and keep personal data out of it.
 
 In Rust tests, [`testing::find`](https://docs.rs/oxide-native/latest/oxide_native/testing/fn.find.html) looks up a control by ID. Run `npm test` in a new form project to check that the card number keeps its leading zeros through preview and editing.
+
+Use `find(&form, "card-preview")?.accessibility().disabled` to check whether the preview button is disabled. You can also check the [label, heading, checked and selected states](https://docs.rs/oxide-native/latest/oxide_native/testing/struct.Accessibility.html). Test spoken output with a screen reader on the device.
 
 Call `.disabled(true)` to keep an input’s value visible and prevent editing. `.focus_next()` skips disabled fields.
 
@@ -41,8 +43,8 @@ Display a [registered image](https://github.com/ponzu07/oxide-native#display-an-
 Install matching versions of this crate and the [npm package](https://www.npmjs.com/package/oxide-native) in your Expo app.
 
 ```sh
-cargo add oxide-native@=0.2.24
-npm install --save-exact oxide-native@0.2.24
+cargo add oxide-native@=0.2.26
+npm install --save-exact oxide-native@0.2.26
 ```
 
 See the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) or try the [counter](https://github.com/ponzu07/oxide-native/tree/main/examples/counter) and [ToDo app](https://github.com/ponzu07/oxide-native/tree/main/examples/todo).

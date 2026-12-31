@@ -12,13 +12,13 @@ concurrency:
 
 jobs:
   simulator:
-    name: simulator (notes)
+    name: simulator (form)
     runs-on: macos-26
     timeout-minutes: 95
     strategy:
       matrix:
         include:
-          - example: notes
+          - example: form
             second: ''
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
@@ -40,45 +40,51 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios,wasm32-unknown-unknown
-          version=0.2.24
+          version=0.2.26
           candidate="$RUNNER_TEMP/oxide-native-$version"
           nice -n 10 npm pack --workspace packages/oxide-native --ignore-scripts --pack-destination "$RUNNER_TEMP"
           nice -n 10 cargo package --locked --no-verify -p oxide-native
           tar -xzf "target/package/oxide-native-$version.crate" -C "$RUNNER_TEMP"
           tar -xzf "$candidate.tgz" -C "$RUNNER_TEMP"
           ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
-          mkdir -p target/ios/spacing target/second
+          mkdir -p target/ios/spacing
           cli="$RUNNER_TEMP/package/scripts/cli.js"
-          nice -n 10 node "$cli" init target/OxideNotes --template notes --name "読書 / Library 📚" --app-id jp.example.library
-          nice -n 10 node "$cli" init target/second/OxideNotes --template notes --name "書庫 / Library 📚" --app-id jp.example.library
-          for f in package.json Cargo.toml index.js src/lib.rs;do
-            cmp "target/OxideNotes/$f" "target/second/OxideNotes/$f"
-          done
-          grep -Fq 'jp.example.library.note.v1' target/OxideNotes/index.js
-          cp target/OxideNotes/app.json target/ios/spacing/original.json
-          cp target/second/OxideNotes/app.json target/ios/spacing/update.json
-          cd target/OxideNotes
+          cp apps/catima/assets/icon.png "$RUNNER_TEMP/会員 カード.png"
+          nice -n 10 node "$cli" init target/OxideForm --template form --icon "$RUNNER_TEMP/会員 カード.png" --app-id jp.example.borrow
+          cmp apps/catima/assets/icon.png target/OxideForm/assets/icon.png
+          cp target/OxideForm/app.json target/ios/spacing/form.json
+          cd target/OxideForm
+          nice -n 10 node <<'JS'
+          const fs = require('node:fs');
+          const assert = require('node:assert/strict');
+          const file = 'src/lib.rs';
+          const initial = fs.readFileSync(file,'utf8');
+          const trial = initial.replace('"Card number",\n                    "Number, e.g. 0012-AB",','"　 ",\n                    "Card number",');
+          assert.notEqual(trial,initial);
+          fs.writeFileSync(file,trial);
+          JS
+          cp src/lib.rs ../ios/spacing/form.rs
           nice -n 10 cargo add --path "$candidate"
           nice -n 10 npm install --save-exact --ignore-scripts --no-audit --no-fund "$candidate.tgz"
           test "$(node_modules/.bin/oxide-native --version)" = "$version"
           nice -n 10 cargo tree --locked -p oxide-native | grep -F "oxide-native v$version ($candidate)"
           nice -n 10 node_modules/.bin/oxide-native doctor --platform ios
-      - name: Test notes in Expo Go
+          nice -n 10 npm test
+      - name: Test form in Expo Go
         timeout-minutes: 25
         run: |
           result=0
-          OXIDE_LABEL_STAGE=expo nice -n 10 bash scripts/test-ios.sh notes expo-go || result=$?
-          if test -d target/ios/notes-preview; then mv target/ios/notes-preview target/ios/spacing/expo; fi
+          nice -n 10 bash scripts/test-ios.sh form expo-go || result=$?
+          if test -d target/ios/form-preview; then mv target/ios/form-preview target/ios/spacing/expo; fi
           exit "$result"
-      - name: Build and test notes for release
+      - name: Build and test form for release
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
-        timeout-minutes: 55
+        timeout-minutes: 40
         run: |
-          for phase in original update;do
-            cp "target/ios/spacing/$phase.json" target/OxideNotes/app.json
-            OXIDE_LABEL_STAGE="$phase" nice -n 10 bash scripts/test-ios.sh notes release
-            mv target/ios/notes-preview "target/ios/spacing/$phase"
-          done
+          result=0
+          nice -n 10 bash scripts/test-ios.sh form release || result=$?
+          if test -d target/ios/form-preview; then mv target/ios/form-preview target/ios/spacing/release; fi
+          exit "$result"
       - name: Save iPhone screenshots
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
