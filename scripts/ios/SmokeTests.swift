@@ -71,8 +71,11 @@ final class SmokeTests: XCTestCase {
             print("ACCESSORY_BUTTON",step,next.exists,done.exists,focus("Number").exists,member.value as? String ?? "")
             attachScreenshot()
         }
+        attachScreenshot()
+        print("UNLOCKED_WIDTH",member.frame.width)
+        XCTAssertEqual(member.frame.width, app.frame.width - 36.0, accuracy: 1.0)
         member.tap()
-        if !focus("Number").waitForExistence(timeout: 6) { member.tap() }
+        if !focus("Number").waitForExistence(timeout: 6) { member.coordinate(withNormalizedOffset: CGVector(dx:0.2,dy:0.5)).tap() }
         XCTAssertTrue(focus("Number").waitForExistence(timeout: 10),app.debugDescription)
         member.typeText("00012")
         expectValue("00012",in:member)
@@ -91,9 +94,16 @@ final class SmokeTests: XCTestCase {
         inspect("unlocked")
         XCTAssertTrue(next.wait(for: \.isHittable,toEqual:true,timeout:10),app.debugDescription)
         next.tap()
-        XCTAssertTrue(focus("Mail").waitForExistence(timeout:10),app.debugDescription)
-        app.typeText("a@b.com")
-        expectValue("a@b.com",in:focus("Mail"))
+        find("Mail active")
+        let mail = app.textViews.element(boundBy: 1)
+        let keys = app.keyboards.keys
+        print("MAIL_HAS_FOCUS", focus("Mail").exists)
+        for key in ["a","@","b",".","c","o","m"] {
+            XCTAssertTrue(keys[key].waitForExistence(timeout: 6), app.debugDescription)
+            keys[key].tap()
+        }
+        expectValue("a@b.com",in:mail)
+        print("MAIL_TYPED", mail.value as? String ?? "<empty>")
         expectValue("000123",in:member)
         attachScreenshot()
         print("ACCESSORY_RESULT",lockTitle)

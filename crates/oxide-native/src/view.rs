@@ -938,6 +938,7 @@ impl<M> View<M> {
     }
 
     /// 配置方向と直交する方向に子要素を伸ばす。
+    /// 最上位の列に指定すると、列自体も画面の幅まで伸ばす。
     pub fn stretch(mut self) -> Self {
         self.0[0].style.extra.align = Align::Stretch;
         self
