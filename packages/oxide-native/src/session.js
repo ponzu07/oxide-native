@@ -4,7 +4,11 @@ const {UP, CHANGE, SUBMIT, END_REACHED, FOCUS, REMOUNT, BACK, HANDLED, SKIP_STOR
 const updates = new Set([UP, CHANGE, SUBMIT, END_REACHED, BACK, FOCUS]);
 const unreadable = Symbol();
 
-exports.createSession = function createSession(app, storage, render, onCommand) {
+function notifyWrite(storage, error) {
+  storage.onError('write', error);
+}
+
+exports.createSession = function createSession(app, storage, render, onCommand, onWriteError = notifyWrite) {
   let source;
   let sourceKey;
   let last;
@@ -12,6 +16,7 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
   let attempted;
   let writable = false;
   let retryAfter = null;
+  let dismissWriteError;
 
   function read(notify = true) {
     if (!storage) return null;
@@ -62,6 +67,7 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
     pending = attempted = undefined;
     writable = !!storage && data !== unreadable;
     retryAfter = null;
+    dismissWriteError = undefined;
     let initial;
     if (writable && data !== null) {
       try {
@@ -106,8 +112,12 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
       pending = attempted = undefined;
       last = json;
       retryAfter = null;
+      dismissWriteError?.();
+      dismissWriteError = undefined;
     } catch (error) {
-      if (retryAfter !== 'write' && retryAfter !== 'encode') storage.onError('write', error);
+      if (retryAfter !== 'write' && retryAfter !== 'encode') {
+        dismissWriteError = onWriteError(storage, error);
+      }
       retryAfter = json ? 'write' : 'encode';
     }
   }
@@ -163,7 +173,7 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
       // JavaScriptだけを変更すると同じRustの状態を使う。別の保存先を開く前に下書きも含めて退避する。
       const snapshot = next.memory && next.memory === app.memory ? app.save() : undefined;
       if (snapshot && !snapshot.length) return false;
-      const before = {app, storage, source, sourceKey, last, pending, attempted, writable, retryAfter};
+      const before = {app, storage, source, sourceKey, last, pending, attempted, writable, retryAfter, dismissWriteError};
       app = next;
       storage = nextStorage;
       let ready = false;
@@ -172,7 +182,7 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
         if (!ready) return false;
       } finally {
         if (!ready) {
-          ({app, storage, source, sourceKey, last, pending, attempted, writable, retryAfter} = before);
+          ({app, storage, source, sourceKey, last, pending, attempted, writable, retryAfter, dismissWriteError} = before);
           if (snapshot) app.restore(snapshot);
         }
       }

@@ -7,7 +7,7 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 Start in a new or empty directory with Node.js, npm and rustup installed.
 
 ```sh
-npx oxide-native@0.2.22 init my-app
+npx oxide-native@0.2.24 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -15,6 +15,8 @@ npm start
 ```
 
 Open the QR code in Expo Go and edit `src/lib.rs`.
+
+Use `npx oxide-native@0.2.24 init my-app --name "Reading List 📚" --template notes` to set the display name. Changing the name leaves the package names, app ID and storage key untouched.
 
 Add `--app-id org.example.notes` to `init` to set the Android application ID and iOS bundle ID. Use at least two dot-separated names. Start each with an ASCII letter and use only ASCII letters and digits. The notes and todo templates also use this ID for storage. If you omit the flag, replace both example identifiers in `app.json` before distribution.
 
@@ -36,7 +38,7 @@ Use `.auto_focus(editing)` to start typing when a field appears with `editing` s
 
 Use `.on_focus_change(Msg::Focus)` to receive `true` when a field gains focus and `false` when it loses focus. To [check required fields on blur](https://github.com/ponzu07/oxide-native/blob/main/scripts/fixtures/focus.rs), keep the value from each edit. Removing or disabling the field can skip the blur event.
 
-For a card form that checks required fields as you move through them, use `npx oxide-native@0.2.22 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
+For a card form that checks required fields as you move through them, use `npx oxide-native@0.2.24 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
 
 Use `--template notes` for a [multiline editor](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.rs) that saves the title and body on the device with [Expo SQLite](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.js).
 
@@ -57,8 +59,8 @@ Use `text("30 pt").accessibility_label("30 points")` to set a spoken label. The 
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.22
-cargo add oxide-native@=0.2.22
+npm install --save-exact oxide-native@0.2.24
+cargo add oxide-native@=0.2.24
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.
@@ -120,7 +122,7 @@ Pass a [synchronous storage adapter](https://github.com/ponzu07/oxide-native/blo
 - `read()` returns a JSON string or `null` for a new installation.
 - `write(json)` runs when the selected data changes. Throw if the write fails.
 - Set `saveOnEdit: true` to compare the selected data on every text change, including edits that return `Update::Draft` or `Update::ViewOnly`. Include the draft in the data selected by Rust.
-- `onError(action, error)` receives `'read'` or `'write'`. A failed read at startup disables writes to protect existing data. Failed writes are retried on the next input, tap or move to the background.
+- `onError(action, error)` receives `'read'` or `'write'`. A failed read at startup disables writes to protect existing data. The app retries failed writes on the next input or tap and when you leave or return to the app.
 
 Set `key` to the storage identifier your callbacks use. Change it when you switch accounts or storage locations. Hot reload and screen recreation keep drafts when the key and saved contents match. If the saved data has changed, the app loads it from storage.
 
@@ -128,7 +130,7 @@ If the same key temporarily becomes unreadable, the app keeps the current screen
 
 If a hot reload cannot restore unsaved edits, the current screen stays active. Save the changes and reload your code again.
 
-Use `showStorageError(title, message)` from `oxide-native` in `onError` to notify the user. If the app is in the background, only the latest alert appears on return, even after hot reload.
+Use `showStorageError(title, message)` from `oxide-native` in `onError` to notify the user. If the app is in the background, only the latest alert appears on return, even after hot reload. If the retry succeeds, the pending write alert is dismissed.
 
 TypeScript declarations for `register`, `showStorageError`, `Storage` and `GeneratedApp` are included.
 

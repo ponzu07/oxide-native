@@ -72,6 +72,7 @@ scheme.test_action.should_use_launch_scheme_args_env = false
 scheme.test_action.environment_variables = Xcodeproj::XCScheme::EnvironmentVariables.new([
   {key: 'OXIDE_BUNDLE_ID', value: bundle},
   {key: 'OXIDE_EXAMPLE', value: example},
+  {key: 'OXIDE_LABEL_STAGE', value: ENV.fetch('OXIDE_LABEL_STAGE')},
   {key: 'OXIDE_IOS_SCREENSHOTS', value: ENV.fetch('OXIDE_IOS_SCREENSHOTS', '1')},
   {key: 'OXIDE_TEST_CSV', value: ENV.fetch('OXIDE_TEST_CSV', '')},
   {key: 'OXIDE_RETRY_CSV', value: ENV.fetch('OXIDE_RETRY_CSV', '')},

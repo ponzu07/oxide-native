@@ -17,13 +17,16 @@ const reserved = new Set(`
   typeof val var void volatile when while
 `.trim().split(/\s+/));
 
-exports.init = function init(destination, example = 'counter', appId) {
+exports.init = function init(destination, example = 'counter', appId, displayName) {
   if (!['counter', 'form', 'notes', 'todo'].includes(example)) {
     throw new Error('Choose --template counter, --template form, --template notes or --template todo.');
   }
   if (appId !== undefined && (appId.length > 223 || !/^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)+$/.test(appId) ||
       appId.split('.').some(part => reserved.has(part)))) {
     throw new Error('Use --app-id org.example.demo with at most 223 characters and two or more dot-separated names. Start each with a letter, use ASCII letters and digits, and avoid Java and Kotlin keywords.');
+  }
+  if (displayName !== undefined && (!displayName.trim() || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(displayName))) {
+    throw new Error('Use --name with a nonempty app name on a single line.');
   }
   const dir = resolve(destination);
   const existing = lstatSync(dir, {throwIfNoEntry: false});
@@ -62,7 +65,7 @@ exports.init = function init(destination, example = 'counter', appId) {
     }),
     'app.json': json({
       expo: {
-        name, slug, version: '0.1.0',
+        name: displayName?.normalize('NFC') ?? name, slug, version: '0.1.0',
         ios: {bundleIdentifier: identifier},
         android: {package: identifier},
         plugins: ['oxide-native'],
