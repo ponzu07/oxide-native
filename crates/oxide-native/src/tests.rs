@@ -1947,3 +1947,55 @@ fn marking_a_control_as_a_heading_preserves_its_action() {
     assert_eq!(out, [1., 4., 1., 0., 0., 16., 1., 65.]);
     assert_eq!(control.message(1), Some(&7));
 }
+
+#[test]
+fn keyboard_choice_is_independent_of_input_value_and_length() {
+    use KeyboardType::*;
+    let mut out = Vec::new();
+    let make = |keyboard, value: &str| {
+        input(value, "番号", |s| s)
+            .keyboard_type(keyboard)
+            .map(|s| s.len())
+    };
+    for (code, keyboard) in [Default, NumberPad, DecimalPad, PhonePad, EmailAddress, Url]
+        .into_iter()
+        .enumerate()
+    {
+        let view = make(keyboard, "00012");
+        view.encode(None, &mut out);
+        assert_eq!(&out[..2], &[1., 7680. * code as f64 + 5.]);
+        make(keyboard, "000123").encode(Some(&view), &mut out);
+        assert_eq!(&out[..3], &[3., 1., 6.]);
+        if keyboard != Default {
+            make(keyboard, "00012")
+                .keyboard_type(Default)
+                .encode(Some(&view), &mut out);
+            assert_eq!(&out[..2], &[1., 5.]);
+        }
+    }
+    identifier_input("001", "番号", "例", |_| true)
+        .disable_fullscreen_input()
+        .focus_next()
+        .keyboard_type(NumberPad)
+        .max_length(6)
+        .auto_focus(true)
+        .on_focus_change(|active| active)
+        .encode(None, &mut out);
+    assert_eq!(out[1], 7680. + 3840. + 1920. + 960. + 240. + 40. + 7.);
+    assert_eq!(out.last(), Some(&6.));
+    search_input("", "連絡先", |s| s)
+        .keyboard_type(EmailAddress)
+        .disabled(true)
+        .encode(None, &mut out);
+    assert_eq!(out[1], 4. * 7680. + 120. + 240. + 65.);
+    let area = text_area("", "メモ", |s| s);
+    text_area("", "メモ", |s| s)
+        .keyboard_type(PhonePad)
+        .encode(Some(&area), &mut out);
+    assert!(out.is_empty());
+    let label: View<()> = text("金額");
+    text("金額")
+        .keyboard_type(DecimalPad)
+        .encode(Some(&label), &mut out);
+    assert!(out.is_empty());
+}

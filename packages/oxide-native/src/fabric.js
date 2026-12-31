@@ -22,6 +22,8 @@ const LIMITED_BUTTON = 66;
 const SINGLE_TEXT = 67;
 const SINGLE_BUTTON = 68;
 const NAMED_TEXT = 69;
+const KEYBOARD_STEP = 7680;
+const keyboards = [null, 'number-pad', 'decimal-pad', 'phone-pad', 'email-address', 'url'];
 const LIMITED_INPUT = 3840;
 const AUTO_FOCUS = 1920;
 const FOCUS_INPUT = 960;
@@ -195,7 +197,9 @@ function readStyle(input, extended, split) {
 function readHeader(input) {
   // 決定キーと末尾へのスクロールは、操作を登録した要素だけが通知する。
   // 0から59までは従来の種類と装飾、決定キーの組み合わせ。
-  const encodedTag = input.number();
+  const tagWithKeyboard = input.number();
+  const keyboard = Math.floor(tagWithKeyboard / KEYBOARD_STEP);
+  const encodedTag = tagWithKeyboard - keyboard * KEYBOARD_STEP;
   const limited = encodedTag >= LIMITED_INPUT;
   const tagWithAutoFocus = limited ? encodedTag - LIMITED_INPUT : encodedTag;
   const autoFocus = tagWithAutoFocus >= AUTO_FOCUS;
@@ -217,12 +221,14 @@ function readHeader(input) {
   const kind = base + (extended ? code - 10 : code);
   const invalidAction = (advance || (action && kind !== 6)) && !isInput(kind);
   const invalidDisabled = disabled && (advance || action || !isInput(kind));
-  if (invalidAction || invalidDisabled || ((inline || limited) && !isInput(kind)) ||
+  const invalidKeyboard = keyboard < 0 || keyboard >= keyboards.length ||
+    (keyboard !== 0 && (kind === TEXT_AREA || !isInput(kind)));
+  if (invalidKeyboard || invalidAction || invalidDisabled || ((inline || limited) && !isInput(kind)) ||
       ((watchFocus || autoFocus) && (disabled || !isInput(kind)))) throw new Error('Unknown oxide-native view');
   const id = input.number();
   const style = readStyle(input, extended, split);
   if (id === 1 && (style.layout.flex || kind === 6)) style.layout.alignSelf = 'stretch';
-  return {kind, id, action, inline, advance, disabled, extended, style, watchFocus, autoFocus, limited};
+  return {kind, id, action, inline, advance, disabled, extended, style, watchFocus, autoFocus, limited, keyboardType: keyboards[keyboard]};
 }
 
 function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, platform = 'android', resolveImage) {
@@ -769,6 +775,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         const value = input.string();
         const placeholder = input.string();
         const identifier = kind === IDENTIFIER;
+        const {keyboardType} = header;
         const area = kind === TEXT_AREA;
         const search = kind === SEARCH;
         const accessibilityLabel = kind === INPUT ? placeholder : input.string();
@@ -784,19 +791,20 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           ...(!ios && {underlineColorAndroid: 0, focusable: !header.disabled}),
           ...(!ios && header.inline && {disableFullscreenUI: true}),
           ...((ios || kind !== INPUT) && {accessibilityLabel}),
-          ...((ios || identifier || search) && {autoCapitalize: 'none'}),
-          ...(identifier && {autoCorrect: false}),
+          ...((ios || identifier || search || keyboardType) && {autoCapitalize: 'none'}),
+          ...((identifier || keyboardType) && {autoCorrect: false}),
           ...(area && {
             submitBehavior: 'newline',
             ...(ios ? {scrollEnabled: true, smartInsertDelete: false} : {textAlignVertical: 'top'}),
             maxHeight: 196,
           }),
           ...(submit && {onSubmitEditing: true}),
-          ...((submit || search) && {returnKeyType: search ? 'search' : 'done'}),
+          ...((submit || search || (ios && keyboardType)) && {returnKeyType: search ? 'search' : 'done'}),
           // iOSの1行入力も連続入力で文字が抜けないようにUITextViewで受け、改行キーで確定する。
           ...((submit || search || (ios && !area)) && {submitBehavior: 'blurAndSubmit'}),
-          ...(ios && identifier && {
-            keyboardType: 'numbers-and-punctuation',
+          ...(keyboardType && {keyboardType}),
+          ...(ios && (identifier || keyboardType) && {
+            keyboardType: keyboardType || 'numbers-and-punctuation',
             spellCheck: false,
             smartInsertDelete: false,
           }),

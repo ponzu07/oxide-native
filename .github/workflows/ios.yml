@@ -41,7 +41,7 @@ jobs:
           test "$(uname -m)" = arm64
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios,wasm32-unknown-unknown
           nice -n 10 npm ci
-          test "$(node_modules/.bin/oxide-native --version)" = 0.2.20
+          test "$(node_modules/.bin/oxide-native --version)" = 0.2.21
           ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
           mkdir -p target/ios/spacing
       - name: Test todo in Expo Go

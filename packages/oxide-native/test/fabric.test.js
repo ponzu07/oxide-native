@@ -88,7 +88,7 @@ for (const platform of ['android', 'ios']) {
     assert.equal(other.handle, memo.handle);
     assert.deepEqual(commands, []);
     assert.deepEqual(events, [[2, 14, 1, 0], [2, 14, 0, 0]]);
-    for (const bad of [1921, 2045, 3005, 7685]) {
+    for (const bad of [1921, 2045, 3005, 46085]) {
       assert.throws(() => render([1, bad, 1, 0, 0, 16, 0, 0]), /Unknown oxide-native view/);
     }
   });
@@ -2123,5 +2123,62 @@ for (const platform of ['android', 'ios']) {
     }
     assert.throws(() => draw(3, 8), /Unknown oxide-native view/);
     assert.throws(() => render([1, 3845, 1, 0, 0, 16, 0, 0]), /Incomplete oxide-native changes/);
+  });
+}
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で入力の用途に合わせてキーボードを選び、上限と確定キーの指定を保つ', () => {
+    const {render, frames, fabric, commands} = sample(platform);
+    const keyboards = ['number-pad', 'decimal-pad', 'phone-pad', 'email-address', 'url'];
+    const fields = keyboards.flatMap((_, i) => [
+      (i + 1) * 7680 + 3840 + 40 + 9, i + 2, 0, 0, 16,
+      ...string(''), ...string('例'), ...string('入力' + i), 15,
+    ]);
+    render([1, 1, 1, 0, 0, 16, keyboards.length, ...fields]);
+    const nodes = frames.at(-1).children[0].children;
+    assert.deepEqual(nodes.map(item => item.props.keyboardType), keyboards);
+    for (const [i, node] of nodes.entries()) {
+      assert.equal(node.props.accessibilityLabel, '入力' + i);
+      assert.equal(node.props.autoCapitalize, 'none');
+      assert.equal(node.props.autoCorrect, false);
+      assert.equal(node.props.maxLength, 15);
+      if (i + 1 < nodes.length) {
+        assert.equal(node.props.returnKeyType, 'next');
+        assert.equal(node.props.submitBehavior, 'submit');
+      }
+    }
+    fabric.emit(nodes[0].handle, 'topFocus', {});
+    fabric.emit(nodes[0].handle, 'topSubmitEditing', {text: '', eventCount: 0});
+    assert.ok(commands.some(([, command]) => command === 'focus'));
+  });
+
+  test(platform + 'で番号の先頭の0を残してキーボードを変更し、元に戻せる', () => {
+    const {render, frames, fabric, events} = sample(platform);
+    function draw(choice) {
+      render([1, choice * 7680 + 7, 1, 0, 0, 16, ...string('00012'), ...string('例'), ...string('会員番号')]);
+      return frames.at(-1).children[0];
+    }
+    const original = draw(0);
+    const digits = draw(1);
+    assert.equal(digits.props.keyboardType, 'number-pad');
+    if (platform === 'ios') assert.equal(digits.props.returnKeyType, 'done');
+    assert.equal(digits.handle.value, '00012');
+    assert.equal(draw(1).handle, digits.handle);
+    const plain = draw(0);
+    assert.equal(plain.props.keyboardType ?? null, original.props.keyboardType ?? null);
+    assert.equal(plain.handle.value, '00012');
+    if (digits.handle !== plain.handle) {
+      fabric.emit(digits.handle, 'topChange', {text: 'stale', eventCount: 1});
+      assert.equal(events.length, 0);
+    }
+    fabric.emit(plain.handle, 'topChange', {text: '000123', eventCount: 1});
+    assert.equal(plain.handle.value, '000123');
+  });
+
+  test(platform + 'で不明なキーボードや複数行とボタンへの指定は受け付けない', () => {
+    const {render} = sample(platform);
+    for (const tag of [6 * 7680 + 5, 7680 + 60, 7680 + 4, 7680 + 1]) {
+      assert.throws(() => render([1, tag, 1, 0, 0, 16, 0, 0]), /Unknown oxide-native view/);
+    }
   });
 }

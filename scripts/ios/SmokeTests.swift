@@ -59,75 +59,66 @@ final class SmokeTests: XCTestCase {
         }
 
         try launch()
-        find("Membership", timeout: 120)
-        let first = app.textViews.element(boundBy: 0)
-        let number = app.textViews.element(boundBy: 1)
-        let focused = app.textViews.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
-        func aim(_ field: XCUIElement) {
-            XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
-            field.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-            if !focused.waitForExistence(timeout: 5) {
-                field.tap()
-                XCTAssertTrue(focused.waitForExistence(timeout: 10), app.debugDescription)
+        find("Contact", timeout: 120)
+        let names = ["Member", "Amount", "Phone", "Mail", "Site"]
+        let values = ["000123", "4.25", "08012345678", "a@b.com", "https://a.jp"]
+        func focused(_ name: String) -> XCUIElement {
+            let wanted = NSPredicate(format: "label BEGINSWITH %@ AND hasKeyboardFocus == 1",name)
+            return app.textViews.matching(wanted).firstMatch
+        }
+        func select(_ index: Int) {
+            let item = app.textViews.element(boundBy: index)
+            XCTAssertTrue(item.waitForExistence(timeout: 10), app.debugDescription)
+            item.tap()
+            if !focused(names[index]).waitForExistence(timeout: 6) {
+                item.tap()
+                XCTAssertTrue(focused(names[index]).waitForExistence(timeout: 10), app.debugDescription)
             }
         }
-        func check(_ step: String, _ text: String, _ field: XCUIElement) {
-            print("CHECK_LIMIT", step, field.value as? String ?? "<empty>")
-            expectValue(text, in: field)
-            print("LIMIT_VALUE", step, text, text.utf16.count)
+        func inspect(_ index: Int, _ step: String) {
+            let keys = app.keyboards.keys.allElementsBoundByIndex.map { $0.label }
+            print("PAD_KEYS",step,names[index],keys)
             attachScreenshot()
         }
-        func action(_ name: String) {
-            let button = find(name)
-            if !button.isHittable { app.swipeUp() }
-            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
-            button.tap()
+        func verify(_ step: String) {
+            for (i, name) in names.enumerated() {
+                let item = app.textViews.element(boundBy:i)
+                expectValue(values[i],in:item)
+                print("PAD_VALUE",step,name,item.value as? String ?? "")
+            }
         }
+        let next = app.buttons.matching(NSPredicate(format:"label IN %@",["Next","次へ"])).firstMatch
+        select(0)
+        for (index,name) in names.enumerated() {
+            let field = focused(name)
+            XCTAssertTrue(field.waitForExistence(timeout: 12), app.debugDescription)
+            field.typeText(index == 0 ? "000123456" : values[index])
+            expectValue(values[index],in:field)
+            inspect(index,"start")
+            if index < 3 {
+                XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 10),app.debugDescription)
+                next.tap()
+            } else {
+                field.typeText("\n")
+            }
+        }
+        XCTAssertTrue(app.keyboards.firstMatch.wait(for: \.exists, toEqual: false, timeout: 10),app.debugDescription)
+        verify("start")
+        find("Switch").tap()
+        find("Undo")
+        verify("changed")
+        select(0)
+        inspect(0,"changed")
+        next.tap()
+        XCTAssertTrue(focused("Amount").waitForExistence(timeout: 10),app.debugDescription)
+        inspect(1,"changed")
+        let undo = find("Undo")
+        if !undo.isHittable { app.swipeUp() }
+        XCTAssertTrue(undo.wait(for: \.isHittable, toEqual: true, timeout: 10),app.debugDescription)
+        undo.tap()
+        find("Switch")
+        verify("restored")
         attachScreenshot()
-        copyText(startingWith: "東京📚本店")
-        print("COPIED_LIMIT")
-        aim(first)
-        first.tap()
-        let paste = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label IN %@", ["Paste", "ペースト"])).firstMatch
-        if !paste.waitForExistence(timeout: 5) { first.press(forDuration: 1) }
-        XCTAssertTrue(paste.waitForExistence(timeout: 10), app.debugDescription)
-        paste.tap()
-        check("paste", "東京📚本店A", first)
-        first.typeText("12")
-        check("full", "東京📚本店A1", first)
-        action("Lock number")
-        find("Edit number")
-        check("lowered", "東京📚本店A1", first)
-        if !first.isHittable { app.swipeDown() }
-        aim(first)
-        first.typeText("3")
-        check("stillFull", "東京📚本店A1", first)
-        let backspace = XCUIKeyboardKey.delete.rawValue
-        first.typeText(backspace + backspace)
-        check("shorter", "東京📚本店", first)
-        first.typeText(backspace + backspace)
-        check("limit", "東京📚", first)
-        first.typeText("4")
-        check("oneMore", "東京📚", first)
-        action("Edit number")
-        find("Lock number")
-        if !first.isHittable { app.swipeDown() }
-        aim(first)
-        first.typeText("12345")
-        check("longer", "東京📚1234", first)
-        aim(number)
-        number.typeText("00012345")
-        check("zeros", "000123", number)
-        action("Lock number")
-        find("Edit number")
-        action("Saved name")
-        check("restore", "東京📚駅前図書館", first)
-        action("Clear name")
-        if !first.isHittable { app.swipeDown() }
-        aim(first)
-        first.typeText("00123")
-        check("afterClear", "0012", first)
-        print("LIMIT_DONE", expoGo ? "expo" : "release")
+        print("PAD_DONE", expoGo ? "expo" : "release")
     }
 }
