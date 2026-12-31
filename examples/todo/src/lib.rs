@@ -1,58 +1,48 @@
 use oxide_native::prelude::*;
 use serde::{Deserialize, Serialize};
 
-const NAMES: [&str; 11] = [
-    "Family", "Given", "Company", "Country", "State", "City",
-    "Street", "Floor", "Apartment", "Delivery", "Memo",
-];
-
 #[derive(Default, Serialize, Deserialize)]
 struct State {
-    values: [String; 11],
-    first: bool,
+    member: String,
+    mail: String,
+    locked: bool,
 }
 
 #[derive(Clone)]
 enum Msg {
-    Value(usize, String),
-    First,
+    Member(String),
+    Mail(String),
+    Lock,
 }
 
-fn update(state: &mut State, msg: Msg) -> Update {
+fn update(s: &mut State, msg: Msg) -> Update {
     match msg {
-        Msg::Value(index, value) => {
-            state.values[index] = value;
-            Update::Draft
-        }
-        Msg::First => {
-            state.first = true;
-            Update::Render
+        Msg::Member(value) => s.member = value,
+        Msg::Mail(value) => s.mail = value,
+        Msg::Lock => {
+            s.locked = !s.locked;
+            return Update::Render;
         }
     }
+    Update::Draft
 }
 
 fn view(s: &State) -> View<Msg> {
-    scroll(NAMES.iter().enumerate().map(|(index, name)| {
-        let field = input(&s.values[index], name, move |v| Msg::Value(index, v))
-            .accessibility_label(name)
-            .auto_focus(index == 0 && s.first)
-            .max_length(24)
-            .disabled(index == 7);
-        let field = if index + 1 == NAMES.len() {
-            field.on_submit(Msg::First)
-        } else {
-            field.focus_next()
-        };
-        col([text(format!("Entry {} / 11", index + 1)).bold(), field])
-            .key(index as u32 + 1)
-            .stretch()
-            .gap(10.)
-            .padding(10.)
-    }))
-    .scroll_key(7)
+    col([
+        text("Badge").bold(),
+        identifier_input(&s.member, "Number", "000123", Msg::Member)
+            .keyboard_type(KeyboardType::NumberPad)
+            .max_length(6)
+            .focus_next(),
+        input(&s.mail, "Mail", Msg::Mail)
+            .accessibility_label("Mail")
+            .keyboard_type(KeyboardType::EmailAddress)
+            .disabled(s.locked),
+        button(if s.locked { "Unlock" } else { "Lock" }, Msg::Lock),
+    ])
     .stretch()
-    .padding(18.)
     .gap(14.)
+    .padding(18.)
 }
 
 oxide_native::app!(State, update, view);

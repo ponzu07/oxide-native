@@ -59,42 +59,45 @@ final class SmokeTests: XCTestCase {
         }
 
         try launch()
-        find("Entry 1 / 11", timeout: 120)
-        let names = ["Family","Given","Company","Country","State","City","Street","Apartment","Delivery","Memo"]
-        func focused(_ name: String) -> XCUIElement {
-            let wanted = NSPredicate(format: "label BEGINSWITH %@ AND hasKeyboardFocus == 1",name)
-            return app.textViews.matching(wanted).firstMatch
+        find("Badge",timeout:120)
+        let member = app.textViews.element(boundBy:0)
+        let next = app.buttons.matching(NSPredicate(format:"label IN %@",["Next","次へ"])).firstMatch
+        let done = app.buttons.matching(NSPredicate(format:"label IN %@",["Done","完了"])).firstMatch
+        func focus(_ name: String) -> XCUIElement {
+            app.textViews.matching(NSPredicate(format:"label BEGINSWITH %@ AND hasKeyboardFocus == 1",name)).firstMatch
         }
-        let first = app.textViews.firstMatch
-        first.tap()
-        if !focused(names[0]).waitForExistence(timeout: 5) { first.tap() }
-        let keyboard = app.keyboards.firstMatch
-        let scroller = app.scrollViews.firstMatch
-        var hidden: [String] = []
-        for (i, name) in (names + [names[0]]).enumerated() {
-            let field = focused(name)
-            XCTAssertTrue(field.waitForExistence(timeout: 12), "Missing focused field \(name)\n\(app.debugDescription)")
-            XCTAssertTrue(keyboard.waitForExistence(timeout: 6),app.debugDescription)
-            Thread.sleep(forTimeInterval: 0.8)
-            let rect = field.frame
-            let area = scroller.exists ? scroller.frame : app.frame
-            let bottom = min(keyboard.frame.minY, area.maxY)
-            let visible = rect.height > 0 && rect.minY >= area.minY - 1 && rect.maxY <= bottom + 1 && field.isHittable
-            if !visible { hidden.append(name) }
-            print("FIELD_RECT", i,name,rect.minY,rect.maxY,area.minY,bottom,keyboard.frame.height,visible)
+        func inspect(_ step: String) {
+            Thread.sleep(forTimeInterval: 0.65)
+            print("ACCESSORY_BUTTON",step,next.exists,done.exists,focus("Number").exists,member.value as? String ?? "")
             attachScreenshot()
-            if i == names.count {
-                expectValue("000",in:field)
-            } else {
-                let value = "00" + String(i)
-                app.typeText(value)
-                expectValue(value,in:field)
-                print("FIELD_VALUE",name,value)
-                app.typeText("\n")
-            }
         }
-        print("FIELD_HIDDEN",hidden)
-        XCTAssertTrue(hidden.isEmpty,"Hidden fields \(hidden)")
-        print("FIELDS_DONE",expoGo ? "expo" : "release")
+        member.tap()
+        if !focus("Number").waitForExistence(timeout: 6) { member.tap() }
+        XCTAssertTrue(focus("Number").waitForExistence(timeout: 10),app.debugDescription)
+        member.typeText("00012")
+        expectValue("00012",in:member)
+        XCTAssertTrue(next.wait(for: \.isHittable,toEqual:true,timeout:10),app.debugDescription)
+        inspect("first")
+        find("Lock").tap()
+        find("Unlock")
+        inspect("locked")
+        let lockTitle = done.exists && !next.exists && focus("Number").exists
+        if !focus("Number").exists { member.tap() }
+        member.typeText("3")
+        expectValue("000123",in:member)
+        inspect("append")
+        find("Unlock").tap()
+        find("Lock")
+        inspect("unlocked")
+        XCTAssertTrue(next.wait(for: \.isHittable,toEqual:true,timeout:10),app.debugDescription)
+        next.tap()
+        XCTAssertTrue(focus("Mail").waitForExistence(timeout:10),app.debugDescription)
+        app.typeText("a@b.com")
+        expectValue("a@b.com",in:focus("Mail"))
+        expectValue("000123",in:member)
+        attachScreenshot()
+        print("ACCESSORY_RESULT",lockTitle)
+        XCTAssertTrue(lockTitle,"Next did not change to Done")
+        print("ACCESSORY_DONE",expoGo ? "expo" : "release")
     }
 }
