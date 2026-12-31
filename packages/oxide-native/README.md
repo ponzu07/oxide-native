@@ -7,7 +7,7 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 Start in a new or empty directory with Node.js, npm and rustup installed.
 
 ```sh
-npx oxide-native@0.2.14 init my-app
+npx oxide-native@0.2.22 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -16,23 +16,49 @@ npm start
 
 Open the QR code in Expo Go and edit `src/lib.rs`.
 
-Add `--app-id org.example.notes` to `init` to set the Android application ID and iOS bundle ID. Use at least two dot-separated names. Start each with an ASCII letter and use only ASCII letters and digits. The notes template also uses this ID for storage. If you omit the flag, replace both example identifiers in `app.json` before distribution.
+Add `--app-id org.example.notes` to `init` to set the Android application ID and iOS bundle ID. Use at least two dot-separated names. Start each with an ASCII letter and use only ASCII letters and digits. The notes and todo templates also use this ID for storage. If you omit the flag, replace both example identifiers in `app.json` before distribution.
 
 Run `npm test` in the new directory to try the Rust test in `src/lib.rs`. No device or simulator is required.
 
-For a three-field form with keyboard navigation, use `npx oxide-native@0.2.14 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
+Use `search_input(&state.query, "Search", Msg::Query)` to filter as you type. It requests a Search key and keeps results visible on Android keyboards that support inline input. Add `.on_submit(Msg::Search)` to handle the key press.
+
+Use `.max_length(12)` to limit typing and pasting. Limits count UTF-16 code units, so `A📚` uses three. Existing values stay intact. Set `.max_length(0)` to remove the limit.
+
+For single-line fields, use `.keyboard_type(KeyboardType::NumberPad)` to request a numeric keypad. Other layouts include `DecimalPad`, `PhonePad`, `EmailAddress` and `Url`. For URLs, iOS shows a web address keyboard and Android uses a text keyboard with autocorrection off. Use `Default` to restore the field’s usual layout. Check the value in your app, as keyboards and pasted text vary by device.
+
+Use `.test_id("card-number")` to find a control in UI tests even when its visible text or screen reader label changes. The [form template](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs) uses stable IDs for its inputs and buttons. Choose a unique ID within each screen and keep personal data out of it.
+
+In Rust tests, [`testing::find`](https://docs.rs/oxide-native/latest/oxide_native/testing/fn.find.html) looks up a control by ID. Run `npm test` in a new form project to check that the card number keeps its leading zeros through preview and editing.
+
+Call `.disabled(true)` to keep an input’s value visible and prevent editing. `.focus_next()` skips disabled fields.
+
+Use `.auto_focus(editing)` to start typing when a field appears with `editing` set to `true` or when it changes from `false` to `true`. Further renders leave the user's selection alone. If several editable fields request focus at once, the first one wins.
+
+Use `.on_focus_change(Msg::Focus)` to receive `true` when a field gains focus and `false` when it loses focus. To [check required fields on blur](https://github.com/ponzu07/oxide-native/blob/main/scripts/fixtures/focus.rs), keep the value from each edit. Removing or disabling the field can skip the blur event.
+
+For a card form that checks required fields as you move through them, use `npx oxide-native@0.2.22 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
 
 Use `--template notes` for a [multiline editor](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.rs) that saves the title and body on the device with [Expo SQLite](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.js).
 
-In the reader, `text(&note.title).max_lines(2)` limits the heading to two lines. Long-press `text(&note.body).selectable()` to copy text.
+Use `--template todo` for a [task list](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/todo.rs). Tap Edit to rename or delete a task. You can undo the last deletion before you add or rename another task or close the app. Only saved tasks and their completion status persist on the device.
+
+In the reader, `text(&note.title).max_lines(2)` limits the heading to two lines. Long-press `text(&note.body).selectable()` to copy text. You can also limit a button label to one line with `button(title, Msg::Open).max_lines(1)`.
+
+Use `text(path).single_line(Ellipsis::Start)` to show the end of a path or `button(title, Msg::Open).single_line(Ellipsis::Middle)` to keep both ends of a label.
+
+Use `button(title, Msg::Open).padding(12.).padding_vertical(4.)` for 12 units on each side and 4 above and below. `padding_horizontal` changes just the sides. `padding` sets all four edges.
+
+Use `text("Books").heading()` for a title that screen reader users can find by heading. Set the font size and weight separately.
+
+Use `text("30 pt").accessibility_label("30 points")` to set a spoken label. The visible text and the text copied from a selectable paragraph stay `30 pt`. A blank label restores the default.
 
 ## Add to an Expo app
 
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.14
-cargo add oxide-native@=0.2.14
+npm install --save-exact oxide-native@0.2.22
+cargo add oxide-native@=0.2.22
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.
@@ -42,6 +68,8 @@ Add `"oxide-native"` to [Expo's plugins](https://github.com/ponzu07/oxide-native
 ## Check your setup
 
 Run `npx oxide-native doctor` in the app directory to check the npm and Rust versions, the Expo plugin and the WebAssembly target. The check runs offline and leaves lockfiles untouched. If Cargo cannot resolve dependencies locally, run `cargo fetch` first. Check dynamic Expo configurations manually.
+
+Add `--platform android` to check Rust targets and dependencies for arm64 and x86_64, or `--platform ios` for devices and the simulator matching your Node.js architecture.
 
 If you see a version warning, update the Rust crate and npm package to the same version. A build can succeed even when an older renderer cannot display a new input field.
 
@@ -71,7 +99,7 @@ For a large collection, pass `{images: name => photos.get(name)}`. Return a bund
 
 ## Accessible buttons
 
-The [ToDo example](https://github.com/ponzu07/oxide-native#accessible-buttons-in-a-list) shows how to give each action a distinct screen reader label and expose checkbox and selection states from Rust. Use `.disabled(true)` to prevent activation.
+The [ToDo example](https://github.com/ponzu07/oxide-native#accessible-buttons-in-a-list) shows how to give each action a distinct screen reader label and expose checkbox and selection states from Rust. Use `.disabled(true)` to prevent activation. The button dims its background and adjusts the text color for contrast.
 
 ## Hot reload
 
@@ -80,6 +108,8 @@ The [ToDo example](https://github.com/ponzu07/oxide-native#accessible-buttons-in
 If Rust reports a source error on the first build, `start` waits for changes and launches Expo after the first successful build. The `build` command and CI runs exit on the first failure.
 
 Saving a comment or undoing an edit can reuse the last two small WebAssembly builds while the server runs. If the generated JavaScript is unchanged, the CLI leaves it in place so Metro keeps the current screen.
+
+When a restored file has an older modification time, Cargo may reuse output built from a different version of that file. If the CLI detects this, it rebuilds in a temporary directory and leaves the file's timestamp unchanged.
 
 If the system runs out of file watchers, the CLI checks Rust inputs and affected Expo app directories twice a second. To reduce CPU usage, it checks dependencies in `node_modules` every 30 seconds.
 

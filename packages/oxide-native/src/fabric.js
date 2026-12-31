@@ -1,6 +1,6 @@
 'use strict';
 
-const {DOWN, MOVE, UP, CANCEL, CHANGE, SUBMIT, END_REACHED, SKIP_STORE, APPEND_ROWS, KEEP_PRESS, reader} = require('./protocol');
+const {DOWN, MOVE, UP, CANCEL, CHANGE, SUBMIT, END_REACHED, FOCUS, SKIP_STORE, APPEND_ROWS, KEEP_PRESS, reader} = require('./protocol');
 
 // Fabricの偶数タグを使い、開発用の画面が使う小さい番号を避ける。
 let nextTag = 1000000;
@@ -17,7 +17,20 @@ const PARAGRAPH = 61;
 const KEYED_COLUMN = 62;
 const KEYED_ROW = 63;
 const IMAGE = 64;
+const SEARCH = 65;
+const LIMITED_BUTTON = 66;
+const SINGLE_TEXT = 67;
+const SINGLE_BUTTON = 68;
+const NAMED_TEXT = 69;
+const KEYBOARD_STEP = 7680;
+const keyboards = [null, 'number-pad', 'decimal-pad', 'phone-pad', 'email-address', 'url'];
+const pads = new Set(['number-pad', 'decimal-pad', 'phone-pad']);
+const LIMITED_INPUT = 3840;
+const AUTO_FOCUS = 1920;
+const FOCUS_INPUT = 960;
+const AXIS_PADDING = 480;
 const INLINE_INPUT = 240;
+const DISABLED_INPUT = 120;
 
 function linear(byte) {
   const value = byte / 255;
@@ -28,8 +41,16 @@ function luminance(red, green, blue) {
   return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
 }
 
+function brightness(rgb) {
+  return luminance((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) + 0.05;
+}
+
+function contrast(rgb, background) {
+  const ink = brightness(rgb);
+  return Math.max(ink, background) / Math.min(ink, background);
+}
+
 function readableColor(dark, light) {
-  const brightness = rgb => luminance((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) + 0.05;
   const minLight = brightness(dark) * 4.5;
   const maxDark = brightness(light) / 4.5;
   return background => {
@@ -41,6 +62,7 @@ function readableColor(dark, light) {
 }
 
 const inputInk = readableColor(0xff192637, 0xfff1f5fa);
+const disabledInk = readableColor(0xff48586c, 0xffc7d4e3);
 const inputHint = readableColor(0xff5d6d7f, 0xffafbfce);
 
 function fieldBrightness(parent, color) {
@@ -71,7 +93,7 @@ function imageSources(source, previous) {
 }
 
 function isInput(kind) {
-  return kind === INPUT || kind === IDENTIFIER || kind === NAMED_INPUT || kind === TEXT_AREA;
+  return kind === INPUT || kind === IDENTIFIER || kind === NAMED_INPUT || kind === TEXT_AREA || kind === SEARCH;
 }
 
 function uniqueValues(fields) {
@@ -109,6 +131,7 @@ function matchFields(old, next) {
   const scopes = new Map();
   function scope({parent}) {
     while (parent && !keyedGroup(parent)) parent = parent.parent;
+    if (parent?.replaces) parent = parent.replaces;
     if (!scopes.has(parent)) scopes.set(parent, {before: [], after: []});
     return scopes.get(parent);
   }
@@ -147,10 +170,13 @@ function matchGroup(old, next) {
   }
 }
 
-function readStyle(input, extended) {
-  const padding = input.number();
+function readStyle(input, extended, split) {
+  const horizontal = input.number();
   const gap = input.number();
   const fontSize = input.number();
+  const padding = split
+    ? {paddingHorizontal: horizontal, paddingVertical: input.number()}
+    : {padding: horizontal};
   const grow = extended && input.number();
   const align = extended ? input.number() : 0;
   const color = extended ? input.number() : -1;
@@ -172,9 +198,27 @@ function readStyle(input, extended) {
 function readHeader(input) {
   // 決定キーと末尾へのスクロールは、操作を登録した要素だけが通知する。
   // 0から59までは従来の種類と装飾、決定キーの組み合わせ。
-  const value = input.number();
+  let tagWithKeyboard = input.number();
+  let testID;
+  if (tagWithKeyboard === 0) {
+    testID = input.string();
+    tagWithKeyboard = input.number();
+    if (!testID || !tagWithKeyboard) throw new Error('Invalid oxide-native test ID');
+  }
+  const keyboard = Math.floor(tagWithKeyboard / KEYBOARD_STEP);
+  const encodedTag = tagWithKeyboard - keyboard * KEYBOARD_STEP;
+  const limited = encodedTag >= LIMITED_INPUT;
+  const tagWithAutoFocus = limited ? encodedTag - LIMITED_INPUT : encodedTag;
+  const autoFocus = tagWithAutoFocus >= AUTO_FOCUS;
+  const tagWithFocus = autoFocus ? tagWithAutoFocus - AUTO_FOCUS : tagWithAutoFocus;
+  const watchFocus = tagWithFocus >= FOCUS_INPUT;
+  const type = watchFocus ? tagWithFocus - FOCUS_INPUT : tagWithFocus;
+  const split = type >= AXIS_PADDING;
+  const value = split ? type - AXIS_PADDING : type;
   const inline = value >= INLINE_INPUT;
-  const tag = inline ? value - INLINE_INPUT : value;
+  const raw = inline ? value - INLINE_INPUT : value;
+  const disabled = raw >= DISABLED_INPUT;
+  const tag = disabled ? raw - DISABLED_INPUT : raw;
   const base = tag >= TEXT_AREA ? TEXT_AREA : 0;
   const encoded = tag - base;
   const advance = encoded >= 40;
@@ -182,26 +226,91 @@ function readHeader(input) {
   const code = advance ? encoded - 40 : action ? encoded - 20 : encoded;
   const extended = code >= 10;
   const kind = base + (extended ? code - 10 : code);
-  if ((inline || advance || (action && kind !== 6)) && !isInput(kind)) throw new Error('Unknown oxide-native view');
+  const invalidAction = (advance || (action && kind !== 6)) && !isInput(kind);
+  const invalidDisabled = disabled && (advance || action || !isInput(kind));
+  const invalidKeyboard = keyboard < 0 || keyboard >= keyboards.length ||
+    (keyboard !== 0 && (kind === TEXT_AREA || !isInput(kind)));
+  if (invalidKeyboard || invalidAction || invalidDisabled || ((inline || limited) && !isInput(kind)) ||
+      ((watchFocus || autoFocus) && (disabled || !isInput(kind)))) throw new Error('Unknown oxide-native view');
   const id = input.number();
-  const style = readStyle(input, extended);
-  if (id === 1 && (style.layout.flex || kind === 6)) style.layout.alignSelf = 'stretch';
-  return {kind, id, action, inline, advance, extended, style};
+  const style = readStyle(input, extended, split);
+  if (testID) style.layout.testID = testID;
+  if (id === 1) {
+    // 中央に寄せた列では子を伸ばしても、入力欄の幅が短い入力例に縮む。
+    const wideColumn = (kind === 1 || kind === KEYED_COLUMN) && style.align === 2;
+    if (style.layout.flex || kind === 6 || wideColumn) style.layout.alignSelf = 'stretch';
+  }
+  return {kind, id, action, inline, advance, disabled, extended, style, watchFocus, autoFocus, limited, keyboardType: keyboards[keyboard]};
 }
 
 function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, platform = 'android', resolveImage) {
   if (!fabric) throw new Error('Fabric is unavailable. Run the app on Android or iOS.');
 
   const ios = platform === 'ios';
+  // Android版Expo Goでは、回転後にステータスバーの余白が0になることがある。
+  const insets = !ios && typeof __DEV__ !== 'undefined' && __DEV__ &&
+    require('react-native').UIManager?.hasViewManagerConfig?.('RNCSafeAreaView');
   let tree;
   let backup;
   let pointer = null;
   let maxHeight = null;
   let focused;
+  let reported;
   let moving;
+  let restoring;
+  let paste;
+
+  // Fabricから現在の画面上の位置を取得する。表示前や取り外した欄では移動しない。
+  function bounds(item) {
+    let box;
+    fabric.measure(item.node, (_x, _y, _width, height, _left, top) => {
+      if (height > 0 && Number.isFinite(top + height)) box = {top, height, bottom: top + height};
+    });
+    return box;
+  }
+
+  function revealField() {
+    const field = focused;
+    if (!ios || !field || !fabric.measure) return;
+    let list = field.parent;
+    while (list && list.kind !== 6) list = list.parent;
+    if (!list) return;
+    afterFrame(0, () => {
+      if (focused !== field || tree.inputs.get(field.id) !== field) return;
+      const box = bounds(field);
+      const area = bounds(list);
+      if (!box || !area || (box.top >= area.top && box.bottom <= area.bottom)) return;
+      if (box.top <= area.top && box.bottom >= area.bottom) return;
+      const content = bounds(list.children[0]);
+      if (!content || content.height <= area.height) return;
+      const start = box.top < area.top ? box.top : box.bottom - area.height;
+      const y = Math.max(0, Math.min(start - content.top, content.height - area.height));
+      fabric.dispatchCommand(list.node, 'scrollTo', [0, y, false]);
+    });
+  }
+
+  function reportFocus() {
+    if (reported === focused) return;
+    const previous = reported;
+    const next = reported = focused;
+    if (previous?.props.onBlur && tree.inputs.get(previous.id) === previous) {
+      dispatch(previous.id, FOCUS, 0, 0);
+    }
+    // 前の欄を離れたときの処理で、移動先が消えることがある。
+    if (next?.props.onFocus && next === focused && tree.inputs.get(next.id) === next) {
+      dispatch(next.id, FOCUS, 1, 0);
+    }
+  }
 
   function onEvent(target, type, event) {
-    if (type === 'topTouchStart') moving = undefined;
+    if (type === 'topTouchStart') {
+      paste = undefined;
+      moving = undefined;
+      if (restoring) {
+        restoring = undefined;
+        reportFocus();
+      }
+    }
     if (type === 'topScroll') {
       if (!tree.scrolls.has(target)) return;
       const offset = event.contentOffset?.y;
@@ -223,16 +332,56 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         fabric.setNativeProps(target.node, {scrollEnabled: true, onLayout: false});
         return;
       }
+      if (!target.props.editable) return;
+      if (ios && type === 'topSelectionChange') {
+        if (paste?.field !== target) return;
+        const {start, end, seen} = paste;
+        const position = event.selection?.start;
+        if (target.limit && target === focused && target.eventCount === event.eventCount &&
+            event.text === target.value && position === event.selection?.end) {
+          if (!seen && position === end) {
+            paste.seen = true;
+            return;
+          }
+          // 上限で切れた貼り付けの直後に、iOSが挿入前の位置を再通知することがある。
+          if (seen && position === start) {
+            fabric.dispatchCommand(target.node, 'setTextAndSelection', [event.eventCount, null, end, end]);
+          }
+        }
+        paste = undefined;
+        return;
+      }
+      if (ios && type === 'topKeyPress') {
+        target.keyAt = event.eventCount;
+        paste = undefined;
+        return;
+      }
       if (type === 'topFocus') {
         focused = target;
         moving = undefined;
+        revealField();
+        if (restoring && restoring.field !== target) return;
+        restoring = undefined;
+        reportFocus();
         return;
       }
-      if (type === 'topBlur' && target === focused) {
+      if (type === 'topBlur') {
+        if (target !== focused) return;
+        paste = undefined;
         focused = undefined;
-        // 並べ替え直後に編集中の欄が外れたときだけ戻す。
-        if (moving) fabric.dispatchCommand(target.node, 'focus', []);
-        moving = undefined;
+        if (moving) {
+          // 並べ替え中に一時的に入力先が外れても、同じ欄に戻れば通知しない。
+          moving = undefined;
+          const turn = restoring = {field: target};
+          afterFrame(1000, () => {
+            if (restoring !== turn) return;
+            restoring = undefined;
+            reportFocus();
+          });
+          if (!ios) fabric.dispatchCommand(target.node, 'focus', []);
+        } else if (!restoring) {
+          reportFocus();
+        }
         return;
       }
       if (!ios && type === 'topTouchEnd') {
@@ -246,15 +395,27 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       if (typeof event.text !== 'string' || event.eventCount < target.eventCount) return;
       const next = target.next;
       if (event.eventCount > target.eventCount) {
+        paste = undefined;
+        if (ios && target.limit && !submit && target === focused && target.keyAt !== target.eventCount) {
+          const end = event.selection?.end;
+          const start = end - (event.text.length - target.value.length);
+          if (start >= 0 && start < end && end <= event.text.length && end === event.selection?.start &&
+              target.value.slice(0, start) === event.text.slice(0, start) &&
+              target.value.slice(start) === event.text.slice(end)) {
+            const turn = paste = {field: target, start, end, seen: false};
+            afterFrame(0, () => { if (paste === turn) paste = undefined; });
+          }
+        }
         target.eventCount = event.eventCount;
         if (!submit || event.text !== target.value) {
           target.value = event.text;
           dispatch(target.id, CHANGE, event.text);
           // Rustが入力を整形しても、端末が整形前の文字で決定を通知することがある。
           target.unformatted = target.props.onSubmitEditing && target.value !== event.text ? event.text : undefined;
-          if (ios && tree.inputs.get(target.id) === target) {
+          if ((ios || target.limit) && tree.inputs.get(target.id) === target) {
             const patch = {};
-            if (updateInputLabel(target, patch)) {
+            const changed = updateLimit(target, patch);
+            if ((ios && updateInputLabel(target, patch)) || changed) {
               target.node = fabric.cloneNodeWithNewProps(target.node, patch);
               rebuildPath(target.parent);
               fabric.completeRoot(tree.rootTag, [tree.root.node]);
@@ -332,12 +493,22 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     return true;
   }
 
+  // 既存の値が上限より長い場合も削除できるようにし、短くなるたびに上限を戻す。
+  function updateLimit(item, patch) {
+    if (!item.limit) return false;
+    const next = Math.max(item.limit, item.value.length);
+    if (next === item.props.maxLength) return false;
+    patch.maxLength = item.props.maxLength = next;
+    return true;
+  }
+
   function setValue(item, text) {
     // 変換中の文字を書き戻すと、変換やカーソル位置が失われる。
     if (item.value === text) return false;
     item.unformatted = undefined;
     item.value = text;
     const props = {text, mostRecentEventCount: item.eventCount};
+    updateLimit(item, props);
     if (ios) updateInputLabel(item, props);
     item.node = fabric.cloneNodeWithNewProps(item.node, props);
     fabric.dispatchCommand(item.node, 'setTextAndSelection', [
@@ -367,15 +538,15 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     if (Object.keys(diff).length) item.node = fabric.cloneNodeWithNewProps(item.node, diff);
   }
 
-  function readLeaf(input, {kind, extended, style}) {
+  function readLeaf(input, {id, kind, extended, style}, parent) {
     const {padding, layout, label, align} = style;
-    const isText = kind === 3 || kind === PARAGRAPH;
-    if (!isText && kind !== 4 && kind !== ACCESSIBLE_BUTTON) throw new Error('Unknown oxide-native view');
+    const isText = kind === 3 || kind === PARAGRAPH || kind === SINGLE_TEXT || kind === NAMED_TEXT;
+    const described = kind === ACCESSIBLE_BUTTON || kind === LIMITED_BUTTON || kind === SINGLE_BUTTON;
+    if (!isText && kind !== 4 && !described) throw new Error('Unknown oxide-native view');
     const text = input.string();
     let button;
     let buttonKind;
     if (!isText) {
-      const described = kind === ACCESSIBLE_BUTTON;
       const name = described ? input.string() || text : text;
       const checked = described ? input.number() : -1;
       const selected = described ? input.number() : -1;
@@ -394,11 +565,11 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         ...(ios && {pointerEvents: 'box-only'}),
         minWidth: extended ? 44 : 64,
         minHeight: 48,
-        padding,
+        ...padding,
         borderRadius: 24,
         overflow: 'hidden',
         backgroundColor: 0xff1759be | 0,
-        ...(disabled ? {opacity: 0.45} : ios ? {onAccessibilityTap: true} : {
+        ...(disabled ? {} : ios ? {onAccessibilityTap: true} : {
           focusable: true,
           nativeForegroundAndroid: {
             type: 'RippleAndroid',
@@ -413,14 +584,42 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       ...(ios && {accessible: !button}),
       // Androidで親をbox-onlyにするとTalkBackが指の位置を拾えない。文字だけタッチの対象から外す。
       ...(!ios && button && {disabled: true}),
-      padding: button ? 0 : padding,
+      ...(button ? {padding: 0} : padding),
       color: button ? -1 : 0xff192637 | 0,
       textAlign: align === 1 ? 'left' : 'center',
       ...(!button && layout),
       ...label,
     };
-    if (kind === PARAGRAPH) {
-      if (input.number()) paragraph.selectable = true;
+    if (button?.accessibilityState.disabled) {
+      // 文字まで半透明にすると、無効なボタンの名前が読みにくくなる。
+      const fill = button.backgroundColor;
+      const alpha = Math.round((fill >>> 24) * 0.28);
+      button.backgroundColor = (alpha << 24) | (fill & 0xffffff);
+      const surface = parent ?? tree.buttons.get(id)?.parent;
+      const background = fieldBrightness(surface, button.backgroundColor);
+      const ink = label.color;
+      if ((ink >>> 24) !== 255 || contrast(ink, background) < 4.5) {
+        paragraph.color = disabledInk(background);
+      }
+    }
+    if (kind === NAMED_TEXT) {
+      paragraph.accessible = true;
+      paragraph.accessibilityLabel = input.string();
+      kind = input.number() ? SINGLE_TEXT : PARAGRAPH;
+    }
+    if (kind === PARAGRAPH || kind === SINGLE_TEXT) {
+      const flags = input.number();
+      // Androidで読み上げ名を外しても、コピーできる本文や見出しにフォーカスを移せるようにする。
+      if (flags) paragraph.accessible = true;
+      if (flags & 1) paragraph.selectable = true;
+      if (flags & 2) paragraph.accessibilityRole = 'header';
+    }
+    if (kind === SINGLE_TEXT || kind === SINGLE_BUTTON) {
+      const position = input.number();
+      if (position !== 1 && position !== 2) throw new Error('Unknown oxide-native ellipsis');
+      paragraph.numberOfLines = 1;
+      paragraph.ellipsizeMode = position === 1 ? 'head' : 'middle';
+    } else if (kind === PARAGRAPH || kind === LIMITED_BUTTON) {
       const lines = input.number();
       if (lines) Object.assign(paragraph, {numberOfLines: lines, ellipsizeMode: 'tail'});
     }
@@ -429,6 +628,10 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
 
   function build(rootTag, input, append, themed) {
     let duplicates;
+    let displaced;
+    let editableCount = 0;
+    let requested;
+    let refocus;
     const {texts, buttons, scrolls, inputs} = append ? tree : {
       texts: new Map(), buttons: new Map(), scrolls: new Set(), inputs: new Map(),
     };
@@ -439,7 +642,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         // Fabricは前に移る行を一度取り外す。追い越した行だけを作り直し、入力欄を残す。
         for (const sibling of parent.previous) {
           if (sibling === group) break;
-          if (keyedGroup(sibling) && !sibling.previous) parent.keyed.delete(sibling.key);
+          if (keyedGroup(sibling) && !sibling.previous) (displaced ??= new Set()).add(sibling);
         }
         return;
       }
@@ -482,6 +685,8 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     }
 
     function create(parent, name, props, kind, key, previous, value) {
+      const limit = props.maxLength;
+      if (limit) props.maxLength = Math.max(limit, value.length);
       let item;
       if (kind && previous?.kind === kind && previous.key === key) {
         item = previous;
@@ -490,13 +695,17 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         item.children = [];
         item.nextGroup = 0;
         setProps(item, props);
-        if (isInput(kind)) setValue(item, value);
+        if (isInput(kind)) {
+          item.limit = limit;
+          setValue(item, value);
+        }
       } else {
         // Fabric側はイベントの宛先を弱参照で持つ。表示中はJS側で保持する。
         item = {kind, key, tag: nextTag, parent, children: [], props};
         let initial = props;
         if (isInput(kind)) {
           item.value = value;
+          item.limit = limit;
           item.eventCount = 0;
           initial = {...props, text: value, mostRecentEventCount: 0};
           if (ios) updateInputLabel(item, initial);
@@ -514,18 +723,34 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     }
 
     function add(parent, name, props, kind, key) {
-      const item = create(parent, name, props, kind, key, previousChild(parent, kind, key));
+      const previous = previousChild(parent, kind, key);
+      const replace = previous && (parent?.replaces || displaced?.has(previous));
+      const item = create(parent, name, props, kind, key, replace ? undefined : previous);
+      // 端末側の行を作り直しても、初期選択を指定したままの欄を新規と扱わない。
+      if (replace && previous.kind === kind && previous.key === key) {
+        item.replaces = previous;
+        item.previous = previous.children;
+        item.nextGroup = 0;
+        if (keyedGroup(item)) parent.keyed.set(key, item);
+      }
       if (parent) parent.children.push(item);
       return item;
+    }
+
+    function resetKeyboard(old, props) {
+      // Androidは切り替え前の小数点やメールの設定が残る。
+      if (!ios) return old.keyboardType !== props.keyboardType;
+      // iPhoneの数字キー上のボタンは初回の「次へ」や「完了」のまま残る。
+      return old.returnKeyType !== props.returnKeyType && pads.has(old.keyboardType) && pads.has(props.keyboardType);
     }
 
     function attachFields() {
       // 行ごとに1欄だけのフォームでも、行の削除を入力先の変更と取り違えない。
       if (tree?.inputs.size) matchFields(tree.inputs.values(), inputs.values());
       let link;
-      let remaining = inputs.size;
-      for (const [id, {parent, index, kind, props, value, previous, advance}] of inputs) {
-        const hasNext = --remaining > 0 && advance;
+      let remaining = editableCount;
+      for (const [id, {parent, index, kind, props, value, previous, advance, autoFocus}] of inputs) {
+        const hasNext = props.editable && --remaining > 0 && advance;
         if (hasNext) {
           Object.assign(props, {onSubmitEditing: true, returnKeyType: 'next', submitBehavior: 'submit'});
         } else if (advance && kind === TEXT_AREA) {
@@ -533,17 +758,30 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         }
         const name = ios ? 'RCTMultilineTextInputView' : 'AndroidTextInput';
         // Fabricのノードは別の親に移さない。
-        let kept = previous?.parent === parent ? previous : undefined;
+        // 無効にする前の欄から遅れて届いた入力を無視する。
+        let kept = previous?.parent === parent && previous.props.editable === props.editable ? previous : undefined;
         if (kept && duplicates) {
           for (let group = parent; group; group = group.parent) {
             if (duplicates.has(group)) kept = undefined;
           }
         }
+        // 表示時は端末に任せ、既存の欄へ切り替えるときは画面を更新してから選ぶ。
+        const select = autoFocus && !requested &&
+          (!previous?.autoFocus || (!kept && previous === focused));
+        const replace = kept && resetKeyboard(kept.props, props);
+        if (replace) kept = undefined;
+        if (select && !kept) props.autoFocus = true;
         const field = create(parent, name, props, kind, undefined, kept, value);
+        if (select) requested = field;
+        if (replace && previous === focused) refocus = field;
+        if (replace && previous === reported) reported = field;
+        field.autoFocus = autoFocus;
         field.id = id;
-        if (link) link.next = field;
         field.next = undefined;
-        link = hasNext ? field : undefined;
+        if (props.editable) {
+          if (link) link.next = field;
+          link = hasNext ? field : undefined;
+        }
         parent.children[index] = field;
         inputs.set(id, field);
       }
@@ -551,14 +789,15 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
 
     function assemble(item) {
       const children = item.children.map(assemble);
+      if (!item.previous || item.replaces) {
+        for (const child of children) fabric.appendChild(item.node, child);
+      } else if (children.length || item.previous.length) {
+        item.node = fabric.cloneNodeWithNewChildren(item.node, children);
+      }
       if (item.previous) {
-        if (children.length || item.previous.length) {
-          item.node = fabric.cloneNodeWithNewChildren(item.node, children);
-        }
         delete item.previous;
         delete item.keyed;
-      } else {
-        for (const child of children) fabric.appendChild(item.node, child);
+        if (item.replaces) delete item.replaces;
       }
       return item.node;
     }
@@ -593,7 +832,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           flexDirection: kind === 2 ? 'row' : 'column',
           alignItems: alignments[align],
           gap,
-          padding,
+          ...padding,
         }, scroll ? 'content' : kind, keyed ? input.number() : undefined);
         const count = input.number();
         for (let i = 0; i < count; i++) readView(group);
@@ -606,7 +845,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         const source = resolveImage?.(key);
         const name = input.string();
         const props = {
-          ...layout, width, height, padding,
+          ...layout, width, height, ...padding,
           accessible: !!name,
           ...(name && {accessibilityLabel: name, accessibilityRole: 'image'}),
         };
@@ -627,46 +866,60 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         const value = input.string();
         const placeholder = input.string();
         const identifier = kind === IDENTIFIER;
+        // Androidのurl指定では文字入力の種別が欠ける。自動訂正を切った文字入力を使う。
+        const keyboardType = !ios && header.keyboardType === 'url' ? 'default' :
+          header.keyboardType ?? (ios && identifier ? 'numbers-and-punctuation' : undefined);
         const area = kind === TEXT_AREA;
+        const search = kind === SEARCH;
         const accessibilityLabel = kind === INPUT ? placeholder : input.string();
+        const maxLength = header.limited ? input.number() : 0;
+        if (header.limited && (!Number.isInteger(maxLength) || maxLength < 1 || maxLength > 65535)) {
+          throw new Error('Invalid oxide-native input length');
+        }
         const background = fieldBrightness(parent, layout.backgroundColor);
         const props = {
           placeholder,
+          ...(maxLength && {maxLength}),
           placeholderTextColor: inputHint(background),
-          ...(!ios && {underlineColorAndroid: 0, focusable: true}),
+          ...(!ios && {underlineColorAndroid: 0, focusable: !header.disabled}),
           ...(!ios && header.inline && {disableFullscreenUI: true}),
           ...((ios || kind !== INPUT) && {accessibilityLabel}),
-          ...((ios || identifier) && {autoCapitalize: 'none'}),
-          ...(identifier && {autoCorrect: false}),
+          ...((ios || identifier || search || keyboardType) && {autoCapitalize: 'none'}),
+          ...((identifier || keyboardType) && {autoCorrect: false}),
           ...(area && {
             submitBehavior: 'newline',
             ...(ios ? {scrollEnabled: true, smartInsertDelete: false} : {textAlignVertical: 'top'}),
             maxHeight: 196,
           }),
-          ...(submit && {onSubmitEditing: true, returnKeyType: 'done'}),
+          ...(submit && {onSubmitEditing: true}),
+          ...((submit || search || (ios && header.keyboardType)) && {returnKeyType: search ? 'search' : 'done'}),
           // iOSの1行入力も連続入力で文字が抜けないようにUITextViewで受け、改行キーで確定する。
-          ...((submit || (ios && !area)) && {submitBehavior: 'blurAndSubmit'}),
-          ...(ios && identifier && {
-            keyboardType: 'numbers-and-punctuation',
+          ...((submit || search || (ios && !area)) && {submitBehavior: 'blurAndSubmit'}),
+          ...(keyboardType && {keyboardType}),
+          ...(ios && keyboardType && {
             spellCheck: false,
             smartInsertDelete: false,
           }),
           accessible: true,
-          editable: true,
+          editable: !header.disabled,
+          ...(header.watchFocus && {onFocus: true, onBlur: true}),
+          ...(header.disabled && {accessibilityState: {disabled: true}}),
           numberOfLines: area ? 4 : 1,
           multiline: area || ios,
-          onChange: true,
+          onChange: !header.disabled,
           minHeight: area ? 112 : 48,
-          padding,
-          color: inputInk(background),
+          ...padding,
+          color: header.disabled ? disabledInk(background) : inputInk(background),
           ...layout,
           ...label,
         };
-        inputs.set(id, {parent, index: parent.children.length, kind, props, value, advance: header.advance});
+        if (props.editable) editableCount++;
+        inputs.set(id, {parent, index: parent.children.length, kind, props, value,
+          advance: header.advance, autoFocus: header.autoFocus});
         parent.children.push(null);
         return;
       }
-      const {button, buttonKind, paragraph, text} = readLeaf(input, header);
+      const {button, buttonKind, paragraph, text} = readLeaf(input, header, parent);
       if (button) {
         parent = add(parent, 'RCTView', button, buttonKind, button.accessibilityLabel);
         parent.id = id;
@@ -709,29 +962,33 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     const group = kind === 1 || kind === 2 || kind === 6 || kind === KEYED_COLUMN || kind === KEYED_ROW;
     const color = style.layout.backgroundColor;
     const backgroundColor = themed && group && (color >>> 24) === 255 ? color : -1;
-    const root = add(null, 'RCTSafeAreaView', {
+    const root = add(null, insets ? 'RNCSafeAreaView' : 'RCTSafeAreaView', {
+      ...(insets && {
+        mode: 'padding',
+        edges: {top: 'additive', bottom: 'additive', left: 'additive', right: 'additive'},
+      }),
       ...center, flex: 1, backgroundColor, maxHeight,
     }, 'root');
     readView(root, header);
     if (inputs.size) attachFields();
-    let refocus;
+    if (reported && inputs.get(reported.id) !== reported) reported = undefined;
+    if (requested) refocus = undefined;
     if (focused) {
       if (inputs.get(focused.id) !== focused) {
         focused = moving = undefined;
-      } else if (movedForward(focused)) {
+      } else if (movedForward(focused) && (!requested || requested === focused)) {
         // iOSは入力先を外した通知が遅れて届くため、並べ替えの直後に同じ欄を選ぶ。
-        if (ios) {
-          refocus = focused;
-        } else {
-          const turn = moving = {};
-          afterFrame(350, () => {
-            if (moving === turn) moving = undefined;
-          });
-        }
+        if (ios) refocus = focused;
+        const turn = moving = {};
+        afterFrame(ios ? 1000 : 350, () => {
+          if (moving === turn) moving = undefined;
+        });
       }
     }
     assemble(root);
-    return {rootTag, root, texts, buttons, inputs, scrolls, refocus};
+    if (requested && requested !== focused) moving = restoring = undefined;
+    const toFocus = requested?.props.autoFocus ? undefined : requested;
+    return {rootTag, root, texts, buttons, inputs, scrolls, toFocus, refocus};
   }
 
   function update(input) {
@@ -795,9 +1052,9 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       tree = build(rootTag, input, false, themed);
       fabric.registerEventHandler(onEvent);
     } else if (!update(input)) return;
-    const field = changes[offset] === 1 && tree.refocus;
+    const field = changes[offset] === 1 && (tree.refocus ?? tree.toFocus);
     fabric.completeRoot(rootTag, [tree.root.node]);
-    if (field && (!focused || field === focused) && tree.inputs.get(field.id) === field) {
+    if (field && (field === tree.refocus || (field !== focused && field.autoFocus)) && tree.inputs.get(field.id) === field) {
       fabric.dispatchCommand(field.node, 'focus', []);
     }
     if (changes[offset] === 1) {
@@ -812,17 +1069,18 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     root.props = {...root.props, maxHeight: height};
     root.node = fabric.cloneNodeWithNewProps(root.node, {maxHeight});
     fabric.completeRoot(rootTag, [root.node]);
+    if (height) revealField();
   }
   // 開発中の差し替えでは同じ入力欄を引き継ぐ。描画が中断したら元の欄と操作先に戻す。
   function refresh(replace) {
-    const before = {tree, focused, moving};
+    const before = {tree, focused, moving, reported, restoring};
     const items = new Map();
     const outer = backup;
     backup = items;
     try {
       return replace();
     } catch (error) {
-      ({tree, focused, moving} = before);
+      ({tree, focused, moving, reported, restoring} = before);
       for (const [item, prior] of items) {
         for (const key in item) {
           if (!Object.hasOwn(prior, key)) delete item[key];

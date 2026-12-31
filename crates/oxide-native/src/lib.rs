@@ -24,6 +24,7 @@ mod runtime;
 #[cfg(test)]
 mod tests;
 mod view;
+pub use view::testing;
 
 #[doc(hidden)]
 pub use runtime::{Runtime, responsive_runtime, runtime, themed_runtime};
@@ -32,7 +33,8 @@ pub use runtime::{Runtime, responsive_runtime, runtime, themed_runtime};
 pub mod prelude {
     pub use crate::runtime::{ColorScheme, Response, Update, Window};
     pub use crate::view::{
-        View, button, col, identifier_input, image, input, row, scroll, text, text_area,
+        Ellipsis, KeyboardType, View, button, col, identifier_input, image, input, row, scroll,
+        search_input, text, text_area,
     };
 }
 

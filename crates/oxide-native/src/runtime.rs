@@ -13,6 +13,7 @@ const APPEARANCE: u32 = 9;
 const WINDOW: u32 = 10;
 const COMMAND: u32 = 12;
 const KEYBOARD: u32 = 13;
+const FOCUS: u32 = 14;
 const HANDLED: f64 = 8.0;
 const KEEP_PRESS: f64 = 11.0;
 const SKIP_STORE: f64 = 4.0;
@@ -72,7 +73,7 @@ pub enum Update {
     ViewOnly,
     /// 入力をそのまま下書きに反映し、画面の組み立てと保存用の変換を省く。
     ///
-    /// 入力欄以外の表示や入力時の処理が変わらない場合に使う。
+    /// 入力中に操作の対象が変わらず、入力欄以外の更新を次の描画まで待てる場合に使う。
     /// 端末に下書きも保存するには、保存対象に含め、JavaScript側で`saveOnEdit`を有効にする。
     /// 文字を整形する場合やエラー表示を消す場合は[`Update::ViewOnly`]か[`Update::Render`]を返す。
     /// 文字の変更以外では常に画面と保存内容を比較する。
@@ -287,12 +288,31 @@ impl<S, M, D, R> App<S, M, D, R> {
         self.render(Cause::Other)
     }
 
-    // 次の操作や外部通知のメッセージには、編集中の文字が含まれることがある。
-    fn refresh_draft(&mut self) {
-        if self.draft {
-            self.screen = Some(self.view.build(&self.state, self.window));
-            self.draft = false;
+    // 操作には最新の下書きを渡す。描画の比較元には、まだ表示していない確認文などを含めない。
+    fn draft_actions(&self) -> Option<View<M>> {
+        self.draft
+            .then(|| self.view.build(&self.state, self.window))
+    }
+
+    fn notify(&mut self, msg: M, draft: Option<View<M>>) -> u32
+    where
+        M: Clone,
+        R: Into<Response>,
+    {
+        // 同じ表示のまま対象が入れ替わっても、最初の通知より前の操作を送る。
+        if let Some(press) = &mut self.press
+            && press.action.is_none()
+        {
+            press.action = draft
+                .as_ref()
+                .or(self.screen.as_ref())
+                .and_then(|view| view.message(press.id))
+                .cloned();
         }
+        if self.apply(msg, Cause::Notification) == 0 {
+            self.output.push(HANDLED);
+        }
+        self.output.len() as u32
     }
 
     fn apply(&mut self, msg: M, cause: Cause) -> u32
@@ -398,16 +418,32 @@ where
             self.press = None;
             return self.render(Cause::Other);
         }
+        if phase == FOCUS {
+            if id == 0 || !matches!(x, 0.0 | 1.0) {
+                return 0;
+            }
+            let draft = self.draft_actions();
+            let Some(msg) = draft
+                .as_ref()
+                .or(self.screen.as_ref())
+                .and_then(|view| view.focus_message(id, x == 1.0))
+            else {
+                return 0;
+            };
+            return self.notify(msg, draft);
+        }
         let press = self.press.take();
         if id == 0 && phase == REMOUNT {
             // 保存用の変換ができなくても、現在の状態から新しい画面を作り直せる。
             self.screen = None;
             return self.render(Cause::Other);
         }
-        if matches!(phase, UP | SUBMIT | END_REACHED | BACK) {
-            self.refresh_draft();
-        }
-        let Some(screen) = self.screen.as_ref() else {
+        let draft = if matches!(phase, UP | SUBMIT | END_REACHED | BACK) {
+            self.draft_actions()
+        } else {
+            None
+        };
+        let Some(screen) = draft.as_ref().or(self.screen.as_ref()) else {
             return 0;
         };
         if id == 0 && phase == BACK {
@@ -462,30 +498,19 @@ where
         if len as usize != self.snapshot.len() {
             return 0;
         }
-        // 入力欄の番号は1から始まる。0は画面全体に届く通知に使う。
-        if id == 0 {
-            self.refresh_draft();
-        }
         let Ok(value) = std::str::from_utf8(&self.snapshot) else {
             return 0;
         };
+        // 入力欄の番号は1から始まる。0は画面全体に届く通知に使う。
         if id == 0 {
-            let Some(screen) = &self.screen else {
+            let draft = self.draft_actions();
+            let Some(screen) = draft.as_ref().or(self.screen.as_ref()) else {
                 return 0;
             };
             let Some(msg) = screen.receive(value) else {
                 return 0;
             };
-            // 同じ表示のまま対象が入れ替わっても、最初の通知より前の操作を送る。
-            if let Some(press) = &mut self.press
-                && press.action.is_none()
-            {
-                press.action = screen.message(press.id).cloned();
-            }
-            if self.apply(msg, Cause::Notification) == 0 {
-                self.output.push(HANDLED);
-            }
-            return self.output.len() as u32;
+            return self.notify(msg, draft);
         }
         let Some(msg) = self
             .screen

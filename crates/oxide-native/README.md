@@ -2,13 +2,35 @@
 
 Define views and state transitions in Rust. The companion JavaScript package renders the views through React Native Fabric on Android and iOS.
 
-To [create a starter app](https://github.com/ponzu07/oxide-native#create-an-app), run `npx oxide-native@0.2.14 init my-app`.
+To [create a starter app](https://github.com/ponzu07/oxide-native#create-an-app), run `npx oxide-native@0.2.22 init my-app`.
 
-Add `--template form` to try [a form with keyboard navigation](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs). Use `.focus_next()` to move between fields and `.on_submit(message)` to submit the form.
+Add `--template form` to try [a card form that checks each required field on blur](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs). Use `.focus_next()` to move between fields and `.on_submit(message)` to submit the form.
+
+Use `search_input(&state.query, "Search", Msg::Query)` to filter as you type. It requests a Search key and keeps results visible on Android keyboards that support inline input. Add `.on_submit(Msg::Search)` to handle the key press.
+
+Use `.max_length(12)` to limit typing and pasting. Limits count UTF-16 code units, so `A📚` uses three. Existing values stay intact. Set `.max_length(0)` to remove the limit.
+
+For single-line fields, use `.keyboard_type(KeyboardType::NumberPad)` to request a numeric keypad. Other layouts include `DecimalPad`, `PhonePad`, `EmailAddress` and `Url`. For URLs, iOS shows a web address keyboard and Android uses a text keyboard with autocorrection off. Use `Default` to restore the field’s usual layout. Check the value in your app, as keyboards and pasted text vary by device.
+
+Use `.test_id("card-number")` to find a control in UI tests even when its visible text or screen reader label changes. The [form template](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs) uses stable IDs for its inputs and buttons. Choose a unique ID within each screen and keep personal data out of it.
+
+In Rust tests, [`testing::find`](https://docs.rs/oxide-native/latest/oxide_native/testing/fn.find.html) looks up a control by ID. Run `npm test` in a new form project to check that the card number keeps its leading zeros through preview and editing.
+
+Call `.disabled(true)` to keep an input’s value visible and prevent editing. `.focus_next()` skips disabled fields.
+
+Use `.on_focus_change(Msg::Focus)` to receive `true` when a field gains focus and `false` when it loses focus. To [check required fields on blur](https://github.com/ponzu07/oxide-native/blob/main/scripts/fixtures/focus.rs), keep the value from each edit. Removing or disabling the field can skip the blur event.
 
 Add `--template notes` to try [a multiline editor with local storage](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.rs). In `text_area(&note.body, "Write a note", Msg::Body)`, Return inserts a newline unless you set `.focus_next()` or `.on_submit(message)`.
 
-Use `text(&note.title).max_lines(2)` to display up to two lines. Use `text(&note.body).selectable()` to enable copying the text.
+Use `text(&note.title).max_lines(2)` to display up to two lines. `button(title, Msg::Open).max_lines(1)` keeps the full accessibility label. Use `text(&note.body).selectable()` to enable copying the text.
+
+Use `text(path).single_line(Ellipsis::Start)` to show the end of a path or `button(title, Msg::Open).single_line(Ellipsis::Middle)` to keep both ends of a label.
+
+Use `button(title, Msg::Open).padding(12.).padding_vertical(4.)` for 12 units on each side and 4 above and below. `padding_horizontal` changes just the sides. `padding` sets all four edges.
+
+Use `text("Books").heading()` for a title that screen reader users can find by heading. Set the font size and weight separately.
+
+Use `text("30 pt").accessibility_label("30 points")` to set a spoken label. The visible text and the text copied from a selectable paragraph stay `30 pt`. A blank label restores the default.
 
 An input callback can capture its row ID. Use [`View::map`](https://docs.rs/oxide-native/latest/oxide_native/prelude/struct.View.html#method.map) to route edits, button actions and keyboard submissions from a reusable view to its parent.
 
@@ -19,8 +41,8 @@ Display a [registered image](https://github.com/ponzu07/oxide-native#display-an-
 Install matching versions of this crate and the [npm package](https://www.npmjs.com/package/oxide-native) in your Expo app.
 
 ```sh
-cargo add oxide-native@=0.2.14
-npm install --save-exact oxide-native@0.2.14
+cargo add oxide-native@=0.2.22
+npm install --save-exact oxide-native@0.2.22
 ```
 
 See the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) or try the [counter](https://github.com/ponzu07/oxide-native/tree/main/examples/counter) and [ToDo app](https://github.com/ponzu07/oxide-native/tree/main/examples/todo).
@@ -55,6 +77,6 @@ Use [`responsive = view`](https://github.com/ponzu07/oxide-native#adapt-to-windo
 
 ## Accessible buttons
 
-In the [ToDo example](https://github.com/ponzu07/oxide-native#accessible-buttons-in-a-list), `.accessibility_label(name)` identifies a button by its task, `.checked(done)` exposes the checkbox state and `.selected(active)` marks the current filter. The app controls the visible text and state. Use `.disabled(true)` to prevent activation.
+In the [ToDo example](https://github.com/ponzu07/oxide-native#accessible-buttons-in-a-list), `.accessibility_label(name)` identifies a button by its task, `.checked(done)` exposes the checkbox state and `.selected(active)` marks the current filter. The app controls the visible text and state. Use `.disabled(true)` to prevent activation. The button dims its background and adjusts the text color for contrast.
 
 Licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).

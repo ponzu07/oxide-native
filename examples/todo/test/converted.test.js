@@ -10,6 +10,7 @@ const {createRenderer} = require('oxide-native/src/fabric');
 function screen(platform) {
   let frame;
   let emit;
+  const selections = [];
   const fabric = {
     createNode(tag, name, rootTag, props, handle) {
       return {tag, name, props, handle, children: []};
@@ -21,7 +22,9 @@ function screen(platform) {
     cloneNodeWithNewChildren(node, children) { return {...node, children}; },
     completeRoot(tag, [root]) { frame = root; },
     registerEventHandler(handler) { emit = handler; },
-    dispatchCommand() {},
+    dispatchCommand(node, cmd) {
+      if (cmd === 'focus') selections.push(node.tag);
+    },
   };
   const nodes = (node) => [node, ...node.children.flatMap(nodes)];
   const field = () => nodes(frame).find(n => n.props.editable).handle;
@@ -34,6 +37,7 @@ function screen(platform) {
   }
   return {
     fabric,
+    selections,
     root: () => frame,
     background: () => frame.props.backgroundColor,
     pendingChange(text) {
@@ -90,6 +94,8 @@ for (const platform of ['android', 'ios']) {
     const app = open(await import('../generated/app.mjs?labels-' + platform), {
       read: () => JSON.stringify(tasks), write() {}, onError: assert.fail,
     }, platform);
+    assert.equal(app.title('マイタスク').props.accessibilityRole, 'header');
+    assert.ok(!app.title('図書館📚').props.accessibilityRole);
     const {tag, props: first} = app.button('○');
     const other = app.button('削除', 1);
     assert.equal(first.accessibilityLabel, '図書館📚を完了');
@@ -147,7 +153,7 @@ for (const platform of ['android', 'ios']) {
   });
 }
 
-function registeredScreen(t, appearance, dimensions, keyboard, platform = 'android') {
+function registeredScreen(t, appearance, dimensions, keyboard, platform = 'android', uiManager) {
   const ui = screen(platform);
   const styles = [];
   let launch;
@@ -163,6 +169,7 @@ function registeredScreen(t, appearance, dimensions, keyboard, platform = 'andro
     delete globalThis.nativeFabricUIManager;
   });
   require.cache[rn] = {loaded: true, exports: {
+    UIManager: uiManager,
     Keyboard: keyboard,
     Appearance: appearance,
     Dimensions: dimensions,
@@ -190,6 +197,39 @@ function registeredScreen(t, appearance, dimensions, keyboard, platform = 'andro
   globalThis.nativeFabricUIManager = ui.fabric;
   const {register} = require('oxide-native');
   return {ui, styles, register, launch: args => launch(args), stateListener: () => notify, backListener: () => back};
+}
+
+for (const [platform, available, useInsets] of [
+  ['android', true, true],
+  ['android', false, false],
+  ['ios', true, false],
+]) {
+  test(platform + 'でセーフエリアを選び、回転後も維持する(追加の部品' + (available ? 'あり' : 'なし') + ')', async t => {
+    let resize;
+    const requests = [];
+    const {ui, register, launch} = registeredScreen(t, undefined, {
+      get: () => ({width: 411, height: 786}),
+      addEventListener(_, fn) { resize = fn; return {remove() {}}; },
+    }, undefined, platform, {
+      hasViewManagerConfig(name) { requests.push(name); return available; },
+    });
+    register(await import('../generated/app.mjs?insets-' + platform + '-' + available), undefined, {images: {empty: 42}});
+    launch({rootTag: 1});
+    function checkInsets() {
+      const {name, props} = ui.root();
+      assert.equal(name, useInsets ? 'RNCSafeAreaView' : 'RCTSafeAreaView');
+      assert.equal(props.mode, useInsets ? 'padding' : undefined);
+      assert.deepEqual(props.edges, useInsets
+        ? {top: 'additive', bottom: 'additive', left: 'additive', right: 'additive'}
+        : undefined);
+    }
+    checkInsets();
+    ui.type('図書館');
+    resize({window: {width: 811, height: 359}});
+    checkInsets();
+    assert.equal(ui.field(), '図書館');
+    assert.deepEqual(requests, platform === 'android' ? ['RNCSafeAreaView'] : []);
+  });
 }
 
 test('大きな文字と狭い画面に合わせて操作を下に移し、入力中の文字と絞り込みを保つ', async t => {
@@ -860,8 +900,12 @@ for (const platform of ['android', 'ios']) {
     assert.equal(app.field(), '');
     assert.ok(app.labels().includes('図書館📚'));
     app.type('次の本');
+    assert.deepEqual(app.selections, []);
+    const editor = app.editor().tag;
     app.tap('編集');
+    assert.deepEqual(app.selections, [editor]);
     app.type('図書室📚');
+    assert.deepEqual(app.selections, [editor]);
     app.replace(await import(`../generated/app.mjs?edit-${platform}`));
     assert.equal(app.field(), '図書室📚');
     app.submit();
