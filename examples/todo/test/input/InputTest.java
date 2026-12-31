@@ -25,6 +25,7 @@ import android.view.inputmethod.InputConnection;
 import android.widget.EditText;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
@@ -377,8 +378,34 @@ public final class InputTest extends Instrumentation {
         progress.append("\n初回の20件とスクロール後の21件目を確認。絞り込みを戻して先頭から削除");
     }
 
+    private void checkHeading() throws Exception {
+        if (Build.VERSION.SDK_INT < 28) return;
+        // 横向きなどで見出しを省いているときは、本文だけを確認する。
+        boolean shown = onMain(() -> find(root(), "マイタスク") != null);
+        UiAutomation reader = getUiAutomation();
+        long end = SystemClock.uptimeMillis() + 5000;
+        do {
+            AccessibilityNodeInfo root = reader.getRootInActiveWindow();
+            if (root != null) {
+                List<AccessibilityNodeInfo> titles = root.findAccessibilityNodeInfosByText("マイタスク");
+                List<AccessibilityNodeInfo> messages = root.findAccessibilityNodeInfosByText("タスクはまだありません");
+                if ((!shown || !titles.isEmpty()) && !messages.isEmpty()) {
+                    check(!messages.get(0).isHeading(), "空の一覧の案内が見出しになっています");
+                    if (shown) {
+                        check(titles.size() == 1 && titles.get(0).isHeading(), "画面名を見出しで探せません");
+                        progress.append("\n画面名は見出し、空の一覧の案内は本文");
+                    }
+                    return;
+                }
+            }
+            SystemClock.sleep(100);
+        } while (SystemClock.uptimeMillis() < end);
+        throw new AssertionError("読み上げ用の画面名と案内が見つかりません");
+    }
+
     private void createTask() throws Exception {
         await("タスクはまだありません");
+        checkHeading();
         tap("追加");
         await("タスク名を入力してください");
         focus();
@@ -420,9 +447,12 @@ public final class InputTest extends Instrumentation {
         tap("取消");
         await(TITLE + "を編集");
         verify("次の本", 3, -1, -1);
+        runOnMainSync(() -> field.clearFocus());
+        check(onMain(() -> !field.hasFocus()), "編集前に入力欄から離れられません");
         tap(TITLE + "を編集");
         await("編集中");
-        focus();
+        connectKeyboard();
+        verify(TITLE, TITLE.length(), -1, -1);
         check(onMain(() -> ime.setSelection(2, 3)), "文字を選択できません");
         onMain(() -> ime.commitText("室", 1));
         verify("図書室📚", 3, -1, -1);
@@ -455,6 +485,10 @@ public final class InputTest extends Instrumentation {
         // 別のキーボードを開くと、テストの変換を端末側が確定してしまう。
         runOnMainSync(() -> field.setShowSoftInputOnFocus(false));
         tap(null);
+        connectKeyboard();
+    }
+
+    private void connectKeyboard() throws Exception {
         long end = SystemClock.uptimeMillis() + 3000;
         while (!onMain(() -> field.hasFocus())) {
             check(SystemClock.uptimeMillis() < end, "入力欄にフォーカスが移りません");

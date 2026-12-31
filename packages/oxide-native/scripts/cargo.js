@@ -1,7 +1,10 @@
 'use strict';
 
 const {spawnSync} = require('node:child_process');
-const {readFileSync, realpathSync} = require('node:fs');
+const {mkdtempSync, readFileSync, realpathSync, rmSync, statSync} = require('node:fs');
+const {tmpdir} = require('node:os');
+const {join} = require('node:path');
+const {compiledInputs} = require('./watch');
 
 let lastWarning;
 
@@ -23,12 +26,16 @@ function warnIfMismatched(versions) {
   lastWarning = warning;
 }
 
-exports.buildLibrary = function buildLibrary(target, crateType, localSources) {
+function compile(target, crateType, localSources, cache, reused) {
   const manifest = realpathSync('Cargo.toml');
   const result = spawnSync('cargo', [
     'rustc', '--release', '--lib', '--crate-type', crateType,
-    '--target', target, localSources ? '--message-format=json' : '--message-format=json-render-diagnostics',
-  ], {encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit']});
+    '--target', target, ...(cache ? ['--target-dir', cache] : []),
+    localSources ? '--message-format=json' : '--message-format=json-render-diagnostics',
+  ], {
+    encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'],
+    env: cache ? {...process.env, CARGO_TARGET_DIR: cache, CARGO_BUILD_BUILD_DIR: cache} : process.env,
+  });
   if (result.error) throw result.error;
   const versions = new Set();
   const watchInputs = new Set();
@@ -58,9 +65,14 @@ exports.buildLibrary = function buildLibrary(target, crateType, localSources) {
       const match = entry.package_id.match(/(?:\/oxide-native#|#oxide-native@)(\d+\.\d+\.\d+[\w.+-]*)$/);
       if (match) versions.add(match[1]);
     }
-    if (localSources && entry.package_id.startsWith('path+')) {
-      localSources.add(entry.manifest_path);
-      localSources.add(entry.target.src_path);
+    if (entry.package_id.startsWith('path+')) {
+      localSources?.add(entry.manifest_path);
+      localSources?.add(entry.target.src_path);
+      if (reused && entry.fresh) {
+        for (const file of entry.filenames) {
+          if (/\.(rlib|wasm|a)$/.test(file)) reused.push(file);
+        }
+      }
     }
     if (entry.manifest_path === manifest && entry.target.crate_types.includes(crateType)) {
       output = entry.filenames.find(file => file.endsWith(crateType === 'staticlib' ? '.a' : '.wasm'));
@@ -72,4 +84,43 @@ exports.buildLibrary = function buildLibrary(target, crateType, localSources) {
   }
   if (!output) throw new Error(`Cargo did not produce a ${crateType} for ${manifest}`);
   return output;
-};
+}
+
+// ファイルを過去の更新日時のまま復元すると、Cargoは古い結果を再利用することがある。
+function restoredInput(output, reused) {
+  if (!reused.length) return false;
+  // 依存先がパッケージ外から読み込むファイルもあるので、ディレクトリだけで所属を決めない。
+  const times = reused.map(path => statSync(path, {bigint: true}).mtimeNs);
+  for (const input of compiledInputs(output)) {
+    const file = statSync(input, {bigint: true, throwIfNoEntry: false});
+    if (!file || file.mtimeNs >= file.ctimeNs) continue;
+    if (times.some(time => file.mtimeNs <= time && time < file.ctimeNs)) return true;
+  }
+  return false;
+}
+
+function createBuilder(target, crateType) {
+  let cache;
+  function close() {
+    if (!cache) return;
+    rmSync(cache, {force: true, recursive: true});
+    cache = undefined;
+    process.off('exit', close);
+  }
+  return {
+    build(localSources) {
+      const reused = [];
+      const output = compile(target, crateType, localSources, cache, reused);
+      if (!restoredInput(output, reused)) return output;
+      // 元のキャッシュには手を加えず、監視中は新しい出力先を使う。
+      close();
+      cache = mkdtempSync(join(tmpdir(), 'oxide-native-'));
+      process.once('exit', close);
+      console.warn('Rust inputs may have older timestamps. Rebuilding in a temporary directory.');
+      return compile(target, crateType, localSources, cache);
+    },
+    close,
+  };
+}
+exports.createBuilder = createBuilder;
+exports.buildLibrary = (target, type, sources) => createBuilder(target, type).build(sources);

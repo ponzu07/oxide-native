@@ -114,6 +114,7 @@ if [[ $example == todo ]]; then
   esac
   trap 'set_appearance "$previous"' EXIT
   set_appearance light
+  printf "%s" "東京📚本店A🙂終" | xcrun simctl pbcopy "$udid"
   run_tests 2>&1 | follow_appearance || status=$?
 else
   run_tests || status=$?

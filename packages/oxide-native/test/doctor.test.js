@@ -192,3 +192,79 @@ test('導入前の空のディレクトリでも不足をまとめて案内し�
   assert.match(result.stderr, /rustc/);
   assert.match(doctor(root, {}, '--fix').stderr, /Usage: oxide-native/);
 });
+
+function rustEnvironment(root, missing = '') {
+  const rustc = execFileSync('rustup', ['which', 'rustc'], {encoding: 'utf8'}).trim();
+  // 標準ライブラリの有無だけを置き換え、依存先の判定はCargoとrustcで行う。
+  writeFileSync(join(root, 'libstd-test.rlib'), '');
+  writeFileSync(join(root, 'rustc'), [
+    '#!/bin/sh',
+    'if [ "$2" = target-libdir ]; then',
+    '  if [ "$4" = "$MISSING_TARGET" ]; then echo "$PWD"; else dirname "$0"; fi',
+    'else',
+    '  exec "$RUSTC" "$@"',
+    'fi',
+  ].join('\n'), {mode: 0o755});
+  return {RUSTC: rustc, PATH: root + ':' + process.env.PATH, MISSING_TARGET: missing};
+}
+
+test('Androidは両方のCPUで有効な依存先を照合し、WebAssemblyだけで使える設定を検出する', t => {
+  const {root, app, lock, prepare, write} = workspace(t);
+  const manifest = join(app, 'Cargo.toml');
+  const source = readFileSync(manifest, 'utf8');
+  write(manifest, source.replace('[dependencies]', '[target.wasm32-unknown-unknown.dependencies]'));
+  prepare();
+  const before = readFileSync(lock);
+  const env = rustEnvironment(root);
+  const normal = doctor(app, env);
+  assert.equal(normal.status, 0, normal.stderr);
+  assert.doesNotMatch(normal.stdout, /linux-android/);
+  const result = doctor(app, env, '--platform', 'android');
+  assert.equal(result.status, 1);
+  for (const target of ['aarch64-linux-android', 'x86_64-linux-android']) {
+    assert.ok(result.stderr.includes('does not use oxide-native for ' + target), result.stderr);
+  }
+  assert.deepEqual(readFileSync(lock), before);
+  write(manifest, source);
+  prepare();
+  const fixed = doctor(app, env, '--platform', 'android');
+  assert.equal(fixed.status, 0, fixed.stderr);
+  assert.equal(fixed.stdout.match(/OK +Rust oxide-native /g).length, 3);
+});
+
+test('iOSは実機とシミュレーターの準備と版違いを個別に判定する', t => {
+  const {root, app, lock, prepare, write} = workspace(t);
+  const {targetsFor} = require('../scripts/doctor');
+  const arm = ['wasm32-unknown-unknown', 'aarch64-apple-ios'];
+  assert.deepEqual(targetsFor('ios', 'arm64'), [...arm, 'aarch64-apple-ios-sim']);
+  assert.deepEqual(targetsFor('ios', 'x64'), [...arm, 'x86_64-apple-ios']);
+  const simulator = targetsFor('ios').at(-1);
+  const manifest = join(app, 'Cargo.toml');
+  const source = readFileSync(manifest, 'utf8');
+  write(manifest, source.replace('[dependencies]', '[target.\'cfg(not(target_os = "ios"))\'.dependencies]') +
+    '[target.aarch64-apple-ios.dependencies]\ndevice={package="oxide-native",path="../../oxide-native"}\n' +
+    '[target.' + simulator + '.dependencies]\nui={package="oxide-native",path="../../local"}\n');
+  prepare();
+  const before = readFileSync(lock);
+  const result = doctor(app, rustEnvironment(root, simulator), '--platform', 'ios');
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes('rustup target add ' + simulator), result.stderr);
+  assert.match(result.stderr, /Rust oxide-native 0\.0\.1 differs .* for aarch64-apple-ios/);
+  assert.ok(result.stdout.includes('Rust oxide-native ' + version + ' for ' + simulator));
+  assert.doesNotMatch(result.stderr, /linux-android|rustup target add aarch64-apple-ios\./);
+  assert.deepEqual(readFileSync(lock), before);
+});
+
+test('対象OSを指定する診断のヘルプと引数の検証', t => {
+  const {root} = workspace(t);
+  const help = doctor(root, {}, '--help');
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /--platform android/);
+  assert.match(help.stdout, /--platform ios/);
+  for (const args of [[], ['web'], ['android', 'ios']]) {
+    const result = doctor(root, {}, '--platform', ...args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Usage: oxide-native/);
+    assert.doesNotMatch(result.stderr, /Cargo.toml/);
+  }
+});

@@ -838,6 +838,23 @@ test('初期状態の変換と空の保存先の再読み込みが続けて失�
   }
 });
 
+test('入力欄を離れて保存する場合と見た目だけを変える場合を分ける', () => {
+  const {session, app, writes} = setup('0');
+  let stored = '0';
+  app.store = () => stored;
+  app.event = (id, phase, focused) => {
+    assert.equal(id, 1);
+    assert.equal(phase, 14);
+    stored = focused ? '1' : '2';
+    return focused ? [4] : [8];
+  };
+  session.start();
+  session.dispatch(1, 14, 1, 0);
+  assert.deepEqual(writes, []);
+  session.dispatch(1, 14, 0, 0);
+  assert.deepEqual(writes, ['2']);
+});
+
 for (const step of ['切り替え先の起動', '編集中の状態の取得', '切り替え先の初回描画']) {
   test(step + 'で例外が発生したら元の保存先と保留中の変更を引き継ぐ', () => {
     const writes = [];

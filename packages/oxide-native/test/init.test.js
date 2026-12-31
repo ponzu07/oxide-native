@@ -82,6 +82,32 @@ test('メモのひな形では端末に本文を保存し、別のアプリと�
   assert.notEqual(read('本棚/index.js'), read('予定/index.js'));
 });
 
+test('ToDoのひな形では確定したタスクを保存し、メモや別のToDoと保存先を分ける', t => {
+  const {run, read} = sandbox(t);
+  const keys = new Set();
+  for (const [name, kind, id] of [
+    ['家', 'todo', 'jp.example.tasks'], ['読書', 'todo'], ['メモ', 'notes', 'jp.example.tasks'],
+  ]) {
+    const result = run(name, '--template', kind, ...(id ? ['--app-id', id] : []));
+    assert.equal(result.status, 0, result.stderr);
+    const pkg = JSON.parse(read(name + '/package.json'));
+    assert.equal(pkg.dependencies['oxide-native'], version);
+    assert.ok(pkg.dependencies['expo-sqlite']);
+    const entry = read(name + '/index.js');
+    const key = entry.match(/const key = '([^']+)'/)[1];
+    assert.ok(!keys.has(key));
+    keys.add(key);
+    if (kind === 'todo') {
+      assert.match(key, /\.tasks\.v1$/);
+      assert.match(entry, /expo-sqlite\/kv-store/);
+      assert.ok(!entry.includes('__APP_KEY__'));
+      assert.doesNotMatch(entry, /saveOnEdit: true/);
+      assert.match(read(name + '/src/lib.rs'), /auto_focus\(editing\)/);
+    }
+  }
+  assert.ok(keys.has('jp.example.tasks.tasks.v1'));
+});
+
 test('空のディレクトリに作成し、同じ場所での再実行は既存のファイルを残す', t => {
   const {root, run, read} = sandbox(t);
   assert.equal(run('.').status, 0);
