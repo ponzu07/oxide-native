@@ -1947,3 +1947,71 @@ fn marking_a_control_as_a_heading_preserves_its_action() {
     assert_eq!(out, [1., 4., 1., 0., 0., 16., 1., 65.]);
     assert_eq!(control.message(1), Some(&7));
 }
+
+#[test]
+fn draft_actions_compare_against_the_visible_text() {
+    #[derive(Clone)]
+    enum Msg {
+        Edit(String),
+        Save(String),
+    }
+    let mut app = runtime::<(String, String), Msg, String, _>(
+        |s, msg| match msg {
+            Msg::Edit(value) => {
+                s.0 = value;
+                Update::Draft
+            }
+            Msg::Save(value) => {
+                s.1 = value;
+                Update::Render
+            }
+        },
+        |s| {
+            let save = Msg::Save(s.0.clone());
+            scroll([
+                input(&s.0, "番号", Msg::Edit).on_submit(save.clone()),
+                button("確認", save.clone()),
+                text(&s.0),
+            ])
+            .on_end_reached(save.clone())
+            .on_back(save.clone())
+            .on_message(move |value| (value == "確認").then(|| save.clone()))
+        },
+        Some((|s| &s.1, |v| (String::new(), v))),
+    );
+    app.start();
+    for (step, value) in ["0001234", "00012345", "図書館📚", "0012", ""]
+        .into_iter()
+        .enumerate()
+    {
+        let len = value.len() as u32;
+        app.input(len).copy_from_slice(value.as_bytes());
+        app.change(2, len);
+        assert_eq!(app.output(), [4.]);
+        match step {
+            0 => {
+                app.event(3, 0, 0., 0.);
+                app.event(3, 2, 0., 0.);
+            }
+            1 => {
+                app.event(2, 5, 0., 0.);
+            }
+            2 => {
+                app.event(0, 8, 0., 0.);
+            }
+            3 => {
+                app.event(1, 6, 6., 0.);
+            }
+            _ => {
+                app.input(6).copy_from_slice("確認".as_bytes());
+                app.change(0, 6);
+            }
+        }
+        app.store();
+        assert_eq!(app.state(), format!("\"{value}\"").as_bytes());
+        // 確認文だけを送り、端末が編集中の文字には触れない。
+        let mut expected = vec![2., 4.];
+        crate::view::encode_string(value, &mut expected);
+        assert_eq!(app.output(), expected, "{step}");
+    }
+}

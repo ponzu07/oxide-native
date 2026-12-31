@@ -73,8 +73,11 @@ final class SmokeTests: XCTestCase {
             }
         }
         func check(_ step: String, _ text: String, _ field: XCUIElement) {
-            print("CHECK_LIMIT", step, field.value as? String ?? "<empty>")
+            print("LIMIT_EARLY", step, field.value as? String ?? "<empty>")
             expectValue(text, in: field)
+            let current = field.value as? String
+            XCTAssertEqual(current,text,app.debugDescription)
+            print("CHECK_LIMIT",step,current ?? "<empty>")
             print("LIMIT_VALUE", step, text, text.utf16.count)
             attachScreenshot()
         }
