@@ -2225,3 +2225,43 @@ test('Androidでキーボードと入力先を同時に変更したら、新し�
   assert.notEqual(name.tag, other.tag);
   assert.deepEqual(commands, [[phone, 'focus', []]]);
 });
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で次の欄をロックしても入力中の番号を保ち、決定キーの表示を変える', () => {
+    for (const layout of [0, 1, 2, 3, 4, 5]) {
+      const {frames, render, commands, fabric, events} = sample(platform);
+      const draw = locked => {
+        render([1, 1, 1, 0, 0, 16, 2,
+          layout * 7680 + 960 + 40 + 7, 2, 0, 0, 16, ...string('00012'), ...string('例'), ...string('番号'),
+          locked ? 125 : 5, 3, 0, 0, 16, 0, ...string('名前')]);
+        return frames.at(-1).children[0].children[0];
+      };
+      const original = draw(false);
+      assert.equal(original.props.returnKeyType, 'next');
+      fabric.emit(original.handle, 'topFocus', {});
+      const locked = draw(true);
+      const toolbar = platform === 'ios' && [1, 2, 3].includes(layout);
+      assert.equal(locked.tag !== original.tag, toolbar);
+      assert.equal(locked.props.returnKeyType ?? null, platform === 'ios' && layout ? 'done' : null);
+      assert.equal(locked.handle.value, '00012');
+      assert.equal(draw(true).tag, locked.tag);
+      if (toolbar) {
+        fabric.emit(original.handle, 'topBlur', {});
+        fabric.emit(locked.handle, 'topFocus', {});
+      }
+      const restored = draw(false);
+      assert.equal(restored.props.returnKeyType, 'next');
+      assert.equal(restored.tag !== locked.tag, toolbar);
+      assert.equal(restored.handle.value, '00012');
+      if (toolbar) {
+        fabric.emit(restored.handle, 'topFocus', {});
+        assert.deepEqual(commands, [[locked, 'focus', []], [restored, 'focus', []]]);
+      } else {
+        assert.deepEqual(commands, []);
+      }
+      assert.deepEqual(events, [[2, 14, 1, 0]]);
+      fabric.emit(restored.handle, 'topSubmitEditing', {text: '00012', eventCount: 0});
+      assert.equal(commands.at(-1)[0].props.placeholder, '名前');
+    }
+  });
+}

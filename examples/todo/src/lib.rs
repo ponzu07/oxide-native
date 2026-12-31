@@ -28,7 +28,7 @@ fn update(s: &mut State, msg: Msg) -> Update {
 }
 
 fn view(s: &State) -> View<Msg> {
-    col([
+    scroll([
         text("Badge").bold(),
         identifier_input(&s.member, "Number", "000123", Msg::Member)
             .keyboard_type(KeyboardType::NumberPad)

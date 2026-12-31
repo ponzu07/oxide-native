@@ -71,8 +71,10 @@ final class SmokeTests: XCTestCase {
             print("ACCESSORY_BUTTON",step,next.exists,done.exists,focus("Number").exists,member.value as? String ?? "")
             attachScreenshot()
         }
+        attachScreenshot()
+        print("UNLOCKED_WIDTH",member.frame.width)
         member.tap()
-        if !focus("Number").waitForExistence(timeout: 6) { member.tap() }
+        if !focus("Number").waitForExistence(timeout: 6) { member.coordinate(withNormalizedOffset: CGVector(dx:0.2,dy:0.5)).tap() }
         XCTAssertTrue(focus("Number").waitForExistence(timeout: 10),app.debugDescription)
         member.typeText("00012")
         expectValue("00012",in:member)

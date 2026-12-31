@@ -24,6 +24,7 @@ const SINGLE_BUTTON = 68;
 const NAMED_TEXT = 69;
 const KEYBOARD_STEP = 7680;
 const keyboards = [null, 'number-pad', 'decimal-pad', 'phone-pad', 'email-address', 'url'];
+const pads = new Set(['number-pad', 'decimal-pad', 'phone-pad']);
 const LIMITED_INPUT = 3840;
 const AUTO_FOCUS = 1920;
 const FOCUS_INPUT = 960;
@@ -658,6 +659,13 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       return item;
     }
 
+    function resetKeyboard(old, props) {
+      // Androidは切り替え前の小数点やメールの設定が残る。
+      if (!ios) return old.keyboardType !== props.keyboardType;
+      // iPhoneの数字キー上のボタンは初回の「次へ」や「完了」のまま残る。
+      return old.returnKeyType !== props.returnKeyType && pads.has(old.keyboardType) && pads.has(props.keyboardType);
+    }
+
     function attachFields() {
       // 行ごとに1欄だけのフォームでも、行の削除を入力先の変更と取り違えない。
       if (tree?.inputs.size) matchFields(tree.inputs.values(), inputs.values());
@@ -682,14 +690,13 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         // 表示時は端末に任せ、既存の欄へ切り替えるときは画面を更新してから選ぶ。
         const select = autoFocus && !requested &&
           (!previous?.autoFocus || (!kept && previous === focused));
-        // Androidはキーボードを変えても小数点やメールの設定が残るため、その欄だけ作り直す。
-        const resetKeyboard = !ios && kept && kept.props.keyboardType !== props.keyboardType;
-        if (resetKeyboard) kept = undefined;
+        const replace = kept && resetKeyboard(kept.props, props);
+        if (replace) kept = undefined;
         if (select && !kept) props.autoFocus = true;
         const field = create(parent, name, props, kind, undefined, kept, value);
         if (select) requested = field;
-        if (resetKeyboard && previous === focused) refocus = field;
-        if (resetKeyboard && previous === reported) reported = field;
+        if (replace && previous === focused) refocus = field;
+        if (replace && previous === reported) reported = field;
         field.autoFocus = autoFocus;
         field.id = id;
         field.next = undefined;
