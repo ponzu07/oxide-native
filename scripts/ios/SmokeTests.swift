@@ -72,8 +72,8 @@ final class SmokeTests: XCTestCase {
         let bar = app.statusBars.firstMatch
         var hidden: [String] = []
         func show(_ i: Int, _ name: String) -> XCUIElement {
-            let field = focused(name)
-            XCTAssertTrue(field.waitForExistence(timeout: 12), "Missing focused field \(name)\n\(app.debugDescription)")
+            let field = app.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            XCTAssertTrue(focused(name).waitForExistence(timeout: 12), "Missing focused field \(name)\n\(app.debugDescription)")
             XCTAssertTrue(keyboard.waitForExistence(timeout: 6),app.debugDescription)
             Thread.sleep(forTimeInterval: 0.8)
             let rect = field.frame
@@ -88,6 +88,15 @@ final class SmokeTests: XCTestCase {
             print("FIELD_RECT", i,name,rect.minY,rect.maxY,safeTop,bottom,keyboard.frame.height,visible)
             attachScreenshot()
             return field
+        }
+        func advance(_ i: Int) {
+            let title = i + 1 == names.count ? "done" : "next"
+            let enter = keyboard.descendants(matching: .any).matching(
+                NSPredicate(format:"label ==[c] %@ OR identifier ==[c] %@",title,title)).firstMatch
+            let direct = enter.exists && enter.isHittable
+            print("FIELD_ACTION", i,title,direct)
+            if direct { enter.tap() }
+            else { app.typeText("\n") }
         }
         for (i, name) in (names + [names[0]]).enumerated() {
             let field = show(i,name)
@@ -108,7 +117,7 @@ final class SmokeTests: XCTestCase {
                     expectValue(value+"3",in:show(12,name))
                     print("FIELD_ROTATE",name,value+"3")
                 }
-                app.typeText("\n")
+                advance(i)
             }
         }
         print("FIELD_HIDDEN",hidden)
