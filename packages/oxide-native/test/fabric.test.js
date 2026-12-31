@@ -643,6 +643,40 @@ test('Androidの番号欄で英字や記号を入力でき、タップすると�
 });
 
 for (const platform of ['android', 'ios']) {
+  test(platform + 'で保存済みの本文を表示し、最初の配置後にスクロールできる', () => {
+    const {render, frames, fabric, commands, events} = sample(platform);
+    const updates = [];
+    fabric.setNativeProps = (node, props) => updates.push([node, props]);
+    const body = '図書館📚 314\n\n'.repeat(10);
+    const field = (code, text) => [
+      1, code, 1, 14, 0, 16, ...string(text), ...string('記入'), ...string('メモ'),
+    ];
+    const current = () => frames.at(-1).children[0];
+    render(field(60, body));
+    const note = current();
+    assert.equal(note.props.text, body);
+    assert.equal(note.props.onLayout, platform === 'ios' ? true : undefined);
+    assert.equal(note.props.scrollEnabled, platform === 'ios' ? false : undefined);
+    fabric.emit(note.handle, 'topChange', {text: body + '本', eventCount: 1});
+    fabric.emit(note.handle, 'topLayout', {});
+    fabric.emit(note.handle, 'topLayout', {});
+    assert.deepEqual(updates, platform === 'ios'
+      ? [[note, {scrollEnabled: true, onLayout: false}]] : []);
+    assert.deepEqual(commands, []);
+    assert.deepEqual(events, [[1, 4, body + '本']]);
+    updates.length = 0;
+    render(field(9, '新しい見出し'));
+    assert.equal(current().props.onLayout, undefined);
+    render(field(60, body));
+    const stale = current();
+    render(field(9, '別の見出し'));
+    render(field(60, ''));
+    assert.equal(current().props.onLayout, undefined);
+    assert.equal(current().props.scrollEnabled, platform === 'ios' ? true : undefined);
+    fabric.emit(stale.handle, 'topLayout', {});
+    assert.deepEqual(updates, []);
+  });
+
   test(`${platform}の複数行入力では改行を保ち、入力中のカーソルを移さない`, () => {
     const {render, frames, fabric, commands, events} = sample(platform);
     const body = '図書館📚\n\n返却日';

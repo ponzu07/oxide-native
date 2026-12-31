@@ -2,7 +2,7 @@
 
 [English](README.en.md) | **日本語**
 
-[Catima](https://github.com/CatimaLoyalty/Android)の会員証管理を[oxide-native](../../README.ja.md)で作り直した非公式アプリです。npmとcrates.ioの公開版0.2.10を使います。
+[Catima](https://github.com/CatimaLoyalty/Android)の会員証管理を[oxide-native](../../README.ja.md)で作り直した非公式アプリです。npmとcrates.ioの公開版0.2.11を使います。
 
 [Androidの操作動画(34秒、MP4)](docs/demo.mp4?raw=true) | [横画面で絞り込みとQR提示(18秒、MP4)](docs/demo-wide.mp4?raw=true)
 
@@ -26,7 +26,7 @@ npm run android
 
 「カードを追加」で店名とカード番号を入力し、バーコード形式を選んで保存します。[カメラ](docs/camera.png)、画像、保存した写真からも読み取れます。コードの提示中は最長5分間、画面を明るくしてスリープを防ぎます。
 
-キーボードの「次へ」で入力欄を移動します。メモでは改行でき、空行も含めて保存やバックアップからの復元ができます。
+キーボードの「次へ」で入力欄を移動します。空行を含むメモを保存し、バックアップから復元できます。カードの詳細でメモを長押しすると、Androidでは選択した範囲、iOSではメモ全体をコピーできます。
 
 [見本のカード8枚](test/demo.csv)と[3ページのPDF](test/demo.pdf)を試すには、同じディレクトリから端末に転送します。
 
@@ -94,7 +94,7 @@ npx expo prebuild --platform android --no-clean --no-install
 エミュレーターでカード未登録のAPKを起動し、ファイル受信、写真の照合、画像とPDFの読み取り、登録、残高変更、再起動、回転、提示、共有、保管、削除を確認します。
 
 ```sh
-node test/android.mjs --share --files --photos --codes --pdf --rotate --formats
+node test/android.mjs --share --files --photos --codes --pdf --rotate --formats --keyboard
 ```
 
 `--files`はCSVの取り消し、画像の読み取り、ZIPから復元した写真の読み取りを確認します。`--formats`は13形式を提示画面から読み戻します。`--large`を付けると写真付きカードの保存時間と再起動後の表示を確認し、36件で分割保存を試せる状態にします。

@@ -1062,6 +1062,7 @@ for (const platform of ['android', 'ios']) {
     app.tap('取り込む');
     app.tap('Library');
     assert.ok(app.labels().includes(original));
+    assert.deepEqual(app.selectableText(), [original]);
     app.tap('編集');
     app.type('メモ', original + '\n', updated);
     assert.equal(app.state().draft.note, updated);
@@ -1072,6 +1073,7 @@ for (const platform of ['android', 'ios']) {
     again.type('店名・番号・メモを検索', '予約あり');
     again.tap('Library');
     assert.ok(again.labels().includes(updated));
+    assert.deepEqual(again.selectableText(), [updated]);
     const restored = decodeBackup(encodeBackup(JSON.parse(db.value)));
     assert.equal(restored.cards[0].note, updated);
     assert.equal(restored.cards[0].cardid, '000314159');

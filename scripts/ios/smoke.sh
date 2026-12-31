@@ -81,11 +81,16 @@ RUBY
 
 result="$PWD/target/ios/$example-$bundle.xcresult"
 if [[ -e $result ]]; then mv "$result" "$work/previous.xcresult"; fi
+status=0
 nice -n 10 xcodebuild test -project "$work/Smoke.xcodeproj" -scheme SmokeTests \
   -destination "platform=iOS Simulator,id=$udid" -destination-timeout 180 -parallel-testing-enabled NO -jobs 1 \
-  -derivedDataPath "$work/build" -resultBundlePath "$result"
+  -derivedDataPath "$work/build" -resultBundlePath "$result" || status=$?
 
 if [[ ${OXIDE_IOS_SCREENSHOTS:-} == export ]]; then
-  xcrun xcresulttool export attachments --path "$result" --output-path "$work/attachments"
-  node scripts/ios/preview.mjs "$work/attachments" "target/ios/$example-preview" "$example"
+  # テストが途中で失敗しても、そこまでの画面を取り出し、元の終了コードを返す。
+  exported=0
+  xcrun xcresulttool export attachments --path "$result" --output-path "$work/attachments" &&
+    node scripts/ios/preview.mjs "$work/attachments" "target/ios/$example-preview" "$example" || exported=$?
+  if (( status == 0 )); then status=$exported; fi
 fi
+exit "$status"

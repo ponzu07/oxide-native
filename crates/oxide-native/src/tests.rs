@@ -1,6 +1,95 @@
 use crate::{prelude::*, runtime};
 
 #[test]
+fn fields_capture_their_row_on_every_edit() {
+    fn assert_send_sync<T: Send + Sync>(_: &T) {}
+    let mut form = col((0..3).flat_map(|id| {
+        let unit = format!("記録{id}");
+        [
+            input("", "名前", move |s| (id, s)),
+            identifier_input("", "番号", "例", move |s| (id, format!("#{s}"))),
+            text_area("", "本文", move |s| (id, format!("{unit}/{s}"))),
+        ]
+    }));
+    assert_send_sync(&form);
+    assert_eq!(form.change(5, "A"), Some((1, "A".into())));
+    assert_eq!(form.change(3, "001"), Some((0, "#001".into())));
+    assert_eq!(form.change(10, "書\n店"), Some((2, "記録2/書\n店".into())));
+    assert_eq!(form.change(10, "本"), Some((2, "記録2/本".into())));
+}
+
+#[test]
+fn mapping_nested_messages_preserves_the_view_and_all_actions() {
+    let child = || {
+        scroll([row([
+            input("", "名前", |s| s).focus_next(),
+            text_area("", "本文", |s| s).on_submit("保存".into()),
+            button("閉じる", "閉じる".into()).selected(true),
+            text("説明").selectable(),
+        ])])
+        .scroll_key(101)
+        .on_end_reached("次".into())
+        .on_back("戻る".into())
+    };
+    let mut bytes = Vec::new();
+    let mut mapped = Vec::new();
+    child().encode(None, &mut bytes);
+    let section = String::from("図書館");
+    let mut view = child()
+        .map(move |s| format!("{section}/{s}"))
+        .map(|s| (9, s));
+    view.encode(None, &mut mapped);
+    assert_eq!(bytes, mapped);
+    let msg = |value: &str| (9, format!("図書館/{value}"));
+    assert_eq!(view.change(3, "店"), Some(msg("店")));
+    assert_eq!(view.submit_message(3), None);
+    assert_eq!(view.change(4, "本\n📚"), Some(msg("本\n📚")));
+    assert_eq!(view.submit_message(4), Some(&msg("保存")));
+    assert_eq!(view.message(5), Some(&msg("閉じる")));
+    assert_eq!(view.end_message(1), Some(&msg("次")));
+    assert_eq!(view.back_message(), Some(&msg("戻る")));
+}
+
+#[test]
+fn mapped_submit_uses_the_last_draft_in_the_right_row() {
+    #[derive(Clone)]
+    enum Field {
+        Input(String),
+        Save(String),
+    }
+    let mut app = runtime::<[String; 2], (usize, Field), (), _>(
+        |rows, (i, field)| match field {
+            Field::Input(value) => {
+                rows[i] = value;
+                Update::Draft
+            }
+            Field::Save(value) => {
+                rows[i] = format!("保存{value}");
+                Update::Render
+            }
+        },
+        |rows| {
+            col(rows.iter().enumerate().map(|(i, value)| {
+                input(value, "記録", Field::Input)
+                    .accessibility_label(format!("記録{i}"))
+                    .on_submit(Field::Save(value.clone()))
+                    .map(move |msg| (i, msg))
+            }))
+        },
+        None,
+    );
+    app.start();
+    for value in ["図", "図書館"] {
+        let len = value.len() as u32;
+        app.input(len).copy_from_slice(value.as_bytes());
+        app.change(3, len);
+    }
+    app.event(3, 5, 0., 0.);
+    app.save();
+    assert_eq!(app.state(), r#"["","保存図書館"]"#.as_bytes());
+}
+
+#[test]
 fn paragraphs_keep_the_complete_text_and_update_only_the_changed_properties() {
     let mut out = vec![];
     let normal = text::<()>("A").max_lines(2).max_lines(0);
