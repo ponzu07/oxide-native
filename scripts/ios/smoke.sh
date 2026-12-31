@@ -72,6 +72,7 @@ scheme.test_action.should_use_launch_scheme_args_env = false
 scheme.test_action.environment_variables = Xcodeproj::XCScheme::EnvironmentVariables.new([
   {key: 'OXIDE_BUNDLE_ID', value: bundle},
   {key: 'OXIDE_EXAMPLE', value: example},
+  {key: 'OXIDE_TRIAL', value: File.basename(work)},
   {key: 'OXIDE_IOS_SCREENSHOTS', value: ENV.fetch('OXIDE_IOS_SCREENSHOTS', '1')},
   {key: 'OXIDE_TEST_CSV', value: ENV.fetch('OXIDE_TEST_CSV', '')},
   {key: 'OXIDE_RETRY_CSV', value: ENV.fetch('OXIDE_RETRY_CSV', '')},
@@ -81,43 +82,70 @@ RUBY
 
 result="$PWD/target/ios/$example-$bundle.xcresult"
 if [[ -e $result ]]; then mv "$result" "$work/previous.xcresult"; fi
-run_tests() {
-  nice -n 10 xcodebuild test -project "$work/Smoke.xcodeproj" -scheme SmokeTests \
-    -destination "platform=iOS Simulator,id=$udid" -destination-timeout 180 -parallel-testing-enabled NO -jobs 1 \
-    -derivedDataPath "$work/build" -resultBundlePath "$result"
+trial=$(basename "$work")
+log=$PWD/target/ios/catima-expo.log
+file=$PWD/apps/catima/src
+cp "$file/lib.rs" "$file/ui.rs" "$work/"
+(
+  runner=
+  for change in first fault empty fixed back; do
+    while true; do
+      if [[ -e "$work/finished" ]]; then exit 5; fi
+      if [[ -z ${runner:-} || ! -d "$runner/tmp" ]]; then
+        runner=$(xcrun simctl get_app_container "$udid" dev.oxidenative.SmokeTests.xctrunner data 2>/dev/null || :)
+      fi
+      if [[ -n ${runner:-} && -f "$runner/tmp/$trial-$change" ]]; then break; fi
+      sleep 1
+    done
+    echo "HOST_SOURCE $change"
+    marker=$runner/tmp/$trial-$change
+    before=$(grep -Fc 'Rust → JS:' "$log")
+    n=$(grep -Fc '変更を反映できませんでした。' "$log" || true)
+    nice -n 10 node - "$work" "$file" "$change" <<'JS'
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const [work, dir, name] = process.argv.slice(2);
+const ui = name === 'first' || name === 'back';
+const path = ui ? '/ui.rs' : '/lib.rs';
+let text = fs.readFileSync(work + path, 'utf8');
+const start = 'fn restore(mut state: State) -> State {';
+if (name === 'first') {
+  assert.equal(text.split('"カードを追加"').length, 2);
+  text = text.replace('"カードを追加"', '"カードを登録"');
 }
-
-# テストで入力中の欄を確認してから、そのシミュレーターの配色を変更する。
-set_appearance() {
-  xcrun simctl ui "$udid" appearance "$1"
+if (name === 'fault' || name === 'empty') {
+  assert.equal(text.split(start).length, 2);
+  text = text.replace(start, start + '\n    ' + (name === 'fault'
+    ? 'assert_ne!(state.draft.cardid, "00031");'
+    : 'state.wallet.cards.clear();'));
 }
-
-follow_appearance() {
-  local line rc=0
-  while IFS= read -r line; do
-    printf '%s\n' "$line"
-    case "$line" in
-      'OXIDE_APPEARANCE dark') set_appearance dark || rc=$? ;;
-      'OXIDE_APPEARANCE light') set_appearance light || rc=$? ;;
-    esac
+fs.writeFileSync(dir + path, text);
+JS
+    until [[ "$(grep -Fc 'Rust → JS:' "$log")" -gt "$before" ]]; do
+      if [[ -e "$work/finished" ]]; then exit 5; fi
+      sleep 1
+    done
+    if [[ $change == fault || $change == empty ]]; then
+      until [[ "$(grep -Fc '変更を反映できませんでした。' "$log" || true)" -gt "$n" ]]; do
+        if [[ -e "$work/finished" ]]; then exit 5; fi
+        sleep 1
+      done
+      echo "CARD_WARNING $change"
+    fi
+    touch "$marker.ok"
   done
-  return "$rc"
-}
-
+) &
+worker=$!
 status=0
-if [[ $example == todo ]]; then
-  previous=$(xcrun simctl ui "$udid" appearance)
-  case "$previous" in
-    *[Dd]ark) previous=dark ;;
-    *[Ll]ight) previous=light ;;
-    *) echo "不明な配色 $previous" >&2; exit 1 ;;
-  esac
-  trap 'set_appearance "$previous"' EXIT
-  set_appearance light
-  printf "%s" "東京📚本店A🙂終" | xcrun simctl pbcopy "$udid"
-  run_tests 2>&1 | follow_appearance || status=$?
-else
-  run_tests || status=$?
+nice -n 10 xcodebuild test -project "$work/Smoke.xcodeproj" -scheme SmokeTests \
+  -destination "platform=iOS Simulator,id=$udid" -destination-timeout 180 -parallel-testing-enabled NO -jobs 1 \
+  -derivedDataPath "$work/build" -resultBundlePath "$result" || status=$?
+touch "$work/finished"
+wait "$worker" || status=5
+if (( status == 0 )); then
+  cmp "$file/lib.rs" "$work/lib.rs" || status=6
+  cmp "$file/ui.rs" "$work/ui.rs" || status=6
+  if grep -q 'reloads are disabled' "$log"; then status=7; fi
 fi
 
 if [[ ${OXIDE_IOS_SCREENSHOTS:-} == export ]]; then

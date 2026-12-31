@@ -58,73 +58,126 @@ final class SmokeTests: XCTestCase {
             add(screenshot)
         }
 
+        // 読み上げ対象外の挿絵は、案内文の上に鉛筆の黄色が描かれるかを調べる。
         try launch()
-        find("Membership", timeout: 120)
-        let first = app.textViews.element(boundBy: 0)
-        let number = app.textViews.element(boundBy: 1)
-        let focused = app.textViews.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
-        func aim(_ field: XCUIElement) {
-            XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
-            field.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-            if !focused.waitForExistence(timeout: 5) {
-                field.tap()
-                XCTAssertTrue(focused.waitForExistence(timeout: 10), app.debugDescription)
+            func tapWhenReady(_ label: String, timeout: TimeInterval = 15) {
+                let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+                XCTAssertTrue(button.waitForExistence(timeout: timeout), app.debugDescription)
+                // Expo Goの起動中は、名前が現れてもタップ位置を計算できないことがある。
+                let limit = Date().addingTimeInterval(30)
+                var previous = CGRect.null
+                while Date() < limit {
+                    if app.state == .runningForeground && button.exists {
+                        let frame = button.frame
+                        if !frame.isEmpty && frame == previous && app.frame.contains(frame)
+                            && button.isEnabled && button.isHittable {
+                            button.tap()
+                            return
+                        }
+                        previous = frame
+                    } else {
+                        previous = .null
+                    }
+                    Thread.sleep(forTimeInterval: 0.4)
+                }
+                XCTFail("タップできません \(label) \(previous)\n\(app.debugDescription)")
             }
-        }
-        func check(_ step: String, _ text: String, _ field: XCUIElement) {
-            expectValue(text, in: field)
-            print("LIMIT_VALUE", step, text, text.utf16.count)
+            find("最初のカードを追加", timeout: 120)
+            find("＋ カードを追加")
+            // 一覧内と画面下部の両方の入口を試す。
+            tapWhenReady(expoGo ? "最初のカードを追加" : "＋ カードを追加")
+            find("カードを追加")
+            if !expoGo { find("PDFから読取") }
+            func editorField(_ labels: [String]) -> XCUIElement {
+                let field = app.textViews.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
+                XCTAssertTrue(field.waitForExistence(timeout: 15), app.debugDescription)
+                return field
+            }
+            let name = ["店名", "店名 店名またはカード名"]
+            let member = ["会員番号", "会員番号 例 0012-AB"]
+            func fill(_ labels: [String], _ value: String) {
+                let f = editorField(labels)
+                let current = app.textViews.matching(NSPredicate(format: "label IN %@ AND hasKeyboardFocus == 1", labels)).firstMatch
+                f.tap()
+                if !current.waitForExistence(timeout: 8) {
+                    f.tap()
+                    XCTAssertTrue(current.waitForExistence(timeout: 10), app.debugDescription)
+                }
+                f.typeText(value)
+                expectValue(value, in: f)
+            }
+            fill(name, "Cafe")
+            fill(member, "0012")
+            find("保存").tap()
+            find("0012")
+            tapWhenReady("戻る")
+            find("Cafe")
+            tapWhenReady("＋ カードを追加")
+            find("カードを追加")
+            fill(name, "Bookshop")
+            fill(member, "00031")
+            let field = editorField(member)
+            let focused = app.textViews.matching(NSPredicate(format: "label IN %@ AND hasKeyboardFocus == 1", member)).firstMatch
+            let watch = FileManager.default.temporaryDirectory
+            let trial = try XCTUnwrap(env["OXIDE_TRIAL"])
+            func changeSource(_ name: String) throws {
+                print("CARD_REQUEST",name)
+                let file = watch.appendingPathComponent(trial + "-" + name)
+                try Data(name.utf8).write(to: file, options: .atomic)
+                let deadline = Date().addingTimeInterval(120)
+                while !FileManager.default.fileExists(atPath: file.path + ".ok") {
+                    guard Date() < deadline else {
+                        XCTFail("入力を保ったまま更新できません " + name)
+                        return
+                    }
+                    Thread.sleep(forTimeInterval: 0.5)
+                }
+            }
+            func check(_ name: String, _ value: String, _ button: String) {
+                find(button, timeout: 45)
+                expectValue(value, in: field)
+                XCTAssertTrue(focused.waitForExistence(timeout: 5),app.debugDescription)
+                print("CARD_FIELD",name,field.value as? String ?? "",button,focused.exists)
+                attachScreenshot()
+            }
+
+            check("ready","00031","カードを追加")
+            try changeSource("first")
+            check("changed","00031","カードを登録")
+            try changeSource("fault")
+            check("preserved","00031","カードを登録")
+            field.typeText("4")
+            check("append","000314","カードを登録")
+            try changeSource("empty")
+            check("refused","000314","カードを登録")
+            field.typeText("15")
+            check("again","00031415","カードを登録")
+            try changeSource("fixed")
+            try changeSource("back")
+            check("fixed","00031415","カードを追加")
+            field.typeText("9")
+            check("final","000314159","カードを追加")
+            find("バーコード形式    なし  ›").tap()
+            find("QRコード").tap()
+            expectValue("000314159", in: editorField(member))
+            find("保存").tap()
+            find("000314159")
+            find("お気に入りに追加").tap()
+            find("お気に入りから外す")
+            app.terminate()
+            try launch()
+            find("Cafe",timeout:120)
+            tapWhenReady("★ Bookshop", timeout: 120)
+            tapWhenReady("QRコード を表示")
+            find("提示用バーコード")
+            find("000314159")
+            print("CARD_SAVED","000314159")
             attachScreenshot()
-        }
-        func action(_ name: String) {
-            let button = find(name)
-            if !button.isHittable { app.swipeUp() }
-            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
-            button.tap()
-        }
-        attachScreenshot()
-        aim(first)
-        first.tap()
-        let paste = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label IN %@", ["Paste", "ペースト"])).firstMatch
-        if !paste.waitForExistence(timeout: 5) { first.press(forDuration: 1) }
-        XCTAssertTrue(paste.waitForExistence(timeout: 10), app.debugDescription)
-        paste.tap()
-        check("paste", "東京📚本店A", first)
-        first.typeText("12")
-        check("full", "東京📚本店A1", first)
-        action("Lock number")
-        find("Edit number")
-        check("lowered", "東京📚本店A1", first)
-        if !first.isHittable { app.swipeDown() }
-        aim(first)
-        first.typeText("3")
-        check("stillFull", "東京📚本店A1", first)
-        let backspace = XCUIKeyboardKey.delete.rawValue
-        first.typeText(backspace + backspace)
-        check("shorter", "東京📚本店", first)
-        first.typeText(backspace + backspace)
-        check("limit", "東京📚", first)
-        first.typeText("4")
-        check("oneMore", "東京📚", first)
-        action("Edit number")
-        find("Lock number")
-        if !first.isHittable { app.swipeDown() }
-        aim(first)
-        first.typeText("12345")
-        check("longer", "東京📚1234", first)
-        aim(number)
-        number.typeText("00012345")
-        check("zeros", "000123", number)
-        action("Lock number")
-        find("Edit number")
-        action("Saved name")
-        check("restore", "東京📚駅前図書館", first)
-        action("Clear name")
-        if !first.isHittable { app.swipeDown() }
-        aim(first)
-        first.typeText("00123")
-        check("afterClear", "0012", first)
-        print("LIMIT_DONE", expoGo ? "expo" : "release")
+            tapWhenReady("閉じる")
+            tapWhenReady("戻る")
+            tapWhenReady("Cafe")
+            find("0012")
+            print("CARD_KEPT","0012")
+            attachScreenshot()
     }
 }

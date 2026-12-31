@@ -99,16 +99,41 @@ fn contrast(bg: u32) -> u32 {
     if l / 0.05 >= 1.05 / l { BLACK } else { WHITE }
 }
 
-fn tile(card: &Card, today: &str) -> V {
+// 長い店名は両端を残し、末尾の支店名が違うカードを選べるようにする。
+fn store_label(store: &str, half: usize) -> String {
+    let chars = store
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c });
+    if chars.clone().nth(half * 2).is_none() {
+        return chars.collect();
+    }
+    let mut label = chars.clone().take(half).collect::<String>();
+    label.push('…');
+    label.extend(chars.rev().take(half).collect::<Vec<_>>().into_iter().rev());
+    label
+}
+
+fn tile(card: &Card, today: &str, search_only: bool) -> V {
     let color = card.headercolor as u32 | 0xff000000;
     let fg = contrast(color);
     let star = if card.starstatus { "★ " } else { "" };
-    let title = format!("{star}{}", summary(&card.store, 32));
+    let title = format!("{star}{}", store_label(&card.store, 48));
     let size = match title.chars().count() {
         0..=6 => 22.,
         7..=11 => 17.,
         _ => 14.,
     };
+    if search_only {
+        return button(title, Msg::Open(card.id))
+            .size(size)
+            .single_line(Ellipsis::Middle)
+            .padding(10.)
+            .padding_vertical(4.)
+            .background(color)
+            .color(fg)
+            .bold()
+            .radius(14.);
+    }
     let meta = match card.status(today) {
         "" if card.balance != "0" => amount(card),
         "" if !card.groups.is_empty() => summary(&card.groups[0], 16),
@@ -116,8 +141,10 @@ fn tile(card: &Card, today: &str) -> V {
         "" => format_name(&card.barcodetype),
         status => status.into(),
     };
+    let preview = format!("{star}{}", store_label(&card.store, 16));
     col([
-        button(title, Msg::Open(card.id))
+        button(preview, Msg::Open(card.id))
+            .accessibility_label(title)
             .grow()
             .size(size)
             .bold()
@@ -230,58 +257,60 @@ impl Theme {
         } else {
             "Catima"
         };
-        let mut controls = vec![
-            row([
-                self.label(title)
-                    .size(if s.archived { 21. } else { 29. })
-                    .bold()
-                    .grow(),
-                self.action("並べ替え", Msg::Show(Page::Filters))
-                    .padding(6.)
-                    .background(self.base),
-                self.action("メニュー", Msg::Show(Page::Transfer))
-                    .padding(6.)
-                    .background(self.base),
-            ]),
-            row([
-                input(&s.query, "店名・番号・メモを検索", Msg::Search)
-                    .grow()
-                    .padding(12.)
-                    .background(self.soft)
-                    .radius(20.)
-                    .color(self.ink),
-                if s.query.is_empty() {
-                    self.hint(count).padding(10.)
+        let heading = row([
+            self.label(title)
+                .heading()
+                .size(if s.archived { 21. } else { 29. })
+                .bold()
+                .grow(),
+            self.action("並べ替え", Msg::Show(Page::Filters))
+                .padding(6.)
+                .background(self.base),
+            self.action("メニュー", Msg::Show(Page::Transfer))
+                .padding(6.)
+                .background(self.base),
+        ]);
+        let search = row([
+            search_input(&s.query, "店名・番号・メモを検索", Msg::Search)
+                .grow()
+                .padding(12.)
+                .background(self.soft)
+                .radius(20.)
+                .color(self.ink),
+            if s.query.is_empty() {
+                self.hint(count).padding(10.)
+            } else {
+                self.action(format!("{count}  クリア"), Msg::Search(String::new()))
+                    .background(self.base)
+            },
+        ]);
+        let filters = row([
+            self.chip(
+                "すべて",
+                Msg::Filter(String::new()),
+                !s.starred && !s.archived && s.group.is_empty(),
+            )
+            .padding(2.),
+            self.choice("★", Msg::Starred, s.starred)
+                .accessibility_label("お気に入り"),
+            self.chip(
+                if s.group.is_empty() {
+                    "グループ".to_owned()
                 } else {
-                    self.action(format!("{count}  クリア"), Msg::Search(String::new()))
-                        .background(self.base)
+                    summary(&s.group, 6)
                 },
-            ]),
-            row([
-                self.chip(
-                    "すべて",
-                    Msg::Filter(String::new()),
-                    !s.starred && !s.archived && s.group.is_empty(),
-                )
-                .padding(2.),
-                self.choice("★", Msg::Starred, s.starred)
-                    .accessibility_label("お気に入り"),
-                self.chip(
-                    if s.group.is_empty() {
-                        "グループ".to_owned()
-                    } else {
-                        summary(&s.group, 6)
-                    },
-                    Msg::Show(Page::Groups),
-                    !s.group.is_empty(),
-                )
-                .padding(2.),
-                self.choice("保管", Msg::Archived, s.archived),
-            ])
-            .stretch()
-            .gap(5.),
-        ];
-        let rows = if cards.is_empty() {
+                Msg::Show(Page::Groups),
+                !s.group.is_empty(),
+            )
+            .padding(2.),
+            self.choice("保管", Msg::Archived, s.archived),
+        ])
+        .stretch()
+        .gap(5.);
+        let search_only = s.wide && s.search_only;
+        let mut rows = if search_only && cards.is_empty() {
+            vec![self.hint("該当するカードはありません").padding(8.)]
+        } else if cards.is_empty() {
             let empty = s.wallet.cards.is_empty();
             let mut items = vec![
                 col([
@@ -319,37 +348,41 @@ impl Theme {
             }
             items
         } else {
-            pairs(
-                cards
-                    .into_iter()
-                    .skip(page * PAGE_SIZE)
-                    .take(PAGE_SIZE)
-                    .map(|c| tile(c, &s.today))
-                    .collect(),
-            )
+            let items = cards
+                .into_iter()
+                .skip(page * PAGE_SIZE)
+                .take(PAGE_SIZE)
+                .map(|c| tile(c, &s.today, search_only))
+                .collect();
+            if search_only { items } else { pairs(items) }
         };
-        let mut results = vec![list(s, rows)];
-        if pages > 1 {
-            results.push(
-                row([
-                    if page > 0 {
-                        self.action("前へ", Msg::ListPage(page - 1)).grow()
-                    } else {
-                        col([]).grow()
-                    },
-                    text(format!("{} / {pages}", page + 1))
-                        .color(self.sub)
-                        .size(14.)
-                        .grow(),
-                    if page + 1 < pages {
-                        self.action("次へ", Msg::ListPage(page + 1)).grow()
-                    } else {
-                        col([]).grow()
-                    },
-                ])
-                .gap(8.),
-            );
-        }
+        let pager = (pages > 1).then(|| {
+            row([
+                if page > 0 {
+                    self.action("前へ", Msg::ListPage(page - 1)).grow()
+                } else {
+                    col([]).grow()
+                },
+                text(format!("{} / {pages}", page + 1))
+                    .color(self.sub)
+                    .size(14.)
+                    .grow(),
+                if page + 1 < pages {
+                    self.action("次へ", Msg::ListPage(page + 1)).grow()
+                } else {
+                    col([]).grow()
+                },
+            ])
+            .gap(8.)
+        });
+        let results = if search_only {
+            rows.extend(pager);
+            vec![list(s, rows).gap(6.)]
+        } else {
+            let mut panel = vec![list(s, rows)];
+            panel.extend(pager);
+            panel
+        };
         let actions = row([
             self.action("スキャン", Msg::Request("scan"))
                 .background(self.selected),
@@ -357,28 +390,42 @@ impl Theme {
         ])
         .stretch()
         .gap(10.);
+        // 回転しても検索欄の親を変えない。横画面は検索欄以外の操作だけをスクロールする。
         if s.wide {
-            // 横画面でも検索欄やページ送りでカードが押し出されないようにする。
-            controls.push(actions);
+            let mut controls = vec![search];
+            if !search_only {
+                controls.push(
+                    scroll([heading, filters, actions])
+                        .grow()
+                        .stretch()
+                        .gap(10.),
+                );
+            }
             return vec![
                 row([
-                    scroll(controls).grow().stretch().gap(10.),
+                    col(controls).grow().stretch().gap(10.),
                     col(results).grow().stretch().gap(10.),
                 ])
+                .key(1)
                 .grow()
                 .stretch()
                 .gap(16.),
             ];
         }
-        controls.extend(results);
-        controls.push(actions);
-        controls
+        let mut page = vec![
+            heading,
+            row([col([search]).grow().stretch()]).key(1),
+            filters,
+        ];
+        page.extend(results);
+        page.push(actions);
+        page
     }
 
     fn heading(&self, title: &str) -> V {
         row([
             self.action("戻る", Msg::Back).background(self.base),
-            self.label(title).grow().bold().size(22.),
+            self.label(title).heading().grow().bold().size(22.),
         ])
         .gap(8.)
     }
@@ -439,10 +486,26 @@ impl Theme {
             options
         } else {
             vec![
-                self.field("店名", &c.store, "店名またはカード名", Msg::Store),
                 self.labeled_field(
-                    "カード番号",
-                    identifier_input(&c.cardid, "会員番号", "例 0012-AB", Msg::Number).focus_next(),
+                    if s.check_store && c.store.trim().is_empty() {
+                        "店名が未入力です"
+                    } else {
+                        "店名"
+                    },
+                    input(&c.store, "店名またはカード名", Msg::Store)
+                        .accessibility_label("店名")
+                        .on_focus_change(Msg::StoreFocus)
+                        .focus_next(),
+                ),
+                self.labeled_field(
+                    if s.check_number && c.cardid.trim().is_empty() {
+                        "カード番号が未入力です"
+                    } else {
+                        "カード番号"
+                    },
+                    identifier_input(&c.cardid, "会員番号", "例 0012-AB", Msg::Number)
+                        .on_focus_change(Msg::NumberFocus)
+                        .focus_next(),
                 ),
                 self.action(
                     format!("バーコード形式    {}  ›", format_name(&c.barcodetype)),
@@ -520,7 +583,7 @@ impl Theme {
         let fg = contrast(color);
         let mut rows = vec![
             col([
-                self.label(&c.store).color(fg).size(24.).bold(),
+                self.label(&c.store).heading().color(fg).size(24.).bold(),
                 self.label(&c.cardid).size(20.).color(fg),
             ])
             .stretch()
@@ -629,8 +692,11 @@ impl Theme {
             row(Side::ALL.map(|side| self.chip(side.title(), Msg::Side(side), side == s.side)))
                 .gap(6.),
         ];
-        let attached = s.draft.photos.contains_key(&s.side);
-        if attached {
+        let attached = s.draft.photos.get(&s.side);
+        if let Some(key) = attached {
+            rows.push(col([
+                image(key, 192, 112).accessibility_label(format!("{}のプレビュー", s.side.title()))
+            ]));
             rows.push(self.primary(
                 format!("{}を表示", s.side.title()),
                 Msg::Show(Page::PhotoDraft),
@@ -645,7 +711,7 @@ impl Theme {
             ])
             .gap(8.),
         );
-        if attached {
+        if attached.is_some() {
             rows.push(self.action("この写真からコードを読み取る", Msg::Request("scanPhoto")));
             rows.push(self.action("この写真を外す", Msg::Detach));
         }
@@ -753,6 +819,7 @@ impl Theme {
                     s,
                     vec![
                         text("カード共有用QRコード")
+                            .heading()
                             .bold()
                             .size(19.)
                             .color(self.ink),
@@ -766,7 +833,7 @@ impl Theme {
                 list(
                     s,
                     vec![
-                        text(&c.store).bold().size(22.).color(self.ink),
+                        text(&c.store).heading().bold().size(22.).color(self.ink),
                         text(if c.barcodeid.is_empty() {
                             &c.cardid
                         } else {
@@ -942,7 +1009,7 @@ impl Theme {
         match s.page {
             Page::Home => self.home(s),
             Page::Recovery => vec![
-                self.label("Catima").size(29.).bold(),
+                self.label("Catima").heading().size(29.).bold(),
                 list(
                     s,
                     vec![
@@ -1027,7 +1094,7 @@ impl Theme {
         };
         if !progress.is_empty() {
             return col([
-                text("Catima").size(28.).bold().color(self.accent),
+                text("Catima").heading().size(28.).bold().color(self.accent),
                 text(progress).size(17.).color(self.ink),
             ])
             .grow()
@@ -1053,12 +1120,17 @@ impl Theme {
                     .radius(12.),
             );
         }
-        col(children)
+        let page = col(children)
             .grow()
             .stretch()
             .gap(10.)
             .padding(14.)
-            .background(self.base)
+            .background(self.base);
+        if s.page == Page::Home && s.wide && s.search_only {
+            page.padding_vertical(7.)
+        } else {
+            page
+        }
     }
 }
 

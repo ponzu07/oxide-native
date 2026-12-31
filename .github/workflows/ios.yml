@@ -12,13 +12,13 @@ concurrency:
 
 jobs:
   simulator:
-    name: simulator (todo)
+    name: simulator (catima)
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 55
     strategy:
       matrix:
         include:
-          - example: todo
+          - example: catima
             second: ''
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
@@ -38,27 +38,32 @@ jobs:
       - name: Install dependencies
         id: dependencies
         run: |
-          test "$(uname -m)" = arm64
-          xcrun simctl help pbpaste
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios,wasm32-unknown-unknown
-          nice -n 10 npm ci
-          test "$(node_modules/.bin/oxide-native --version)" = 0.2.20
+          simulator=aarch64-apple-ios-sim
+          if [[ $(uname -m) == x86_64 ]]; then simulator=x86_64-apple-ios; fi
+          echo "Rust simulator target $simulator"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$simulator,aarch64-apple-ios,wasm32-unknown-unknown"
+          version=$(node -p 'require("./packages/oxide-native/package.json").version')
+          candidate="$RUNNER_TEMP/oxide-native-$version"
+          nice -n 10 npm pack --workspace packages/oxide-native --ignore-scripts --pack-destination "$RUNNER_TEMP"
+          nice -n 10 cargo package --locked --no-verify -p oxide-native
+          shasum -a 256 "$candidate.tgz" "target/package/oxide-native-$version.crate"
+          tar -xzf "target/package/oxide-native-$version.crate" -C "$RUNNER_TEMP"
+          test "$version" = "0.2.20"
+          (
+            cd apps/catima
+            nice -n 10 cargo add --path "$candidate"
+            nice -n 10 npm install --save-exact --ignore-scripts --no-audit --no-fund "$candidate.tgz"
+            test "$(node_modules/.bin/oxide-native --version)" = "$version"
+            nice -n 10 cargo tree --locked -p oxide-native | grep -F "oxide-native v$version ($candidate)"
+          )
           ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
           mkdir -p target/ios/spacing
-      - name: Test todo in Expo Go
-        timeout-minutes: 25
+      - name: Test catima in Expo Go
+        timeout-minutes: 42
         run: |
           result=0
-          nice -n 10 bash scripts/test-ios.sh todo expo-go || result=$?
-          if test -d target/ios/todo-preview; then mv target/ios/todo-preview target/ios/spacing/expo; fi
-          exit "$result"
-      - name: Build and test todo for release
-        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
-        timeout-minutes: 40
-        run: |
-          result=0
-          nice -n 10 bash scripts/test-ios.sh todo release || result=$?
-          if test -d target/ios/todo-preview; then mv target/ios/todo-preview target/ios/spacing/release; fi
+          nice -n 10 bash scripts/test-ios.sh catima expo-go || result=$?
+          if test -d target/ios/catima-preview; then mv target/ios/catima-preview target/ios/spacing/expo; fi
           exit "$result"
       - name: Save iPhone screenshots
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}

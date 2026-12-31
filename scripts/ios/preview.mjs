@@ -23,7 +23,7 @@ for (const [name, file] of images) {
 if (example === 'catima') {
   // 提示画面でバーコードの画像が欠けると、番号のラベルだけでは検出できない。
   const {decode} = await import('../../apps/catima/test/decode.js');
-  const file = images.get('oxide-1');
+  const file = images.get('oxide-9');
   assert.ok(file, 'Missing Catima presentation screenshot');
   const codes = await decode(readFileSync(join(source, file)));
   assert.deepEqual(codes.map(({format, text}) => [format, text]), [['QRCode', '000314159']]);

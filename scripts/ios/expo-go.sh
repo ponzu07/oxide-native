@@ -23,7 +23,8 @@ project=(-w "examples/$example")
 if [[ $example == catima ]]; then project=(--prefix apps/catima); fi
 if [[ $example == form ]]; then project=(--prefix target/OxideForm); fi
 if [[ $example == notes ]]; then project=(--prefix target/OxideNotes); fi
-CI=1 EXPO_NO_DEV_MENU=1 EXPO_OFFLINE=1 FORCE_COLOR=0 nice -n 10 npm start "${project[@]}" -- \
+unset CI
+EXPO_NO_DEV_MENU=1 EXPO_OFFLINE=1 FORCE_COLOR=0 nice -n 10 npm start "${project[@]}" -- \
   --localhost --port 8081 --max-workers 1 >"$log" 2>&1 &
 server=$!
 boot=

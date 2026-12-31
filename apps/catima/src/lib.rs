@@ -75,6 +75,10 @@ struct State {
     page: Page,
     current: u32,
     draft: Card,
+    #[serde(skip)]
+    check_store: bool,
+    #[serde(skip)]
+    check_number: bool,
     side: Side,
     options: bool,
     query: String,
@@ -103,6 +107,7 @@ struct State {
     scan_origin: Page,
     dark: bool,
     wide: bool,
+    search_only: bool,
     today: String,
     now: i64,
     notice: String,
@@ -131,7 +136,9 @@ enum Msg {
     Archived,
     Sort(u8),
     Store(String),
+    StoreFocus(bool),
     Number(String),
+    NumberFocus(bool),
     Code(String),
     Format(&'static str),
     Side(Side),
@@ -231,6 +238,8 @@ impl State {
     fn edit(&mut self, card: Card) {
         self.edit_origin = self.page;
         self.draft = card;
+        self.check_store = false;
+        self.check_number = false;
         self.side = Side::Front;
         self.options = false;
         self.new_group.clear();
@@ -357,7 +366,10 @@ impl State {
 
 fn update(s: &mut State, msg: Msg) -> Update {
     // 入力欄だけの変更なら、最後の文字が保存ボタンを押している間に届いても受け付ける。
+    let focus = matches!(msg, Msg::StoreFocus(_) | Msg::NumberFocus(_));
     let draft = s.notice.is_empty()
+        && !(s.check_store && matches!(msg, Msg::Store(_)))
+        && !(s.check_number && matches!(msg, Msg::Number(_)))
         && matches!(
             msg,
             Msg::Store(_)
@@ -371,8 +383,10 @@ fn update(s: &mut State, msg: Msg) -> Update {
                 | Msg::Delta(_)
                 | Msg::GroupName(_)
         );
-    s.imported = false;
-    s.notice.clear();
+    if !focus {
+        s.imported = false;
+        s.notice.clear();
+    }
     // 検索中以外の操作ではカードが変わり得る。以前のメモは残さない。
     if !matches!(&msg, Msg::Search(q) if !q.trim().is_empty()) {
         s.notes = Default::default();
@@ -436,6 +450,8 @@ fn update(s: &mut State, msg: Msg) -> Update {
             }
         }
         Msg::Save => s.effect = "validate".into(),
+        Msg::StoreFocus(active) => s.check_store = !active,
+        Msg::NumberFocus(active) => s.check_number = !active,
         Msg::Store(text) => s.draft.store = text,
         Msg::Number(text) => s.draft.cardid = text,
         Msg::Code(text) => s.draft.barcodeid = text,
@@ -577,7 +593,13 @@ fn update(s: &mut State, msg: Msg) -> Update {
             }
         }
     }
-    if draft { Update::Draft } else { Update::Render }
+    if focus {
+        Update::ViewOnly
+    } else if draft {
+        Update::Draft
+    } else {
+        Update::Render
+    }
 }
 
 fn restore(mut state: State) -> State {
