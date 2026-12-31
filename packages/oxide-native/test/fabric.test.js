@@ -49,26 +49,6 @@ function sample(platform, update, resolveImage) {
 }
 
 for (const platform of ['android', 'ios']) {
-  test(platform + 'で配色対応の画面の不透明な背景だけを余白まで延ばす', () => {
-    const {render, frames} = sample(platform);
-    const dark = 0xff102120;
-    function draw(kind, color, style, expected, themed = true) {
-      const body = kind === 14 ? string('追加') : [16, 72, 73].includes(kind) ? [1, 0] : [0];
-      const data = [1, kind, 1, 16, 12, 16, 1, 2, -1, color, -1, 0, 0, ...body];
-      assert.equal(render(data, themed), style);
-      const root = frames.at(-1);
-      assert.equal(root.props.backgroundColor, expected | 0);
-      assert.equal(root.children[0].props.backgroundColor, color | 0);
-    }
-    draw(11, dark, 'dark-content', -1, false);
-    for (const kind of [11, 12, 16, 72, 73]) {
-      draw(kind, dark, 'light-content', dark);
-      draw(kind, 0x80102120, 'dark-content', -1);
-      draw(kind, 0xfff2f6f6, 'dark-content', 0xfff2f6f6);
-    }
-    draw(14, dark, 'dark-content', -1);
-  });
-
   test(platform + 'で入力中の配色変更は選択範囲を動かさず、iOSの既存の文字にも反映する', () => {
     const {render, frames, fabric, commands} = sample(platform);
     function draw(text, background) {
@@ -98,44 +78,69 @@ for (const platform of ['android', 'ios']) {
     assert.deepEqual(commands.map(c => c.slice(1)), [['setTextAndSelection', [3, '', 0, 0]]]);
   });
 
-  test(platform + 'で入力文字と入力例の既定色は背景と4.5以上のコントラスト比を保つ', () => {
+  test(platform + 'で配色対応の画面の不透明な背景だけを余白まで延ばす', () => {
     const {render, frames} = sample(platform);
-    const luminance = color => {
-      const [r, g, b] = [16, 8, 0].map(shift => {
-        const n = ((color >> shift) & 255) / 255;
-        return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    let tag;
-    for (const [panel, field, visible] of [
-      [0xffffffff, 0xff192d2d, 0xff192d2d],
-      [0xff102120, -1, 0xff102120],
-      [0xff000000, 0x80ffffff, 0xff808080],
-      [0xffffffff, 0xd0000000, 0xff2f2f2f],
-      [0xffffffff, 0xff757575, 0xff757575],
-      [0xff192d2d, 0xffffffff, 0xffffffff],
-    ]) {
-      for (const ink of [0xffacebcd, -1]) {
-        render([
-          1, 11, 1, 16, 12, 16, 1, 2, -1, panel, -1, 0, 0, 1,
-            15, 2, 8, 0, 18, 0, 0, ink, field, 12, 0, 0,
-              ...string(''), ...string('名前'),
-        ]);
-        const item = frames.at(-1).children[0].children[0];
-        tag ??= item.tag;
-        assert.equal(item.tag, tag);
-        const colors = [item.props.placeholderTextColor];
-        if (ink === -1) colors.push(item.props.color);
-        else assert.equal(item.props.color, ink | 0);
-        for (const color of colors) {
-          const a = luminance(color) + 0.05;
-          const b = luminance(visible) + 0.05;
-          assert.ok(Math.max(a, b) / Math.min(a, b) >= 4.5, visible.toString(16));
+    const dark = 0xff102120;
+    function draw(kind, color, style, expected, themed = true) {
+      const body = kind === 14 ? string('追加') : [16, 72, 73].includes(kind) ? [1, 0] : [0];
+      const data = [1, kind, 1, 16, 12, 16, 1, 2, -1, color, -1, 0, 0, ...body];
+      assert.equal(render(data, themed), style);
+      const root = frames.at(-1);
+      assert.equal(root.props.backgroundColor, expected | 0);
+      assert.equal(root.children[0].props.backgroundColor, color | 0);
+    }
+    draw(11, dark, 'dark-content', -1, false);
+    for (const kind of [11, 12, 16, 72, 73]) {
+      draw(kind, dark, 'light-content', dark);
+      draw(kind, 0x80102120, 'dark-content', -1);
+      draw(kind, 0xfff2f6f6, 'dark-content', 0xfff2f6f6);
+    }
+    draw(14, dark, 'dark-content', -1);
+  });
+
+  for (const locked of [false, true]) {
+    const label = locked ? '編集を止めた欄' : '編集中の欄';
+    test(platform + 'の' + label + 'で入力文字と入力例の既定色は背景と4.5以上のコントラスト比を保つ', () => {
+      const {render, frames} = sample(platform);
+      const luminance = color => {
+        const [r, g, b] = [16, 8, 0].map(shift => {
+          const n = ((color >> shift) & 255) / 255;
+          return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      let tag;
+      for (const [panel, field, visible] of [
+        [0xffffffff, 0xff192d2d, 0xff192d2d],
+        [0xff102120, -1, 0xff102120],
+        [0xff000000, 0x80ffffff, 0xff808080],
+        [0xffffffff, 0xd0000000, 0xff2f2f2f],
+        [0xffffffff, 0xff757575, 0xff757575],
+        [0xff192d2d, 0xffffffff, 0xffffffff],
+      ]) {
+        for (const ink of [0xffacebcd, -1]) {
+          render([
+            1, 11, 1, 16, 12, 16, 1, 2, -1, panel, -1, 0, 0, 1,
+              locked ? 135 : 15, 2, 8, 0, 18, 0, 0, ink, field, 12, 0, 0,
+                ...string(''), ...string('名前'),
+          ]);
+          const item = frames.at(-1).children[0].children[0];
+          tag ??= item.tag;
+          assert.equal(item.tag, tag);
+          assert.equal(item.props.editable, !locked);
+          assert.equal(item.props.opacity ?? 1, 1);
+          const colors = [item.props.placeholderTextColor];
+          if (ink === -1) colors.push(item.props.color);
+          else assert.equal(item.props.color, ink | 0);
+          for (const color of colors) {
+            const a = luminance(color) + 0.05;
+            const b = luminance(visible) + 0.05;
+            assert.ok(Math.max(a, b) / Math.min(a, b) >= 4.5, visible.toString(16));
+          }
         }
       }
-    }
-  });
+    });
+  }
 
   test(platform + 'で変化のない画像を使い回し、同じURIでも寸法や倍率が変われば更新する', () => {
     const source = {uri: 'file:///cache/front.png', scale: 2, width: 240, height: 180};
@@ -473,6 +478,125 @@ for (const platform of ['android', 'ios']) {
     assert.ok(!body().props.selectable);
     assert.equal(body().tag, first.tag);
     assert.equal(body().children[0].props.text, full);
+  });
+
+  test(platform + 'で上下と左右の余白を分け、再描画で元に戻す', () => {
+    const {render, frames} = sample(platform);
+    const root = () => frames.at(-1).children[0];
+    const check = (view, x, y) => {
+      assert.equal(view.props.paddingHorizontal, x);
+      assert.equal(view.props.paddingVertical, y);
+      assert.ok(view.props.padding == null);
+    };
+    render([
+      1, 481, 1, 14, 6, 16, 8, 5,
+      483, 2, 10, 0, 16, 2, ...string('A'),
+      484, 3, 10, 0, 16, 4, ...string('B'),
+      915, 4, 12, 0, 16, 0, 1, 0, -1, -1, -1, 0, 0, 0, ...string('入力'), ...string('検索'),
+      486, 5, 6, 0, 16, 3, 0, 0,
+      544, 6, 2, 0, 16, 1, 20, 24, ...string('photo'), 0,
+    ]);
+    check(root(), 14, 8);
+    assert.equal(root().props.gap, 6);
+    const [name, action, field, list, photo] = root().children;
+    check(name, 10, 2);
+    check(action, 10, 4);
+    assert.equal(action.props.minHeight, 48);
+    assert.equal(action.children[0].props.padding, 0);
+    assert.equal(action.children[0].props.paddingVertical, undefined);
+    check(field, 12, 0);
+    assert.equal(field.props.flex, 1);
+    assert.equal(field.props.editable, false);
+    assert.equal(field.props.placeholder, '入力');
+    assert.equal(field.props.accessibilityLabel, '検索');
+    check(list.children[0], 6, 3);
+    check(photo, 2, 1);
+
+    render([5, 3, 2, 6, 0, 16, ...string('A'), 5, 4, 3, 8, 0, 16, ...string('B')]);
+    for (const [index, before, padding] of [[0, name, 6], [1, action, 8]]) {
+      const view = root().children[index];
+      assert.equal(view.tag, before.tag);
+      assert.equal(view.props.padding, padding);
+      assert.equal(view.props.paddingHorizontal, null);
+      assert.equal(view.props.paddingVertical, null);
+    }
+    render([5, 484, 3, 12, 0, 16, 4, ...string('B')]);
+    check(root().children[1], 12, 4);
+  });
+
+  test(platform + 'で1行の省略位置を変えても本文と操作名に全文が残る', () => {
+    const {render, frames, fabric, events} = sample(platform);
+    const title = '同じ名前の長い書店📚中央駅前支店';
+    const current = () => frames.at(-1).children[0];
+    render([1, 67, 1, 0, 0, 16, ...string(title), 1, 1]);
+    const first = current();
+    assert.equal(first.props.numberOfLines, 1);
+    assert.equal(first.props.ellipsizeMode, 'head');
+    assert.equal(first.props.selectable, true);
+    render([5, 77, 1, 0, 0, 16, 0, 1, -1, -1, -1, 0, 1, ...string(title), 0, 2]);
+    assert.equal(current().tag, first.tag);
+    assert.equal(current().props.ellipsizeMode, 'middle');
+    assert.equal(current().props.fontWeight, 'bold');
+    assert.equal(current().children[0].props.text, title);
+    assert.ok(!current().props.selectable);
+    render([5, 61, 1, 0, 0, 16, ...string(title), 1, 3]);
+    assert.equal(current().props.ellipsizeMode, 'tail');
+    assert.equal(current().props.numberOfLines, 3);
+    render([1, 68, 1, 0, 0, 16, ...string(title), 0, -1, -1, 0, 2]);
+    const action = current();
+    assert.equal(action.props.accessibilityLabel, title);
+    assert.equal(action.children[0].props.ellipsizeMode, 'middle');
+    assert.equal(action.children[0].props.numberOfLines, 1);
+    const activate = platform === 'ios' ? 'topAccessibilityTap' : 'topClick';
+    fabric.emit(action.handle, activate, {});
+    assert.equal(events.length, 2);
+    render([5, 78, 1, 0, 0, 16, 0, 0, -1, -1, 4, 0, 0,
+      ...string(title), ...string('本を返す'), -1, 1, 1, 1]);
+    assert.equal(current().props.accessibilityLabel, '本を返す');
+    assert.equal(current().props.accessibilityState.selected, true);
+    assert.equal(current().children[0].children[0].props.text, title);
+    assert.equal(current().children[0].props.ellipsizeMode, 'head');
+    fabric.emit(action.handle, activate, {});
+    assert.equal(events.length, 2);
+    render([5, 4, 1, 0, 0, 16, ...string(title)]);
+    assert.ok(!current().children[0].props.numberOfLines);
+    assert.ok(!current().children[0].props.ellipsizeMode);
+  });
+
+  test(platform + 'でボタンの行数を変えても全文と読み上げ名を保ち、有効なときだけ操作できる', () => {
+    const {render, frames, fabric, events} = sample(platform);
+    const activate = platform === 'ios' ? 'topAccessibilityTap' : 'topClick';
+    const full = '駅前の書店📚\n会員番号';
+    const action = () => frames.at(-1).children[0];
+    const line = () => action().children[0];
+    render([1, 66, 1, 0, 0, 16, ...string(full), 0, -1, -1, 0, 1]);
+    const first = action();
+    assert.equal(first.props.accessibilityLabel, full);
+    assert.equal(line().props.numberOfLines, 1);
+    assert.equal(line().props.ellipsizeMode, 'tail');
+    assert.ok(!line().props.selectable);
+    assert.equal(line().children[0].props.text, full);
+    fabric.emit(first.handle, activate, {});
+    assert.equal(events.length, 2);
+
+    render([5, 76, 1, 6, 0, 20, 0, 0, -1, -1, 10, 0, 1,
+      ...string(full), ...string('本を返す'), 1, -1, 1, 2]);
+    assert.equal(action().tag, first.tag);
+    assert.equal(action().props.accessibilityLabel, '本を返す');
+    assert.equal(action().props.accessibilityRole, 'checkbox');
+    assert.equal(action().props.accessibilityState.checked, true);
+    assert.equal(line().props.numberOfLines, 2);
+    fabric.emit(action().handle, activate, {});
+    assert.equal(events.length, 2);
+
+    render([5, 4, 1, 0, 0, 16, ...string(full)]);
+    assert.equal(action().tag, first.tag);
+    assert.ok(!line().props.numberOfLines);
+    assert.ok(!line().props.ellipsizeMode);
+    assert.equal(line().children[0].props.text, full);
+    assert.equal(action().props.accessibilityLabel, full);
+    fabric.emit(action().handle, activate, {});
+    assert.equal(events.length, 4);
   });
 
   test(platform + 'で一覧が変わっても同じ絞り込みを引き継ぎ、別の操作には通知を渡さない', () => {
@@ -1277,6 +1401,57 @@ test('iOSで決定通知が最後の編集通知より先に届いても、文�
   assert.deepEqual(events, [[2, 4, '書'], [2, 4, '書店'], [2, 5, 0, 0]]);
 });
 
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で次の入力先から無効な欄を除き、元に戻した欄で古い通知を無視する', () => {
+    const {render, frames, events, commands, fabric} = sample(platform);
+    function draw(numberLocked, memoLocked) {
+      render([1, 1, 1, 0, 0, 16, 3,
+        45, 2, 0, 0, 16, ...string('A'), ...string('名前'),
+        numberLocked ? 127 : 47, 3, 0, 0, 16, ...string('007'), ...string('例'), ...string('番号'),
+        memoLocked ? 180 : 80, 4, 0, 0, 16, ...string('本'), ...string('本文'), ...string('メモ')]);
+      return frames.at(-1).children[0].children;
+    }
+    const [first, old, last] = draw(false, false);
+    const [name, locked, memo] = draw(true, false);
+    assert.equal(name.tag, first.tag);
+    assert.notEqual(locked.tag, old.tag);
+    assert.equal(memo.tag, last.tag);
+    assert.equal(locked.props.editable, false);
+    assert.equal(locked.props.accessibilityState.disabled, true);
+    assert.equal(locked.props.text, '007');
+    assert.notEqual(locked.props.color, old.props.color);
+    assert.notEqual(locked.props.color, locked.props.placeholderTextColor);
+    assert.equal(locked.props.accessibilityLabel, '番号');
+    assert.ok(!locked.props.onSubmitEditing);
+    if (platform === 'android') assert.equal(locked.props.focusable, false);
+    const submit = field => fabric.emit(field.handle, 'topSubmitEditing', {eventCount: 1, text: 'A'});
+    submit(name);
+    assert.deepEqual(commands, [[memo, 'focus', []]]);
+    commands.length = 0;
+    const [, , disabledMemo] = draw(true, true);
+    const top = frames.at(-1).children[0].children[0];
+    assert.ok(!top.props.onSubmitEditing);
+    submit(top);
+    const delayed = field => {
+      fabric.emit(field.handle, 'topTouchEnd', {});
+      fabric.emit(field.handle, 'topChange', {eventCount: 2, text: '遅延'});
+      fabric.emit(field.handle, 'topSubmitEditing', {eventCount: 3, text: '遅延'});
+    };
+    for (const field of [old, locked, disabledMemo]) delayed(field);
+    const [again, enabled] = draw(false, true);
+    for (const field of [old, locked, disabledMemo]) delayed(field);
+    assert.deepEqual(events, []);
+    assert.deepEqual(commands, []);
+    assert.equal(enabled.props.editable, true);
+    assert.notEqual(enabled.tag, locked.tag);
+    assert.equal(enabled.props.color, old.props.color);
+    submit(again);
+    assert.deepEqual(commands, [[enabled, 'focus', []]]);
+    fabric.emit(enabled.handle, 'topChange', {eventCount: 1, text: '001'});
+    assert.deepEqual(events, [[3, 4, '001']]);
+  });
+}
+
 test('Androidのボタンは文字の上でも余白でもボタン全体を操作する', () => {
   const {render, frames} = sample('android');
   render([
@@ -1311,6 +1486,48 @@ test('iOSではボタンの文字を読み上げの対象から外し、操作�
 });
 
 for (const platform of ['android', 'ios']) {
+  test(platform + 'の検索欄で入力中の候補を絞り込み、検索キーで確定できる', () => {
+    const {render, frames, fabric, events, commands} = sample(platform);
+    const draw = (code, value) => {
+      render([1, code, 1, 0, 0, 16, ...string(value), ...string('例'), ...string('番号で検索')]);
+      return frames.at(-1).children[0];
+    };
+    const field = draw(305, '');
+    assert.equal(field.props.accessibilityLabel, '番号で検索');
+    assert.equal(field.props.placeholder, '例');
+    assert.equal(field.props.returnKeyType, 'search');
+    assert.equal(field.props.submitBehavior, 'blurAndSubmit');
+    assert.equal(field.props.disableFullscreenUI, platform === 'android' ? true : undefined);
+    assert.equal(field.props.autoCapitalize, 'none');
+    assert.ok(!field.props.onSubmitEditing);
+    fabric.emit(field.handle, 'topChange', {text: '001', eventCount: 1});
+    const query = draw(325, '001');
+    assert.equal(query.handle, field.handle);
+    assert.equal(query.props.returnKeyType, 'search');
+    assert.equal(query.props.onSubmitEditing, true);
+    fabric.emit(query.handle, 'topSubmitEditing', {text: '001'});
+    const locked = draw(425, '001');
+    assert.equal(locked.props.editable, false);
+    fabric.emit(query.handle, 'topChange', {text: '002', eventCount: 2});
+    fabric.emit(query.handle, 'topSubmitEditing', {text: '001'});
+    assert.deepEqual(events, [[1, 4, '001'], [1, 5, 0, 0]]);
+    assert.deepEqual(commands, []);
+  });
+
+  test(platform + 'で検索欄の次の入力先があるときだけ検索キーを次へに変える', () => {
+    const {render, frames, fabric, events, commands} = sample(platform);
+    const field = (id, name) => [345, id, 0, 0, 16, 0, 0, ...string(name)];
+    render([1, 1, 1, 0, 0, 16, 2, ...field(2, '店名'), ...field(3, '商品')]);
+    const [first, last] = frames.at(-1).children[0].children;
+    assert.equal(first.props.returnKeyType, 'next');
+    assert.equal(first.props.submitBehavior, 'submit');
+    assert.equal(last.props.returnKeyType, 'search');
+    assert.equal(last.props.submitBehavior, 'blurAndSubmit');
+    fabric.emit(first.handle, 'topSubmitEditing', {text: ''});
+    assert.deepEqual(commands, [[last, 'focus', []]]);
+    assert.deepEqual(events, []);
+  });
+
   test(platform + 'でキーボードの全画面表示を欄ごとに指定し、入力中に切り替える', () => {
     const {render, frames, fabric, events, commands} = sample(platform);
     const field = (code, value) => [1, code, 1, 8, 0, 16, ...string(value), ...string('入力')];
@@ -1336,6 +1553,28 @@ for (const platform of ['android', 'ios']) {
     }
     assert.equal(current().props.submitBehavior, 'newline');
     assert.throws(() => render([1, 243, 1, 0, 0, 16, 0]), /Unknown oxide-native view/);
+  });
+}
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で全画面入力を抑えたメモを無効にし、再び入力できる', () => {
+    const {render, frames, events, fabric} = sample(platform);
+    function draw(code) {
+      render([1, code, 1, 0, 0, 16, ...string('本'), ...string('本文'), ...string('メモ')]);
+      return frames.at(-1).children[0];
+    }
+    const locked = draw(420);
+    assert.equal(locked.props.editable, false);
+    assert.equal(locked.props.disableFullscreenUI, platform === 'android' ? true : undefined);
+    fabric.emit(locked.handle, 'topChange', {eventCount: 1, text: '変更'});
+    const enabled = draw(320);
+    assert.equal(enabled.props.editable, true);
+    assert.equal(enabled.props.disableFullscreenUI, platform === 'android' ? true : undefined);
+    assert.equal(enabled.props.submitBehavior, 'blurAndSubmit');
+    fabric.emit(locked.handle, 'topSubmitEditing', {eventCount: 2, text: '変更'});
+    fabric.emit(enabled.handle, 'topChange', {eventCount: 1, text: '追記'});
+    assert.deepEqual(events, [[1, 4, '追記']]);
+    assert.throws(() => draw(440), /Unknown oxide-native view/);
   });
 }
 

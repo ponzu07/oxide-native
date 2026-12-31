@@ -6,15 +6,17 @@ const {existsSync} = require('node:fs');
 const {createRequire} = require('node:module');
 const path = require('node:path');
 const {gzipSync} = require('node:zlib');
-const {buildLibrary} = require('./cargo');
+const {createBuilder} = require('./cargo');
 const {createWriter} = require('./convert');
 const {watchSources} = require('./watch');
 
 const write = createWriter(path.resolve('generated/app.mjs'));
 
+const builder = createBuilder('wasm32-unknown-unknown', 'cdylib');
+
 function build() {
   const sources = new Set();
-  const wasm = buildLibrary('wasm32-unknown-unknown', 'cdylib', sources);
+  const wasm = builder.build(sources);
   const js = write(wasm);
   console.log(js ? `Rust → JS: ${js.length} bytes (${gzipSync(js).length} gzip)` : 'Rust → JS: unchanged');
   return {sources, wasm};
@@ -27,6 +29,13 @@ function start() {
   const cli = path.join(path.dirname(fromApp.resolve('expo/package.json')), 'bin/cli');
   const workspace = execFileSync('cargo', ['locate-project', '--workspace', '--message-format', 'plain'],
     {encoding: 'utf8'}).trim();
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  function cancelStartup(signal) {
+    watcher.close();
+    builder.close();
+    process.kill(process.pid, signal);
+  }
+  for (const signal of signals) process.once(signal, cancelStartup);
   const watcher = watchSources(workspace, build, {
     failFast: !!process.env.CI && process.env.CI !== 'false',
     onReady() {
@@ -35,7 +44,7 @@ function start() {
         stdio: 'inherit',
       });
       // コンテナから起動元にだけ終了要求が届いた場合も、Expoがポートを解放するまで待つ。
-      const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+      for (const signal of signals) process.off(signal, cancelStartup);
       let stopping;
       function stop(signal) {
         if (stopping) return;
@@ -49,6 +58,7 @@ function start() {
         clearInterval(parentTimer);
         for (const signal of signals) process.off(signal, stop);
         if (stopping) {
+          builder.close();
           process.kill(process.pid, stopping);
         } else {
           watcher.close();
@@ -69,16 +79,17 @@ function start() {
 }
 
 const command = process.argv[2];
-const usage = 'Usage: oxide-native build | start [Expo options] | doctor | init <directory> [--template counter|form|notes] [--app-id <id>]';
+const usage = 'Usage: oxide-native build | start [Expo options] | doctor [--platform android|ios] | init <directory> [--template counter|form|notes] [--app-id <id>]';
 if (command === '--version' || command === '-v') {
   console.log(require('../package.json').version);
 } else if (command === '--help' || command === '-h' ||
-           (command === 'init' && ['--help', '-h'].includes(process.argv[3]))) {
+           (['init', 'doctor'].includes(command) && ['--help', '-h'].includes(process.argv[3]))) {
   console.log(usage);
   console.log('  init    Create a Rust and Expo app in a new or empty directory. Defaults to counter.');
   console.log('          Use form for keyboard navigation or notes for multiline editing with local storage.');
   console.log('          Use --app-id org.example.demo to set the Android and iOS application ID.');
   console.log('  doctor  Check installed versions, Expo configuration and Rust targets offline.');
+  console.log('          Add --platform android or --platform ios to include native Rust targets.');
 } else if (command === 'init' && process.argv[3] && !process.argv[3].startsWith('-')) {
   try {
     const {values} = require('node:util').parseArgs({
@@ -94,8 +105,9 @@ if (command === '--version' || command === '-v') {
     console.error(error.message);
     process.exitCode = 1;
   }
-} else if (command === 'doctor' && process.argv.length === 3) {
-  process.exitCode = require('./doctor').doctor();
+} else if (command === 'doctor' && (process.argv.length === 3 ||
+           (process.argv.length === 5 && process.argv[3] === '--platform' && ['android', 'ios'].includes(process.argv[4])))) {
+  process.exitCode = require('./doctor').doctor(process.argv[4]);
 } else if (!['build', 'start'].includes(command)) {
   console.error(usage);
   process.exitCode = 1;

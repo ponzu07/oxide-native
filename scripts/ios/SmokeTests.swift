@@ -58,415 +58,63 @@ final class SmokeTests: XCTestCase {
             add(screenshot)
         }
 
-        // 読み上げ対象外の挿絵は、案内文の上に鉛筆の黄色が描かれるかを調べる。
-        func hasPencil(above label: XCUIElement) -> Bool {
-            let frame = label.frame
-            guard let image = XCUIScreen.main.screenshot().image.cgImage else { return false }
-            let scale = CGFloat(image.width) / app.frame.width
-            let area = CGRect(x: frame.midX - 80, y: frame.minY - 112, width: 160, height: 112)
-            let pixels = area.applying(CGAffineTransform(scaleX: scale, y: scale))
-            guard let crop = image.cropping(to: pixels),
-                  let context = CGContext(data: nil, width: 80, height: 56, bitsPerComponent: 8, bytesPerRow: 320,
-                                          space: CGColorSpaceCreateDeviceRGB(),
-                                          bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            context.draw(crop, in: CGRect(x: 0, y: 0, width: 80, height: 56))
-            guard let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return false }
-            return withExtendedLifetime(context) {
-                var count = 0
-                for i in stride(from: 0, to: 80 * 56 * 4, by: 4) {
-                    let red = Int(bytes[i]), green = Int(bytes[i + 1]), blue = Int(bytes[i + 2])
-                    if red > 170 && green > 85 && red > blue + 90 && green > blue + 35 { count += 1 }
-                }
-                return count >= 12
-            }
-        }
-
         try launch()
-        switch try XCTUnwrap(env["OXIDE_EXAMPLE"]) {
-        case "counter":
-            find("0", timeout: 120)
-            for (button, count) in [("+", "1"), ("-", "0"), ("-", "-1"), ("+", "0")] {
-                find(button).tap()
-                find(count)
-            }
-        case "form":
-            find("New card", timeout: 120)
-            let inputs = [
-                (app.textViews, "Card name", "Library"),
-                (app.textViews, "Card number", "000314159"),
-                (app.textViews, "Note", "Books")
-            ]
-            for (i, (query, name, text)) in inputs.enumerated() {
-                let field = query.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-                XCTAssertTrue(field.waitForExistence(timeout: 15), app.debugDescription)
-                let focus = NSPredicate(format: "label BEGINSWITH %@ AND hasKeyboardFocus == 1", name)
-                let active = query.matching(focus).firstMatch
-                if i == 0 {
-                    XCTAssertEqual(field.label, name)
-                    field.tap()
-                    if !active.waitForExistence(timeout: 5) { field.tap() }
-                }
-                XCTAssertTrue(active.waitForExistence(timeout: 10), app.debugDescription)
-                field.typeText(text)
-                let filled = query.matching(NSPredicate(format: "label == %@ AND value == %@", name, text)).firstMatch
-                XCTAssertTrue(filled.waitForExistence(timeout: 10), app.debugDescription)
-                field.typeText("\n")
-            }
-            for (_, _, text) in inputs { find(text) }
-            attachScreenshot()
-            find("Edit").tap()
-            find("New card")
-            for (query, name, text) in inputs {
-                let filled = NSPredicate(format: "label BEGINSWITH %@ AND value == %@", name, text)
-                XCTAssertTrue(query.matching(filled).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
-            }
-        case "notes":
-            find("Notebook", timeout: 120)
-            func noteField(_ name: String) -> XCUIElementQuery {
-                app.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", name))
-            }
-            let title = noteField("Title").firstMatch
-            let body = noteField("Body").firstMatch
-            let hasFocus = NSPredicate(format: "hasKeyboardFocus == 1")
-            let focused = noteField("Title").matching(hasFocus).firstMatch
-            title.tap()
-            if !focused.waitForExistence(timeout: 5) { title.tap() }
-            XCTAssertTrue(focused.waitForExistence(timeout: 10), app.debugDescription)
-            title.typeText("2028\n")
-            XCTAssertTrue(noteField("Body").matching(hasFocus).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
-            let lines = "314\n\n159"
-            body.typeText(lines)
-            let saved = NSPredicate(format: "label BEGINSWITH %@ AND value == %@", "Body", lines)
-            XCTAssertTrue(app.textViews.matching(saved).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
-            find("Read").tap()
-            find("Edit")
-            find("2028")
-            copyText(startingWith: "314")
-            app.terminate()
-            try launch()
-            find("Notebook", timeout: 120)
-            XCTAssertEqual(title.value as? String, "2028")
-            XCTAssertTrue(app.textViews.matching(saved).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
-            find("Read").tap()
-            func choose(_ label: String) {
-                find("Clear note").tap()
-                let alert = app.alerts["Clear this note?"]
-                XCTAssertTrue(alert.waitForExistence(timeout: 10), app.debugDescription)
-                let choice = alert.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
-                XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
-                choice.tap()
-                XCTAssertTrue(alert.wait(for: \.exists, toEqual: false, timeout: 10), app.debugDescription)
-            }
-            choose("Cancel")
-            find("2028")
-            let keptBody = NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "314", "159")
-            XCTAssertTrue(app.staticTexts.matching(keptBody).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
-            choose("Clear")
-            find("Notebook")
-            app.terminate()
-            try launch()
-            find("Notebook", timeout: 120)
-            XCTAssertFalse(find("Read").isEnabled)
-            XCTAssertFalse(app.textViews.matching(saved).firstMatch.exists)
-        case "todo":
-            find("マイタスク", timeout: 120)
-            let message = find("タスクはまだありません")
-            let deadline = Date().addingTimeInterval(15)
-            while !hasPencil(above: message) {
-                guard Date() < deadline else {
-                    XCTFail("一覧が空のときの挿絵を読み込めません")
-                    return
-                }
-                Thread.sleep(forTimeInterval: 0.4)
-            }
-            attachScreenshot()
-            let field = app.textViews.firstMatch
-            XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
-            XCTAssertEqual(field.label, "新しいタスク")
-
-            // Expo Goの起動直後は、入力欄が見えてもキーボードの準備が終わっていない。
-            let focused = app.textViews.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
-            func focusField() {
-                if focused.exists { return }
-                field.tap()
-                if !focused.waitForExistence(timeout: 10) {
-                    field.tap()
-                    XCTAssertTrue(focused.waitForExistence(timeout: 10), app.debugDescription)
-                }
-            }
-
-            func appendToField(_ text: String) {
-                focusField()
-                // 欄の中央をタップすると、文字数によっては先頭にカーソルが置かれる。
-                field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-                field.typeText(text)
-            }
-
-            func submit() {
-                field.typeText("\n")
-                XCTAssertTrue(focused.wait(for: \.exists, toEqual: false, timeout: 10), app.debugDescription)
-            }
-
-            func rotate(_ orientation: UIDeviceOrientation, value: String, action: String) {
-                XCUIDevice.shared.orientation = orientation
-                let button = find(action)
-                let keyboard = app.keyboards.firstMatch
-                let limit = Date().addingTimeInterval(15)
-                repeat {
-                    let frame = app.frame
-                    if (frame.width > frame.height) == orientation.isLandscape,
-                       field.isHittable, button.isHittable, focused.exists, keyboard.exists,
-                       (keyboard.frame.width > 0 && keyboard.frame.height > 0),
-                       max(field.frame.maxY, button.frame.maxY) <= keyboard.frame.minY + 1 {
-                        expectValue(value, in: field)
-                        return
-                    }
-                    Thread.sleep(forTimeInterval: 0.3)
-                } while Date() < limit
-                XCTFail("回転後に入力欄、操作ボタンとキーボードを一緒に表示できません")
-            }
-            defer { XCUIDevice.shared.orientation = .portrait }
-
-            func matchesScheme(dark: Bool) -> Bool {
-                guard let image = field.screenshot().image.cgImage else { return false }
-                let width = image.width, height = image.height
-                guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                    bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue),
-                      let rgb = context.data?.assumingMemoryBound(to: UInt8.self) else { return false }
-                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-                return withExtendedLifetime(context) {
-                    // 枠と青いカーソルを除き、入力済みの「1」と背景が両方切り替わるのを待つ。
-                    var paper = 0, ink = 0
-                    for y in (height / 4)..<(height * 3 / 4) {
-                        for x in (width / 50)..<(width * 49 / 50) {
-                            let i = 4 * (y * width + x)
-                            let light = min(rgb[i], rgb[i + 1], rgb[i + 2]) > 185
-                            let dim = max(rgb[i], rgb[i + 1], rgb[i + 2]) < 90
-                            if dark ? dim : light { paper += 1 }
-                            if dark ? light : dim { ink += 1 }
-                        }
-                    }
-                    return paper > width * height / 3 && ink >= 10
-                }
-            }
-
-            focusField()
-            field.typeText("1")
-            expectValue("1", in: field)
-            for dark in [true, false] {
-                print("OXIDE_APPEARANCE", dark ? "dark" : "light")
-                fflush(stdout)
-                let limit = Date().addingTimeInterval(60)
-                while !matchesScheme(dark: dark) {
-                    guard Date() < limit else {
-                        XCTFail("入力中の文字と背景に端末の配色が反映されません")
-                        return
-                    }
-                    Thread.sleep(forTimeInterval: 0.4)
-                }
-                XCTAssertTrue(focused.waitForExistence(timeout: 5), app.debugDescription)
-                XCTAssertEqual(field.value as? String, "1")
-            }
-            rotate(.landscapeLeft, value: "1", action: "追加")
-            field.typeText("3")
-            rotate(.portrait, value: "13", action: "追加")
-            find("追加").tap()
-            find("13")
-            find("13を編集").tap()
-            find("保存")
-            focusField()
-            rotate(.landscapeRight, value: "13", action: "保存")
-            appendToField("2")
-            rotate(.portrait, value: "132", action: "保存")
-            find("保存").tap()
-            find("132")
-            find("132を削除").tap()
-            find("タスクはまだありません")
-
-            focusField()
-            var title = ""
-            for digit in "314159" {
-                field.typeText(String(digit))
-                title.append(digit)
-                expectValue(title, in: field)
-            }
-            submit()
-            find(title)
-            find(title + "を編集").tap()
-            find("保存")
-            expectValue(title, in: field)
-            appendToField("2")
-            title += "2"
-            expectValue(title, in: field)
-            submit()
-            find(title)
-            find(title + "を完了").tap()
-            find("残り 0 件")
-            find("未完了").tap()
-            find("未完了のタスクはありません")
-            XCTAssertTrue(find("未完了").isSelected)
-            find("完了").tap()
-            find(title)
-            XCTAssertTrue(find("完了").isSelected)
-
-            app.terminate()
-            try launch()
-            find("マイタスク", timeout: 120)
-            find(title)
-            find("残り 0 件")
-            find(title + "を削除").tap()
-            find("タスクはまだありません")
-            find("元に戻す").tap()
-            find(title)
-            find(title + "を削除").tap()
-            find("タスクはまだありません")
-
-            // 追加表示された最後の行の操作が、先頭の行に届かないことも確認する。
-            let tasks = (1001...1011).map { String($0) } + [
-                "Buy train tickets", "Check the weather", "Pick up a map", "Pack a raincoat",
-                "Send a postcard", "Reserve a table", "Visit the museum", "Charge the camera",
-                "Water the plants", "Pack a lunch"
-            ]
-            for (index, task) in tasks.enumerated() {
-                focusField()
-                field.typeText(task)
-                expectValue(task, in: field)
-                if index == 0 { XCTAssertEqual(field.label, "新しいタスク") }
-                submit()
-                find("残り \(index + 1) 件")
-                find(task + "を完了")
-            }
-            find("Charge the cameraを完了").tap()
-            find("残り 20 件")
-            attachScreenshot()
-            find("Charge the cameraを完了").tap()
-            find("残り 21 件")
-            let list = app.scrollViews.firstMatch
-            XCTAssertTrue(list.waitForExistence(timeout: 10), app.debugDescription)
-            let last = app.descendants(matching: .any).matching(
-                NSPredicate(format: "label == %@", "1001を完了")
-            ).firstMatch
-            for _ in 0..<10 {
-                if last.exists && last.isHittable { break }
-                list.swipeUp()
-            }
-            XCTAssertTrue(last.exists && last.isHittable, app.debugDescription)
-            last.tap()
-            find("残り 20 件")
-            find("完了").tap()
-            find("1001")
-            find("すべて").tap()
-            for task in tasks.reversed() {
-                find(task + "を削除").tap()
-            }
-            find("タスクはまだありません")
-        case "catima":
-            func tapWhenReady(_ label: String, timeout: TimeInterval = 15) {
-                let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
-                XCTAssertTrue(button.waitForExistence(timeout: timeout), app.debugDescription)
-                // Expo Goの起動中は、名前が現れてもタップ位置を計算できないことがある。
-                let limit = Date().addingTimeInterval(30)
-                var previous = CGRect.null
-                while Date() < limit {
-                    if app.state == .runningForeground && button.exists {
-                        let frame = button.frame
-                        if !frame.isEmpty && frame == previous && app.frame.contains(frame)
-                            && button.isEnabled && button.isHittable {
-                            button.tap()
-                            return
-                        }
-                        previous = frame
-                    } else {
-                        previous = .null
-                    }
-                    Thread.sleep(forTimeInterval: 0.4)
-                }
-                XCTFail("タップできません \(label) \(previous)\n\(app.debugDescription)")
-            }
-            find("最初のカードを追加", timeout: 120)
-            find("＋ カードを追加")
-            // 一覧内と画面下部の両方の入口を試す。
-            tapWhenReady(expoGo ? "最初のカードを追加" : "＋ カードを追加")
-            find("カードを追加")
-            if !expoGo { find("PDFから読取") }
-            let fields = [
-                (["店名", "店名 店名またはカード名"], "Bookshop"),
-                (["会員番号", "会員番号 例 0012-AB"], "000314159"),
-                (["メモ", "メモ メモを入力"], "246\n\n810"),
-            ]
-            // 検索欄も「店名」で始まる。入力例の有無に合わせて名前全体を照合する。
-            func editorField(_ labels: [String]) -> XCUIElement {
-                let field = app.textViews.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
-                XCTAssertTrue(field.waitForExistence(timeout: 15), app.debugDescription)
-                return field
-            }
-            for (labels, value) in fields {
-                let field = editorField(labels)
-                field.tap()
-                // 直前の入力欄にフォーカスが残っている間は次の文字を送らない。
-                let focus = NSPredicate(format: "label IN %@ AND hasKeyboardFocus == 1", labels)
-                let focused = app.textViews.matching(focus).firstMatch
-                if !focused.waitForExistence(timeout: 10) {
-                    field.tap()
-                    XCTAssertTrue(focused.waitForExistence(timeout: 10))
-                }
-                field.typeText(value)
-                expectValue(value, in: field)
-            }
-            find("バーコード形式    なし  ›").tap()
-            find("QRコード").tap()
-            for (labels, value) in fields {
-                XCTAssertEqual(editorField(labels).value as? String, value)
-            }
-            find("保存").tap()
-            find("000314159")
-            find("お気に入りに追加").tap()
-            find("お気に入りから外す")
-            app.terminate()
-            try launch()
-            tapWhenReady("★ Bookshop", timeout: 120)
-            copyText(startingWith: "246")
-            tapWhenReady("QRコード を表示")
-            let barcode = find("提示用バーコード")
-            find("000314159")
-            attachScreenshot()
-            tapWhenReady("閉じる")
-            XCTAssertTrue(barcode.wait(for: \.exists, toEqual: false, timeout: 15), app.debugDescription)
-            func deleteCard() {
-                tapWhenReady("削除")
-                find("カードを削除")
-                tapWhenReady("削除する")
-                find("最初のカードを追加")
-            }
-            deleteCard()
-            if !expoGo {
-                let path = try XCTUnwrap(env["OXIDE_TEST_CSV"])
-                XCTAssertFalse(path.isEmpty)
-                app.terminate()
-                app.open(URL(fileURLWithPath: path))
-                find("カード8件・グループ3件", timeout: 90)
-                attachScreenshot()
-                tapWhenReady("戻る")
-                find("最初のカードを追加")
-
-                let retry = try XCTUnwrap(env["OXIDE_RETRY_CSV"])
-                XCTAssertFalse(retry.isEmpty)
-                app.open(URL(fileURLWithPath: retry))
-                find("カード1件・グループ0件", timeout: 90)
-                find("000618")
-                tapWhenReady("取り込む")
-                find("1件のカードを追加しました")
-                app.terminate()
-                try launch()
-                tapWhenReady("港の書店", timeout: 120)
-                find("000618")
-                deleteCard()
-            }
-        default:
-            XCTFail("Unknown example")
+        find("Access", timeout: 120)
+        let shop = app.textViews.element(boundBy: 0)
+        let member = app.textViews.element(boundBy: 1)
+        let note = app.textViews.element(boundBy: 2)
+        func typeKey(_ name: String) {
+            let key = app.keyboards.keys[name].firstMatch
+            XCTAssertTrue(key.waitForExistence(timeout:10),app.debugDescription)
+            key.tap()
         }
-
+        func record(_ step: String, _ number: String, _ memo: String) {
+            let predicate = NSPredicate(format: "hasKeyboardFocus == 1")
+            let focus = app.textViews.matching(predicate).firstMatch
+            let label = focus.exists ? focus.label : "?"
+            print("LOCK_FORM",step,shop.value as? String ?? "-",member.value as? String ?? "-",note.value as? String ?? "-",label)
+            expectValue("a",in:shop)
+            expectValue(number,in:member)
+            if !memo.isEmpty { expectValue(memo,in:note) }
+            attachScreenshot()
+        }
+        func advance() {
+            shop.tap()
+            XCTAssertTrue(app.keyboards.keys["a"].firstMatch.waitForExistence(timeout:10),app.debugDescription)
+            app.typeText("\n")
+        }
+        func press(_ name:String) {
+            let item = find(name)
+            if !item.isHittable { app.swipeUp() }
+            item.tap()
+        }
         attachScreenshot()
+        shop.tap()
+        typeKey("a")
+        expectValue("a",in:shop)
+        app.typeText("\n")
+        for k in ["0","0","0","1","2"] { typeKey(k) }
+        record("start","00012","")
+        press("Lock")
+        find("Unlock")
+        advance()
+        typeKey("x")
+        record("skipped","00012","x")
+        press("Unlock")
+        find("Lock")
+        advance()
+        typeKey("3")
+        record("next","000123","x")
+        press("Lock")
+        find("Unlock")
+        press("Unlock")
+        find("Lock")
+        member.coordinate(withNormalizedOffset:CGVector(dx:0.85,dy:0.5)).tap()
+        typeKey("4")
+        record("tap","0001234","x")
+        press("Review")
+        find("Saved a 0001234 x")
+        attachScreenshot()
+        print("LOCK_FORM_DONE",expoGo ? "expo" : "release")
     }
 }

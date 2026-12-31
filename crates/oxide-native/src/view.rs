@@ -22,6 +22,7 @@ enum Kind<M> {
         changed: Box<dyn Fn(String) -> M + Send + Sync>,
         submit: Submit<M>,
         inline: bool,
+        disabled: bool,
     },
 }
 
@@ -31,6 +32,7 @@ enum Field {
     Named(String),
     Identifier(String),
     Multiline(String),
+    Search(String),
 }
 
 enum Submit<M> {
@@ -49,10 +51,38 @@ impl<M> Submit<M> {
     }
 }
 
+/// 1行に収まらない文章のどこを省略するかを指定する。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ellipsis {
+    /// 先頭を省略し、末尾を残す。
+    Start,
+    /// 中央を省略し、先頭と末尾を残す。
+    Middle,
+    /// 末尾を省略し、先頭を残す。
+    #[default]
+    End,
+}
+
+#[derive(Default, PartialEq)]
+struct Lines {
+    count: u16,
+    ellipsis: Ellipsis,
+}
+
+impl Lines {
+    fn argument(&self) -> f64 {
+        match self.ellipsis {
+            Ellipsis::End => f64::from(self.count),
+            Ellipsis::Start => 1.,
+            Ellipsis::Middle => 2.,
+        }
+    }
+}
+
 #[derive(Default, PartialEq)]
 struct TextOptions {
     selectable: bool,
-    max_lines: u16,
+    lines: Lines,
 }
 
 #[derive(PartialEq)]
@@ -69,6 +99,7 @@ struct ButtonOptions {
     checked: Option<bool>,
     selected: Option<bool>,
     disabled: bool,
+    lines: Lines,
 }
 
 impl ButtonOptions {
@@ -97,7 +128,8 @@ impl ButtonOptions {
 
 #[derive(PartialEq)]
 struct Style {
-    padding: f64,
+    horizontal: f64,
+    vertical: f64,
     gap: f64,
     size: f64,
     extra: ExtraStyle,
@@ -199,14 +231,26 @@ pub fn input<M>(
     placeholder: impl ToString,
     changed: impl Fn(String) -> M + Send + Sync + 'static,
 ) -> View<M> {
-    View::new(Kind::Input {
-        value: value.to_string(),
-        placeholder: placeholder.to_string(),
-        field: Field::Text,
-        changed: Box::new(changed),
-        submit: Submit::Blur,
-        inline: false,
-    })
+    input_field(value, placeholder.to_string(), Field::Text, changed)
+}
+
+/// 検索用の1行入力欄。入力のたびに検索語を受け取る。
+/// キーボードに検索キーを指定し、Androidでは検索結果を隠さないよう[全画面入力を抑える](View::disable_fullscreen_input)。
+/// キーを押したときにも処理するには[決定時の送信](View::on_submit)を指定する。
+///
+/// ```
+/// use oxide_native::prelude::*;
+/// enum Msg { Query(String), Search }
+/// let field = search_input("", "店名や番号で検索", Msg::Query).on_submit(Msg::Search);
+/// ```
+pub fn search_input<M>(
+    value: impl ToString,
+    placeholder: impl ToString,
+    changed: impl Fn(String) -> M + Send + Sync + 'static,
+) -> View<M> {
+    let placeholder = placeholder.to_string();
+    let field = Field::Search(placeholder.clone());
+    input_field(value, placeholder, field, changed).disable_fullscreen_input()
 }
 
 /// 複数行の入力欄。改行を含む全文を受け取る。
@@ -222,14 +266,8 @@ pub fn text_area<M>(
     changed: impl Fn(String) -> M + Send + Sync + 'static,
 ) -> View<M> {
     let placeholder = placeholder.to_string();
-    View::new(Kind::Input {
-        value: value.to_string(),
-        field: Field::Multiline(placeholder.clone()),
-        placeholder,
-        changed: Box::new(changed),
-        submit: Submit::Blur,
-        inline: false,
-    })
+    let field = Field::Multiline(placeholder.clone());
+    input_field(value, placeholder, field, changed)
 }
 
 /// 会員番号や商品コードを先頭の0も含めて文字列で受け取る。
@@ -249,13 +287,28 @@ pub fn identifier_input<M>(
     placeholder: impl ToString,
     changed: impl Fn(String) -> M + Send + Sync + 'static,
 ) -> View<M> {
+    input_field(
+        value,
+        placeholder.to_string(),
+        Field::Identifier(label.to_string()),
+        changed,
+    )
+}
+
+fn input_field<M>(
+    value: impl ToString,
+    placeholder: String,
+    field: Field,
+    changed: impl Fn(String) -> M + Send + Sync + 'static,
+) -> View<M> {
     View::new(Kind::Input {
         value: value.to_string(),
-        placeholder: placeholder.to_string(),
-        field: Field::Identifier(label.to_string()),
+        placeholder,
+        field,
         changed: Box::new(changed),
         submit: Submit::Blur,
         inline: false,
+        disabled: false,
     })
 }
 
@@ -264,7 +317,8 @@ impl<M> Node<M> {
         Self {
             kind,
             style: Style {
-                padding: 0.0,
+                horizontal: 0.0,
+                vertical: 0.0,
                 gap: 0.0,
                 size: 16.0,
                 extra: ExtraStyle::default(),
@@ -278,9 +332,12 @@ impl<M> Node<M> {
             Kind::Row(_, None) => 2.0,
             Kind::Column(_, Some(_)) => 62.0,
             Kind::Row(_, Some(_)) => 63.0,
+            Kind::Text(_, options) if options.lines.ellipsis != Ellipsis::End => 67.0,
             Kind::Text(_, options) if *options != TextOptions::default() => 61.0,
             Kind::Text(..) => 3.0,
             Kind::Image(_) => 64.0,
+            Kind::Button(_, _, options) if options.lines.ellipsis != Ellipsis::End => 68.0,
+            Kind::Button(_, _, options) if options.lines.count != 0 => 66.0,
             Kind::Button(_, _, options) if !options.is_plain() => 8.0,
             Kind::Button(..) => 4.0,
             Kind::Scroll(_, _, Some(_)) => 26.0,
@@ -289,6 +346,7 @@ impl<M> Node<M> {
                 field,
                 submit,
                 inline,
+                disabled,
                 ..
             } => {
                 let code = match field {
@@ -296,20 +354,28 @@ impl<M> Node<M> {
                     Field::Identifier(_) => 7,
                     Field::Named(_) => 9,
                     Field::Multiline(_) => 60,
+                    Field::Search(_) => 65,
                 };
-                let tag = f64::from(code + submit.code());
+                // 無効な欄は種類と装飾だけを送り、決定キーの操作は登録しない。
+                let tag = f64::from(code + if *disabled { 120 } else { submit.code() });
                 if *inline { tag + 240.0 } else { tag }
             }
         };
         let style = &self.style;
         let extended = style.extra != ExtraStyle::default();
+        // 上下と左右の余白が同じなら、従来の形式で送る。
+        let split = style.horizontal != style.vertical;
+        let tag = if extended { kind + 10.0 } else { kind };
         out.extend([
-            if extended { kind + 10.0 } else { kind },
+            if split { tag + 480.0 } else { tag },
             (index + 1) as f64,
-            style.padding,
+            style.horizontal,
             style.gap,
             style.size,
         ]);
+        if split {
+            out.push(style.vertical);
+        }
         if extended {
             style.extra.encode(out);
         }
@@ -329,13 +395,16 @@ impl<M> Node<M> {
             Kind::Text(value, options) => {
                 encode_string(value, out);
                 if *options != TextOptions::default() {
-                    out.extend([f64::from(options.selectable), f64::from(options.max_lines)]);
+                    out.extend([f64::from(options.selectable), options.lines.argument()]);
                 }
             }
             Kind::Button(value, _, options) => {
                 encode_string(value, out);
                 if !options.is_plain() {
                     options.encode(out);
+                    if options.lines.count != 0 {
+                        out.push(options.lines.argument());
+                    }
                 }
             }
             Kind::Input {
@@ -346,8 +415,10 @@ impl<M> Node<M> {
             } => {
                 encode_string(value, out);
                 encode_string(placeholder, out);
-                if let Field::Identifier(label) | Field::Named(label) | Field::Multiline(label) =
-                    field
+                if let Field::Identifier(label)
+                | Field::Named(label)
+                | Field::Multiline(label)
+                | Field::Search(label) = field
                 {
                     encode_string(label, out);
                 }
@@ -412,6 +483,7 @@ impl<M> View<M> {
                         changed,
                         inline,
                         submit,
+                        disabled,
                     } => {
                         let convert = convert.clone();
                         let submit = match submit {
@@ -426,6 +498,7 @@ impl<M> View<M> {
                             changed: Box::new(move |value| convert(changed(value))),
                             inline,
                             submit,
+                            disabled,
                         }
                     }
                 };
@@ -479,7 +552,7 @@ impl<M> View<M> {
         self.1.as_ref()
     }
 
-    /// [`input`]、[`identifier_input`]、[`text_area`]でキーボードの決定キーを押したときに送るメッセージ。
+    /// 入力欄でキーボードの決定キーを押したときに送るメッセージ。
     /// 変換中の文字の確定や、別の欄への移動だけでは送らない。
     ///
     /// ```
@@ -551,7 +624,7 @@ impl<M> View<M> {
             Kind::Input {
                 field, placeholder, ..
             } => match field {
-                Field::Identifier(name) | Field::Multiline(name) => {
+                Field::Identifier(name) | Field::Multiline(name) | Field::Search(name) => {
                     *name = if empty { placeholder.clone() } else { label };
                 }
                 _ if empty => *field = Field::Text,
@@ -578,10 +651,18 @@ impl<M> View<M> {
         self
     }
 
-    /// [ボタン](button)を薄く表示し、タップや読み上げからの操作を受け付けない。
+    /// ボタンや入力欄の操作を無効にする。無効な入力欄は値を表示し、[次へ](Self::focus_next)では飛ばす。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    ///
+    /// let number = identifier_input("0012", "番号", "例 0001", |s| s).disabled(true);
+    /// ```
     pub fn disabled(mut self, disabled: bool) -> Self {
-        if let Kind::Button(_, _, options) = &mut self.0[0].kind {
-            options.disabled = disabled;
+        match &mut self.0[0].kind {
+            Kind::Button(_, _, options) => options.disabled = disabled,
+            Kind::Input { disabled: flag, .. } => *flag = disabled,
+            _ => {}
         }
         self
     }
@@ -594,18 +675,50 @@ impl<M> View<M> {
         self
     }
 
-    /// [文章](text)の表示行数を制限し、収まらない末尾を省略する。0で制限を解除する。
+    /// [文章](text)や[ボタン](button)の表示行数を制限し、末尾を省略する。0で制限を解除する。
+    /// ボタンの読み上げ名は省略しない。
     /// 元の文章は保持するため、非表示にしたい情報は渡さないこと。
-    pub fn max_lines(mut self, lines: u16) -> Self {
-        if let Kind::Text(_, options) = &mut self.0[0].kind {
-            options.max_lines = lines;
+    pub fn max_lines(self, lines: u16) -> Self {
+        self.line_limit(lines, Ellipsis::End)
+    }
+
+    /// [文章](text)や[ボタン](button)を1行で表示し、収まらない部分を省略する。
+    /// [表示行数](Self::max_lines)も指定した場合は、後から指定した方を使う。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    ///
+    /// let store = button("あおば書店 中央駅前店", 1).single_line(Ellipsis::Middle);
+    /// let path: View<()> = text("写真/会員証/表面.png").single_line(Ellipsis::Start);
+    /// ```
+    pub fn single_line(self, ellipsis: Ellipsis) -> Self {
+        self.line_limit(1, ellipsis)
+    }
+
+    fn line_limit(mut self, count: u16, ellipsis: Ellipsis) -> Self {
+        let lines = Lines { count, ellipsis };
+        match &mut self.0[0].kind {
+            Kind::Text(_, options) => options.lines = lines,
+            Kind::Button(_, _, options) => options.lines = lines,
+            _ => {}
         }
         self
     }
 
-    /// 上下左右の内側の余白を指定する。
-    pub fn padding(mut self, padding: f64) -> Self {
-        self.0[0].style.padding = padding;
+    /// 上下左右の内側の余白を一括で指定する。先に指定した余白も置き換える。
+    pub fn padding(self, padding: f64) -> Self {
+        self.padding_horizontal(padding).padding_vertical(padding)
+    }
+
+    /// 左右の内側の余白だけを指定する。
+    pub fn padding_horizontal(mut self, padding: f64) -> Self {
+        self.0[0].style.horizontal = padding;
+        self
+    }
+
+    /// 上下の内側の余白だけを指定する。
+    pub fn padding_vertical(mut self, padding: f64) -> Self {
+        self.0[0].style.vertical = padding;
         self
     }
 
@@ -737,6 +850,7 @@ impl<M> View<M> {
         match &self.0.get(id.checked_sub(1)? as usize)?.kind {
             Kind::Input {
                 submit: Submit::Message(msg),
+                disabled: false,
                 ..
             } => Some(msg),
             _ => None,
@@ -752,7 +866,13 @@ impl<M> View<M> {
 
     pub(crate) fn change(&mut self, id: u32, edited: &str) -> Option<M> {
         let node = self.0.get_mut(id.checked_sub(1)? as usize)?;
-        let Kind::Input { value, changed, .. } = &mut node.kind else {
+        let Kind::Input {
+            value,
+            changed,
+            disabled: false,
+            ..
+        } = &mut node.kind
+        else {
             return None;
         };
         // 端末では既に書き替わっている。変換中の文字を再送しないよう編集後の値と比較する。
@@ -895,6 +1015,7 @@ impl<M> View<M> {
                         field,
                         inline,
                         submit,
+                        disabled,
                         ..
                     },
                     Kind::Input {
@@ -903,12 +1024,14 @@ impl<M> View<M> {
                         field: old_field,
                         inline: old_inline,
                         submit: old_submit,
+                        disabled: old_disabled,
                         ..
                     },
                 ) if placeholder == hint
                     && field == old_field
                     && inline == old_inline
-                    && submit.code() == old_submit.code() =>
+                    && disabled == old_disabled
+                    && (*disabled || submit.code() == old_submit.code()) =>
                 {
                     if value == old {
                         continue;
