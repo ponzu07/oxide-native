@@ -41,10 +41,20 @@ final class SmokeTests: XCTestCase {
         try launch()
         let mode = expoGo ? "expo" : "release"
         find("Empty", timeout: 120)
-        let save = find("Save note")
+        let save = app.buttons["Save note"]
+        XCTAssertTrue(save.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
         let cutoff = Date().addingTimeInterval(25)
-        while !save.isHittable && Date() < cutoff { Thread.sleep(forTimeInterval: 0.2) }
+        var frame = CGRect.zero
+        while Date() < cutoff {
+            if save.isHittable && !frame.isEmpty && frame == save.frame { break }
+            frame = save.frame
+            Thread.sleep(forTimeInterval: 0.25)
+        }
         XCTAssertTrue(save.isHittable, app.debugDescription)
+        XCTAssertFalse(frame.isEmpty)
+        XCTAssertEqual(frame, save.frame)
+        print("RETRY_READY", mode, NSStringFromCGRect(frame))
         attachScreenshot()
         save.tap()
         find("Saving paused")
@@ -60,7 +70,8 @@ final class SmokeTests: XCTestCase {
         print("RETRY_BACKGROUND", mode, app.state.rawValue, settings.state.rawValue)
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
-        let observed = find("active > background > active", timeout: 20)
+        // 保存失敗を画面に反映するときにも書き込みを試す。
+        let observed = find("active > active > background > active", timeout: 20)
         find("Note 000314159")
         attachScreenshot()
         print("RETRY_RECOVERED", mode, observed.label)
