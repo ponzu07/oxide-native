@@ -7,8 +7,8 @@ struct Node<M> {
 }
 
 enum Kind<M> {
-    Column(usize),
-    Row(usize),
+    Column(usize, Option<u32>),
+    Row(usize, Option<u32>),
     Scroll(usize, u32, Option<M>),
     Text(String, TextOptions),
     Button(String, M, ButtonOptions),
@@ -126,12 +126,12 @@ impl ExtraStyle {
 
 /// 子要素を縦に並べる。
 pub fn col<M>(children: impl IntoIterator<Item = View<M>>) -> View<M> {
-    View::group(Kind::Column, children)
+    View::group(|n| Kind::Column(n, None), children)
 }
 
 /// 子要素を横に並べる。
 pub fn row<M>(children: impl IntoIterator<Item = View<M>>) -> View<M> {
-    View::group(Kind::Row, children)
+    View::group(|n| Kind::Row(n, None), children)
 }
 
 /// 子要素を縦に並べ、スクロールできるようにする。
@@ -242,8 +242,10 @@ impl<M> Node<M> {
 
     fn encode(&self, index: usize, out: &mut Vec<f64>) {
         let kind = match &self.kind {
-            Kind::Column(_) => 1.0,
-            Kind::Row(_) => 2.0,
+            Kind::Column(_, None) => 1.0,
+            Kind::Row(_, None) => 2.0,
+            Kind::Column(_, Some(_)) => 62.0,
+            Kind::Row(_, Some(_)) => 63.0,
             Kind::Text(_, options) if *options != TextOptions::default() => 61.0,
             Kind::Text(..) => 3.0,
             Kind::Button(_, _, options) if !options.is_plain() => 8.0,
@@ -273,7 +275,12 @@ impl<M> Node<M> {
             style.extra.encode(out);
         }
         match &self.kind {
-            Kind::Column(n) | Kind::Row(n) => out.push(*n as f64),
+            Kind::Column(n, key) | Kind::Row(n, key) => {
+                if let Some(id) = key {
+                    out.push(f64::from(*id));
+                }
+                out.push(*n as f64);
+            }
             Kind::Scroll(n, key, _) => out.extend([*key as f64, *n as f64]),
             Kind::Text(value, options) => {
                 encode_string(value, out);
@@ -348,8 +355,8 @@ impl<M> View<M> {
             .into_iter()
             .map(|Node { kind, style }| {
                 let kind = match kind {
-                    Kind::Column(n) => Kind::Column(n),
-                    Kind::Row(n) => Kind::Row(n),
+                    Kind::Column(n, key) => Kind::Column(n, key),
+                    Kind::Row(n, key) => Kind::Row(n, key),
                     Kind::Scroll(n, key, end) => Kind::Scroll(n, key, end.map(&convert)),
                     Kind::Text(value, options) => Kind::Text(value, options),
                     Kind::Button(label, msg, options) => Kind::Button(label, convert(msg), options),
@@ -529,6 +536,23 @@ impl<M> View<M> {
         self
     }
 
+    /// 同じ親の中で[行](row)や[列](col)を識別し、追加や並べ替えの後も入力欄を引き継ぐ。
+    /// 同じ親の下で重複せず、表示順が変わっても同じ値になるIDを指定する。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    /// let shops = [(42, "本店"), (81, "支店")];
+    /// let page = col(shops.map(|(id, name)| {
+    ///     row([input(name, "店名", move |s| (id, s))]).key(id)
+    /// }));
+    /// ```
+    pub fn key(mut self, id: u32) -> Self {
+        if let Kind::Column(_, key) | Kind::Row(_, key) = &mut self.0[0].kind {
+            *key = Some(id);
+        }
+        self
+    }
+
     /// 値が変わると一覧を先頭から表示する。
     pub fn scroll_key(mut self, key: u32) -> Self {
         if let Kind::Scroll(_, current, _) = &mut self.0[0].kind {
@@ -675,7 +699,7 @@ impl<M> View<M> {
                 children = 1;
             }
             children -= 1;
-            if let Kind::Column(n) | Kind::Row(n) | Kind::Scroll(n, ..) = node.kind {
+            if let Kind::Column(n, _) | Kind::Row(n, _) | Kind::Scroll(n, ..) = node.kind {
                 children += n;
             }
         }
@@ -747,7 +771,9 @@ impl<M> View<M> {
                     continue;
                 }
                 _ if !same_style => return false,
-                (Kind::Column(a), Kind::Column(b)) | (Kind::Row(a), Kind::Row(b)) if a == b => {
+                (Kind::Column(a, k), Kind::Column(b, l)) | (Kind::Row(a, k), Kind::Row(b, l))
+                    if a == b && k == l =>
+                {
                     continue;
                 }
                 (Kind::Scroll(a, k, end), Kind::Scroll(b, l, old_end))

@@ -1,25 +1,16 @@
-# v0.2.12の確認項目
+# v0.2.13の確認項目
 
-[v0.2.11の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.11)
+[v0.2.12の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.12)
 
-## 入力欄の使い回し
+## 行の入れ替え
 
-- [x] [1つの部品を使った会員番号と商品コードの入力](scripts/fixtures/identifiers.rs)
-- [x] [入力と決定キーの宛先、複数の部品を組み合わせたときの操作](crates/oxide-native/src/tests.rs)
-- [x] [AndroidとiOS向けの変換後の入力値と消去ボタン](scripts/fixtures/identifiers.test.js)
+- [x] [順番の変更、削除と重複したID](packages/oxide-native/test/fabric.test.js)
+- [x] [行を追加した後の入力と「次へ」の移動](scripts/fixtures/rows.test.js)
 
-## 会員証のメモ
+## Android16のExpo Goとリリース版
 
-- [x] [取り込み直後と再起動後の選択範囲](apps/catima/test/app.test.js)
-- [x] [Android16での長押し、コピー、貼り付けと変更の破棄](apps/catima/test/android.mjs)
-
-## iPhoneでの長文
-
-- [x] [保存済みの本文を表示した直後の入力とスクロール](packages/oxide-native/test/fabric.test.js)
-
-## 動的な一覧
-
-- [ ] 先頭に行を挿入したときのカーソルと入力先の維持
+- [x] 先頭への追加と削除、交換後のカーソルの位置
+- [x] 連続6回の並べ替え後の編集とタップした欄への移動
 
 ## 継続して確認する項目
 

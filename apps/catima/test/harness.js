@@ -14,6 +14,7 @@ async function boot(
   capabilities = {},
   platform = 'android',
   previous,
+  present = manager => manager,
 ) {
   let screen;
   let focused;
@@ -44,7 +45,7 @@ async function boot(
       }
     },
   };
-  const renderer = createRenderer((...args) => app.dispatch(...args), manager, platform);
+  const renderer = createRenderer((...args) => app.dispatch(...args), present(manager), platform);
   const engine = converted(await import('../generated/app.mjs'));
   let snapshots = 0;
   const counted = {

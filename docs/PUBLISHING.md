@@ -4,12 +4,20 @@
 
 ## 公開前の確認
 
-両パッケージのバージョンとロックファイルを更新します。公開するタグのクリーンな作業ツリーで[開発コンテナ](../README.ja.md#カウンターを動かす)を起動し、リポジトリ直下で実行します。タグ名は対象のバージョンに合わせてください。
+タグを作る前にリポジトリ直下で版番号を指定します。たとえば次のコマンドは本体のnpmとCargo、ロックファイル、導入と公開の手順を更新します。
+
+```sh
+node scripts/set-version.mjs 0.3.0
+```
+
+Catimaの依存先は別途、公開済みの版に更新します。
+
+公開するタグのクリーンな作業ツリーで[開発コンテナ](../README.ja.md#カウンターを動かす)を起動し、リポジトリ直下で実行します。タグ名は対象のバージョンに合わせてください。
 
 ```sh
 npm ci
 npm run check
-npm run check:release -- v0.2.12
+npm run check:release -- v0.2.13
 ```
 
 配布物は`target/package/`に出力されます。npmとcrates.ioの公開を予行し、npmの公開予定の内容が検証用の配布物と一致するか確認します。両方の配布物を一時ディレクトリに導入し、ToDoとCatimaのテスト、AndroidとiOSのプロジェクト再生成、ネイティブモジュールのコード生成も実行します。
@@ -37,8 +45,8 @@ npm publish --workspace packages/oxide-native --access public --ignore-scripts
 テストが通ったタグを指定して[Publish](../.github/workflows/publish.yml)を実行します。片方だけ失敗した場合は、失敗した配布先だけを再実行します。
 
 ```sh
-gh workflow run publish.yml --ref v0.2.12 -f registry=crates.io
-gh workflow run publish.yml --ref v0.2.12 -f registry=npm
+gh workflow run publish.yml --ref v0.2.13 -f registry=crates.io
+gh workflow run publish.yml --ref v0.2.13 -f registry=npm
 ```
 
 配布先に`dry-run`を選ぶと検証だけを実行できます。

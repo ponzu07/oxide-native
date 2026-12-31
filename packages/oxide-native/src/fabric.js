@@ -14,6 +14,8 @@ const ACCESSIBLE_BUTTON = 8;
 const NAMED_INPUT = 9;
 const TEXT_AREA = 60;
 const PARAGRAPH = 61;
+const KEYED_COLUMN = 62;
+const KEYED_ROW = 63;
 
 function isInput(kind) {
   return kind === INPUT || kind === IDENTIFIER || kind === NAMED_INPUT || kind === TEXT_AREA;
@@ -25,7 +27,44 @@ function uniqueValues(fields) {
   return values;
 }
 
+function keyedGroup(item) {
+  return (item.kind === 1 || item.kind === 2) && item.key !== undefined;
+}
+
+// 行の配置や入力先を戻す処理が画面に届くまで、待ち時間を数えない。
+function afterFrame(wait, check) {
+  const start = () => setTimeout(check, wait);
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(start);
+  else start();
+}
+
+// 行が別の行を追い越すと、端末が編集中の欄を一度取り外すことがある。
+function movedForward(field) {
+  for (let group = field.parent; group; group = group.parent) {
+    if (!keyedGroup(group)) continue;
+    const {previous, children} = group.parent;
+    const before = previous.indexOf(group);
+    if (before < 1) continue;
+    const later = new Set(children.slice(children.indexOf(group) + 1));
+    if (previous.slice(0, before).some(item => later.has(item))) return true;
+  }
+  return false;
+}
+
 function matchFields(old, next) {
+  // キーのある行をまたいで同じ名前や同じ値の入力欄を引き継がない。
+  const scopes = new Map();
+  function scope({parent}) {
+    while (parent && !keyedGroup(parent)) parent = parent.parent;
+    if (!scopes.has(parent)) scopes.set(parent, {before: [], after: []});
+    return scopes.get(parent);
+  }
+  for (const field of old) scope(field).before.push(field);
+  for (const field of next) scope(field).after.push(field);
+  for (const {before, after} of scopes.values()) matchGroup(before, after);
+}
+
+function matchGroup(old, next) {
   if (!old.length) return;
   // 単独の欄は「追加」から「編集」など、案内文が変わっても使い続ける。
   if (old.length === 1 && next.length === 1 && old[0].kind === INPUT && next[0].kind === INPUT) {
@@ -102,8 +141,11 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
   let tree;
   let pointer = null;
   let maxHeight = null;
+  let focused;
+  let moving;
 
   function onEvent(target, type, event) {
+    if (type === 'topTouchStart') moving = undefined;
     if (type === 'topScroll') {
       if (!tree.scrolls.has(target)) return;
       const offset = event.contentOffset?.y;
@@ -125,12 +167,26 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         fabric.setNativeProps(target.node, {scrollEnabled: true, onLayout: false});
         return;
       }
+      if (type === 'topFocus') {
+        focused = target;
+        moving = undefined;
+        return;
+      }
+      if (type === 'topBlur' && target === focused) {
+        focused = undefined;
+        // 並べ替え直後に編集中の欄が外れたときだけ戻す。
+        if (moving) fabric.dispatchCommand(target.node, 'focus', []);
+        moving = undefined;
+        return;
+      }
       if (!ios && type === 'topTouchEnd') {
+        moving = undefined;
         fabric.dispatchCommand(target.node, 'focus', []);
         return;
       }
       const submit = type === 'topSubmitEditing' && target.props.onSubmitEditing;
       if (!submit && type !== 'topChange') return;
+      moving = undefined;
       if (typeof event.text !== 'string' || event.eventCount < target.eventCount) return;
       const next = target.next;
       if (event.eventCount > target.eventCount) {
@@ -311,9 +367,22 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
   }
 
   function build(rootTag, input, append) {
+    let duplicates;
     const {texts, buttons, scrolls, inputs} = append ? tree : {
       texts: new Map(), buttons: new Map(), scrolls: new Set(), inputs: new Map(),
     };
+
+    function keepEditing(parent, group) {
+      for (let item = focused?.parent; item; item = item.parent) {
+        if (item !== group) continue;
+        // Fabricは前に移る行を一度取り外す。追い越した行だけを作り直し、入力欄を残す。
+        for (const sibling of parent.previous) {
+          if (sibling === group) break;
+          if (keyedGroup(sibling) && !sibling.previous) parent.keyed.delete(sibling.key);
+        }
+        return;
+      }
+    }
 
     function previousChild(parent, kind, key) {
       if (!parent) return tree?.root;
@@ -323,9 +392,28 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       }
       // 案内文が増減しても、その下の行や列にある入力欄を作り直さない。
       if (kind === 1 || kind === 2) {
+        if (key !== undefined) {
+          if (!parent.keyed) {
+            parent.keyed = new Map();
+            for (const child of parent.previous) {
+              if (!keyedGroup(child)) continue;
+              // 同じキーが複数あった場合はどの行も引き継がない。
+              parent.keyed.set(child.key, parent.keyed.has(child.key) ? null : child);
+            }
+          }
+          const previous = parent.keyed.get(key);
+          if (previous?.previous) {
+            // 変更後の行にも重複があれば、最初の行を含めて入力欄を作り直す。
+            (duplicates ??= new Set()).add(previous);
+            return;
+          }
+          if (previous?.kind !== kind) parent.keyed.delete(key);
+          else if (ios) keepEditing(parent, previous);
+          return previous;
+        }
         while (parent.nextGroup < parent.previous.length) {
           const child = parent.previous[parent.nextGroup++];
-          if (child.kind === 1 || child.kind === 2) return child;
+          if ((child.kind === 1 || child.kind === 2) && child.key === undefined) return child;
         }
         return;
       }
@@ -371,7 +459,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
 
     function attachFields() {
       // 行ごとに1欄だけのフォームでも、行の削除を入力先の変更と取り違えない。
-      if (tree?.inputs.size) matchFields([...tree.inputs.values()], [...inputs.values()]);
+      if (tree?.inputs.size) matchFields(tree.inputs.values(), inputs.values());
       let link;
       let remaining = inputs.size;
       for (const [id, {parent, index, kind, props, value, previous, advance}] of inputs) {
@@ -383,7 +471,12 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         }
         const name = ios ? 'RCTMultilineTextInputView' : 'AndroidTextInput';
         // Fabricのノードは別の親に移さない。
-        const kept = previous?.parent === parent ? previous : undefined;
+        let kept = previous?.parent === parent ? previous : undefined;
+        if (kept && duplicates) {
+          for (let group = parent; group; group = group.parent) {
+            if (duplicates.has(group)) kept = undefined;
+          }
+        }
         const field = create(parent, name, props, kind, undefined, kept, value);
         field.id = id;
         if (link) link.next = field;
@@ -401,6 +494,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           item.node = fabric.cloneNodeWithNewChildren(item.node, children);
         }
         delete item.previous;
+        delete item.keyed;
       } else {
         for (const child of children) fabric.appendChild(item.node, child);
       }
@@ -409,7 +503,9 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
 
     function readView(parent) {
       const header = readHeader(input);
-      const {kind, id, action, style} = header;
+      const {id, action, style} = header;
+      const keyed = header.kind === KEYED_COLUMN || header.kind === KEYED_ROW;
+      const kind = keyed ? (header.kind === KEYED_COLUMN ? 1 : 2) : header.kind;
       const {padding, gap, layout, label, align} = style;
       if (kind === 1 || kind === 2 || kind === 6) {
         const scroll = kind === 6;
@@ -437,7 +533,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           alignItems: alignments[align],
           gap,
           padding,
-        }, scroll ? 'content' : kind);
+        }, scroll ? 'content' : kind, keyed ? input.number() : undefined);
         const count = input.number();
         for (let i = 0; i < count; i++) readView(group);
         return;
@@ -526,8 +622,24 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     }, 'root');
     readView(root);
     if (inputs.size) attachFields();
+    let refocus;
+    if (focused) {
+      if (inputs.get(focused.id) !== focused) {
+        focused = moving = undefined;
+      } else if (movedForward(focused)) {
+        // iOSは入力先を外した通知が遅れて届くため、並べ替えの直後に同じ欄を選ぶ。
+        if (ios) {
+          refocus = focused;
+        } else {
+          const turn = moving = {};
+          afterFrame(350, () => {
+            if (moving === turn) moving = undefined;
+          });
+        }
+      }
+    }
     assemble(root);
-    return {rootTag, root, texts, buttons, inputs, scrolls};
+    return {rootTag, root, texts, buttons, inputs, scrolls, refocus};
   }
 
   function update(input) {
@@ -589,7 +701,11 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       tree = build(rootTag, input);
       fabric.registerEventHandler(onEvent);
     } else if (!update(input)) return;
+    const field = changes[offset] === 1 && tree.refocus;
     fabric.completeRoot(rootTag, [tree.root.node]);
+    if (field && (!focused || field === focused) && tree.inputs.get(field.id) === field) {
+      fabric.dispatchCommand(field.node, 'focus', []);
+    }
   }
   function fitKeyboard(rootTag, height) {
     if (!tree || height === maxHeight) return;
