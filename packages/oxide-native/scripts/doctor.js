@@ -7,7 +7,18 @@ const {resolve} = require('node:path');
 const satisfies = require('semver/functions/satisfies');
 const {version, peerDependencies} = require('../package.json');
 
-const target = 'wasm32-unknown-unknown';
+const wasm = 'wasm32-unknown-unknown';
+
+function targetsFor(platform, arch = process.arch) {
+  if (platform === 'android') return [wasm, ...Object.values(require('./android').rustTargets)];
+  if (platform === 'ios') {
+    const {rustTargets} = require('./ios');
+    return [wasm, ...rustTargets('iphoneos', 'arm64'),
+      ...rustTargets('iphonesimulator', arch === 'x64' ? 'x86_64' : 'arm64')];
+  }
+  return [wasm];
+}
+
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 
 function run(command, args) {
@@ -75,12 +86,12 @@ function checkPlugin({ok, warn, fail}) {
   ok(`Expo plugin in ${path}`);
 }
 
-function checkTarget({ok, fail}) {
+function checkTarget({ok, fail}, target) {
   let lib;
   try {
     lib = run('rustc', ['--print', 'target-libdir', '--target', target]);
   } catch (error) {
-    fail(`rustc. ${error.message}`);
+    fail(`rustc for ${target}. ${error.message}`);
     return;
   }
   // rustcはターゲットが未導入でも予定のパスを返す。
@@ -91,18 +102,51 @@ function checkTarget({ok, fail}) {
     }
   } catch (error) {
     if (error.code !== 'ENOENT') {
-      fail(`Cannot read the Rust target directory. ${error.message}`);
+      fail(`Cannot read the Rust target directory for ${target}. ${error.message}`);
       return;
     }
   }
   fail(`Missing Rust target. Run rustup target add ${target}.`);
 }
 
-function checkCrate({ok, warn, fail}, installed) {
+function checkCrate({ok, warn, fail}, installed, targets) {
   if (!existsSync('Cargo.toml')) {
     fail('Run doctor in the app directory containing Cargo.toml. For a new library, run cargo init --lib.');
     return;
   }
+  const manifest = realpathSync('Cargo.toml');
+  const expected = installed ?? version;
+  const fix = `Use cargo add oxide-native@=${expected} or point Cargo.toml to the matching local crate.`;
+  for (const target of targets) {
+    const metadata = getMetadata(target, fail);
+    if (!metadata) return;
+    const app = metadata.packages.find(pkg => pkg.manifest_path === manifest);
+    if (!app) {
+      fail('Run doctor in the app crate directory, inside the Cargo workspace.');
+      return;
+    }
+    if (target === wasm) {
+      const lib = app.targets.find(t => t.kind.some(kind => ['lib', 'rlib', 'cdylib', 'staticlib', 'dylib'].includes(kind)));
+      if (!lib) fail('Add src/lib.rs or set the library path under [lib] in Cargo.toml.');
+      else if (!['cdylib', 'staticlib'].every(type => lib.crate_types.includes(type))) {
+        warn('Set crate-type = ["cdylib", "staticlib"] under [lib] in Cargo.toml.');
+      }
+      const declared = app.dependencies.filter(dep => dep.name === 'oxide-native' && dep.kind === null);
+      if (!declared.length) {
+        fail(`Missing oxide-native in [dependencies]. ${fix}`);
+        return;
+      }
+      if (!metadata.resolve && declared.length === 1) {
+        const {req} = declared[0];
+        if (req.startsWith('=') && req.slice(1) !== expected) fail(`Cargo.toml requests oxide-native ${req}. ${fix}`);
+      }
+    }
+    if (!metadata.resolve) return;
+    checkVersion(metadata, app, target, expected, fix, ok, fail);
+  }
+}
+
+function getMetadata(target, fail) {
   const args = ['metadata', '--format-version', '1', '--frozen', '--filter-platform', target];
   let metadata;
   try {
@@ -115,32 +159,12 @@ function checkCrate({ok, warn, fail}, installed) {
       fail(`Cannot inspect Cargo.toml. ${error.message}`);
       return;
     }
-    fail(`Cannot verify the locked Rust dependencies offline. Run cargo fetch and retry. ${error.message}`);
+    fail(`Cannot verify the locked Rust dependencies for ${target} offline. Run cargo fetch and retry. ${error.message}`);
   }
-  const manifest = realpathSync('Cargo.toml');
-  const app = metadata.packages.find(pkg => pkg.manifest_path === manifest);
-  if (!app) {
-    fail('Run doctor in the app crate directory, inside the Cargo workspace.');
-    return;
-  }
-  const lib = app.targets.find(t => t.kind.some(kind => ['lib', 'rlib', 'cdylib', 'staticlib', 'dylib'].includes(kind)));
-  if (!lib) fail('Add src/lib.rs or set the library path under [lib] in Cargo.toml.');
-  else if (!['cdylib', 'staticlib'].every(type => lib.crate_types.includes(type))) {
-    warn('Set crate-type = ["cdylib", "staticlib"] under [lib] in Cargo.toml.');
-  }
-  const expected = installed ?? version;
-  const fix = `Use cargo add oxide-native@=${expected} or point Cargo.toml to the matching local crate.`;
-  const declared = app.dependencies.find(dep => dep.name === 'oxide-native' && dep.kind === null);
-  if (!declared) {
-    fail(`Missing oxide-native in [dependencies]. ${fix}`);
-    return;
-  }
-  if (!metadata.resolve) {
-    if (declared.req.startsWith('=') && declared.req.slice(1) !== expected) {
-      fail(`Cargo.toml requests oxide-native ${declared.req}. ${fix}`);
-    }
-    return;
-  }
+  return metadata;
+}
+
+function checkVersion(metadata, app, target, expected, fix, ok, fail) {
   // ワークスペースの別のアプリや開発用の依存先にある同名のクレートを除く。
   const node = metadata.resolve.nodes.find(node => node.id === app.id);
   const dependencies = new Set(node.deps.filter(dep => dep.dep_kinds.some(k => k.kind === null)).map(dep => dep.pkg));
@@ -149,13 +173,15 @@ function checkCrate({ok, warn, fail}, installed) {
     fail(`The app does not use oxide-native for ${target}. ${fix}`);
     return;
   }
+  const suffix = target === wasm ? '' : ' for ' + target;
   for (const crate of crates) {
-    if (crate.version === expected) ok(`Rust oxide-native ${crate.version}`);
-    else fail(`Rust oxide-native ${crate.version} differs from npm ${expected}. ${fix}`);
+    if (crate.version === expected) ok(`Rust oxide-native ${crate.version}${suffix}`);
+    else fail(`Rust oxide-native ${crate.version} differs from npm ${expected}${suffix}. ${fix}`);
   }
 }
 
-exports.doctor = function doctor() {
+exports.targetsFor = targetsFor;
+exports.doctor = function doctor(platform) {
   let failed = false;
   const report = {
     ok: message => console.log('OK  ', message),
@@ -167,7 +193,8 @@ exports.doctor = function doctor() {
   };
   const installed = checkPackages(report);
   checkPlugin(report);
-  checkTarget(report);
-  checkCrate(report, installed);
+  const targets = targetsFor(platform);
+  for (const target of targets) checkTarget(report, target);
+  checkCrate(report, installed, targets);
   return failed ? 1 : 0;
 };

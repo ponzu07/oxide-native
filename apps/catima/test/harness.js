@@ -45,7 +45,7 @@ async function boot(
       }
     },
   };
-  const renderer = createRenderer((...args) => app.dispatch(...args), present(manager), platform);
+  const renderer = createRenderer((...args) => app.dispatch(...args), present(manager), platform, name => app.preview(name));
   const engine = converted(await import('../generated/app.mjs'));
   let snapshots = 0;
   const counted = {
@@ -148,6 +148,9 @@ async function boot(
         .filter(Boolean),
     get image() {
       return image;
+    },
+    get preview() {
+      return nodes(screen).find(n => n.name === 'RCTImageView')?.props;
     },
     errors,
     back: () => app.back(),

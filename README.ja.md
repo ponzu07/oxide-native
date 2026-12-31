@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.14 init my-app
+npx oxide-native@0.2.15 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -50,6 +50,8 @@ containers/expo start ../my-app 192.168.1.20
 最初のコマンドに`--template form`を付けるとカード入力、`--template notes`を付けるとメモを作れます。`--app-id`も指定できます。PCとスマートフォンを信頼できる同じネットワークにつなぎ、`192.168.1.20`をPCのIPv4アドレスに変えてください。Expo GoでQRコードを開き、`../my-app/src/lib.rs`を編集します。Ctrl+Cで終了し、次回は2行目だけで起動できます。
 
 8081番を使っている場合は、起動コマンドの末尾に`--port 8082`を付けます。
+
+初回の導入後は`containers/expo doctor ../my-app`でExpo Goの設定を確認できます。アプリを読み取り専用で開き、通信やビルドは行いません。
 
 `containers/expo test ../my-app`で通信せずにビルドとテストをやり直せます。依存パッケージの導入を中断したときや保存先を移した後は、`containers/expo install ../my-app`で準備し直せます。
 
@@ -112,10 +114,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.14
+npm install --save-exact oxide-native@0.2.15
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.14
+cargo add oxide-native@=0.2.15
 cargo add serde --features derive
 ```
 
@@ -127,7 +129,11 @@ cargo add serde --features derive
 
 Rustとnpmの版が異なると、ビルドが成功しても新しい入力欄を表示できないことがあります。版違いの警告が出たら両方を同じ版にそろえてください。
 
+リリース前は`npx oxide-native doctor --platform android`または`npx oxide-native doctor --platform ios`で、Rustの標準ライブラリと依存先を追加で確認できます。Androidはarm64とx86_64、iOSは実機とNode.jsのCPUに対応するシミュレーターが対象です。
+
 起動中はアプリとローカル依存先のRustコードや`Cargo.toml`を保存すると再ビルドします。`include_str!`や`include_bytes!`で埋め込んだファイルの変更も反映します。`start`は初回のコンパイルに失敗しても修正を待ち、成功するとExpoを起動します。TypeScriptからは[起動と保存処理の型](packages/oxide-native/src/index.d.ts)を参照できます。
+
+古い更新日時のままファイルを復元すると、Cargoが復元前のビルド結果を使うことがあります。CLIがこれを検知した場合、元のファイルの更新日時を保ったまま一時ディレクトリで再ビルドします。
 
 [文言と文字サイズを変更し、ビルドエラー中もカウントを続けるデモ(23秒、MP4)](docs/assets/embedded-files.mp4?raw=true)
 
@@ -147,6 +153,10 @@ identifier_input(&s.number, "会員番号", "例 0012-AB", Msg::Number)
 
 通常の入力欄にも`.accessibility_label("開始日")`で名前を付けられます。`.focus_next()`は画面の定義順に次の入力欄へ移り、最後の欄では編集を終えます。決定時に送信する欄には`.on_submit(Msg::Save)`を指定します。
 
+入力のたびに絞り込むには`search_input(&state.query, "検索", Msg::Query)`を使います。キーボードに検索キーを指定し、Androidでは全画面入力を抑えます。検索キーを押したときにも処理するには`.on_submit(Msg::Search)`を付けます。
+
+`.disabled(true)`を付けると値を表示したまま編集を無効にします。`.focus_next()`は無効な欄を飛ばします。
+
 複数行のメモには`text_area(&state.note, "メモを入力", Msg::Note)`を使います。改行キーで行を追加でき、変更のたびに改行を含む全文を受け取ります。`.focus_next()`や`.on_submit(...)`を指定すると、改行キーの動作が切り替わります。
 
 ### 長い文章を表示する
@@ -159,6 +169,12 @@ col([
     text(&note.body).selectable(),
 ])
 ```
+
+`button(title, Msg::Open).max_lines(1)`でボタンの文字も1行に制限できます。末尾が省略されても読み上げ名は変わりません。`max_lines(0)`で制限を解除できます。
+
+`button(title, Msg::Open).single_line(Ellipsis::Middle)`は中央を省略し、店名の先頭と末尾の支店名を残します。ファイル名など末尾を優先したい文章には`text(path).single_line(Ellipsis::Start)`を使います。
+
+`button(title, Msg::Open).padding(12.).padding_vertical(4.)`で左右に12、上下に4の余白を取ります。左右だけを変えるには`padding_horizontal`を使います。`padding`は上下左右をまとめて設定します。
 
 行数を制限しても元の文章は残ります。表示したくない情報はあらかじめ除いてください。
 
@@ -400,7 +416,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.13で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.14で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

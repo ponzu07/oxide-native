@@ -2,9 +2,10 @@ const {
   AndroidConfig, withAndroidManifest, withAndroidStyles, withAppBuildGradle, withXcodeProject,
 } = require('expo/config-plugins');
 const { configureProject } = require('./scripts/ios');
+const { rustTargets } = require('./scripts/android');
 
 const withArchitectures = AndroidConfig.BuildProperties.createBuildGradlePropsConfigPlugin(
-  [{ propName: 'reactNativeArchitectures', propValueGetter: () => 'arm64-v8a,x86_64' }],
+  [{ propName: 'reactNativeArchitectures', propValueGetter: () => Object.keys(rustTargets).join(',') }],
   'withOxideNative',
 );
 

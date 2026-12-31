@@ -17,13 +17,13 @@ function localSources(workspace) {
 }
 
 // Cargoが記録した外部モジュールや、Rustに埋め込んだファイルも追跡する。
-function compiledInputs(wasm) {
+function compiledInputs(output) {
   const inputs = new Set();
-  const info = wasm.replace(/\.wasm$/, '.d');
+  const info = output.replace(/\.(wasm|a)$/, '.d');
   if (!existsSync(info)) return inputs;
   const line = readFileSync(info, 'utf8').split('\n', 1)[0].trimEnd();
   // ビルド中に生成されるファイルを監視して再ビルドを繰り返さない。
-  const target = resolve(dirname(wasm), '../..') + sep;
+  const target = resolve(dirname(output), '../..') + sep;
   for (const input of line.split(/(?<!\\) /).slice(1)) {
     if (!isAbsolute(input)) continue;
     // パッケージの外を参照するとCargoがsrc/../../を残す場合がある。
@@ -33,6 +33,8 @@ function compiledInputs(wasm) {
   }
   return inputs;
 }
+
+exports.compiledInputs = compiledInputs;
 
 // ファイルを置き換える保存方法でも次の変更を受け取れるように、親を監視する。
 exports.watchSources = function watchSources(workspace, build, {onReady, failFast} = {}) {

@@ -17,7 +17,13 @@ const PARAGRAPH = 61;
 const KEYED_COLUMN = 62;
 const KEYED_ROW = 63;
 const IMAGE = 64;
+const SEARCH = 65;
+const LIMITED_BUTTON = 66;
+const SINGLE_TEXT = 67;
+const SINGLE_BUTTON = 68;
+const AXIS_PADDING = 480;
 const INLINE_INPUT = 240;
+const DISABLED_INPUT = 120;
 
 function linear(byte) {
   const value = byte / 255;
@@ -41,6 +47,7 @@ function readableColor(dark, light) {
 }
 
 const inputInk = readableColor(0xff192637, 0xfff1f5fa);
+const disabledInk = readableColor(0xff48586c, 0xffc7d4e3);
 const inputHint = readableColor(0xff5d6d7f, 0xffafbfce);
 
 function fieldBrightness(parent, color) {
@@ -71,7 +78,7 @@ function imageSources(source, previous) {
 }
 
 function isInput(kind) {
-  return kind === INPUT || kind === IDENTIFIER || kind === NAMED_INPUT || kind === TEXT_AREA;
+  return kind === INPUT || kind === IDENTIFIER || kind === NAMED_INPUT || kind === TEXT_AREA || kind === SEARCH;
 }
 
 function uniqueValues(fields) {
@@ -147,10 +154,13 @@ function matchGroup(old, next) {
   }
 }
 
-function readStyle(input, extended) {
-  const padding = input.number();
+function readStyle(input, extended, split) {
+  const horizontal = input.number();
   const gap = input.number();
   const fontSize = input.number();
+  const padding = split
+    ? {paddingHorizontal: horizontal, paddingVertical: input.number()}
+    : {padding: horizontal};
   const grow = extended && input.number();
   const align = extended ? input.number() : 0;
   const color = extended ? input.number() : -1;
@@ -172,9 +182,13 @@ function readStyle(input, extended) {
 function readHeader(input) {
   // 決定キーと末尾へのスクロールは、操作を登録した要素だけが通知する。
   // 0から59までは従来の種類と装飾、決定キーの組み合わせ。
-  const value = input.number();
+  const type = input.number();
+  const split = type >= AXIS_PADDING;
+  const value = split ? type - AXIS_PADDING : type;
   const inline = value >= INLINE_INPUT;
-  const tag = inline ? value - INLINE_INPUT : value;
+  const raw = inline ? value - INLINE_INPUT : value;
+  const disabled = raw >= DISABLED_INPUT;
+  const tag = disabled ? raw - DISABLED_INPUT : raw;
   const base = tag >= TEXT_AREA ? TEXT_AREA : 0;
   const encoded = tag - base;
   const advance = encoded >= 40;
@@ -182,17 +196,22 @@ function readHeader(input) {
   const code = advance ? encoded - 40 : action ? encoded - 20 : encoded;
   const extended = code >= 10;
   const kind = base + (extended ? code - 10 : code);
-  if ((inline || advance || (action && kind !== 6)) && !isInput(kind)) throw new Error('Unknown oxide-native view');
+  const invalidAction = (advance || (action && kind !== 6)) && !isInput(kind);
+  const invalidDisabled = disabled && (advance || action || !isInput(kind));
+  if (invalidAction || invalidDisabled || (inline && !isInput(kind))) throw new Error('Unknown oxide-native view');
   const id = input.number();
-  const style = readStyle(input, extended);
+  const style = readStyle(input, extended, split);
   if (id === 1 && (style.layout.flex || kind === 6)) style.layout.alignSelf = 'stretch';
-  return {kind, id, action, inline, advance, extended, style};
+  return {kind, id, action, inline, advance, disabled, extended, style};
 }
 
 function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, platform = 'android', resolveImage) {
   if (!fabric) throw new Error('Fabric is unavailable. Run the app on Android or iOS.');
 
   const ios = platform === 'ios';
+  // Android版Expo Goでは、回転後にステータスバーの余白が0になることがある。
+  const insets = !ios && typeof __DEV__ !== 'undefined' && __DEV__ &&
+    require('react-native').UIManager?.hasViewManagerConfig?.('RNCSafeAreaView');
   let tree;
   let backup;
   let pointer = null;
@@ -223,6 +242,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         fabric.setNativeProps(target.node, {scrollEnabled: true, onLayout: false});
         return;
       }
+      if (!target.props.editable) return;
       if (type === 'topFocus') {
         focused = target;
         moving = undefined;
@@ -369,13 +389,13 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
 
   function readLeaf(input, {kind, extended, style}) {
     const {padding, layout, label, align} = style;
-    const isText = kind === 3 || kind === PARAGRAPH;
-    if (!isText && kind !== 4 && kind !== ACCESSIBLE_BUTTON) throw new Error('Unknown oxide-native view');
+    const isText = kind === 3 || kind === PARAGRAPH || kind === SINGLE_TEXT;
+    const described = kind === ACCESSIBLE_BUTTON || kind === LIMITED_BUTTON || kind === SINGLE_BUTTON;
+    if (!isText && kind !== 4 && !described) throw new Error('Unknown oxide-native view');
     const text = input.string();
     let button;
     let buttonKind;
     if (!isText) {
-      const described = kind === ACCESSIBLE_BUTTON;
       const name = described ? input.string() || text : text;
       const checked = described ? input.number() : -1;
       const selected = described ? input.number() : -1;
@@ -394,7 +414,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         ...(ios && {pointerEvents: 'box-only'}),
         minWidth: extended ? 44 : 64,
         minHeight: 48,
-        padding,
+        ...padding,
         borderRadius: 24,
         overflow: 'hidden',
         backgroundColor: 0xff1759be | 0,
@@ -413,14 +433,19 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       ...(ios && {accessible: !button}),
       // Androidで親をbox-onlyにするとTalkBackが指の位置を拾えない。文字だけタッチの対象から外す。
       ...(!ios && button && {disabled: true}),
-      padding: button ? 0 : padding,
+      ...(button ? {padding: 0} : padding),
       color: button ? -1 : 0xff192637 | 0,
       textAlign: align === 1 ? 'left' : 'center',
       ...(!button && layout),
       ...label,
     };
-    if (kind === PARAGRAPH) {
-      if (input.number()) paragraph.selectable = true;
+    if ((kind === PARAGRAPH || kind === SINGLE_TEXT) && input.number()) paragraph.selectable = true;
+    if (kind === SINGLE_TEXT || kind === SINGLE_BUTTON) {
+      const position = input.number();
+      if (position !== 1 && position !== 2) throw new Error('Unknown oxide-native ellipsis');
+      paragraph.numberOfLines = 1;
+      paragraph.ellipsizeMode = position === 1 ? 'head' : 'middle';
+    } else if (kind === PARAGRAPH || kind === LIMITED_BUTTON) {
       const lines = input.number();
       if (lines) Object.assign(paragraph, {numberOfLines: lines, ellipsizeMode: 'tail'});
     }
@@ -429,6 +454,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
 
   function build(rootTag, input, append, themed) {
     let duplicates;
+    let editableCount = 0;
     const {texts, buttons, scrolls, inputs} = append ? tree : {
       texts: new Map(), buttons: new Map(), scrolls: new Set(), inputs: new Map(),
     };
@@ -523,9 +549,9 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       // 行ごとに1欄だけのフォームでも、行の削除を入力先の変更と取り違えない。
       if (tree?.inputs.size) matchFields(tree.inputs.values(), inputs.values());
       let link;
-      let remaining = inputs.size;
+      let remaining = editableCount;
       for (const [id, {parent, index, kind, props, value, previous, advance}] of inputs) {
-        const hasNext = --remaining > 0 && advance;
+        const hasNext = props.editable && --remaining > 0 && advance;
         if (hasNext) {
           Object.assign(props, {onSubmitEditing: true, returnKeyType: 'next', submitBehavior: 'submit'});
         } else if (advance && kind === TEXT_AREA) {
@@ -533,7 +559,8 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         }
         const name = ios ? 'RCTMultilineTextInputView' : 'AndroidTextInput';
         // Fabricのノードは別の親に移さない。
-        let kept = previous?.parent === parent ? previous : undefined;
+        // 無効にする前の欄から遅れて届いた入力を無視する。
+        let kept = previous?.parent === parent && previous.props.editable === props.editable ? previous : undefined;
         if (kept && duplicates) {
           for (let group = parent; group; group = group.parent) {
             if (duplicates.has(group)) kept = undefined;
@@ -541,9 +568,11 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         }
         const field = create(parent, name, props, kind, undefined, kept, value);
         field.id = id;
-        if (link) link.next = field;
         field.next = undefined;
-        link = hasNext ? field : undefined;
+        if (props.editable) {
+          if (link) link.next = field;
+          link = hasNext ? field : undefined;
+        }
         parent.children[index] = field;
         inputs.set(id, field);
       }
@@ -593,7 +622,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           flexDirection: kind === 2 ? 'row' : 'column',
           alignItems: alignments[align],
           gap,
-          padding,
+          ...padding,
         }, scroll ? 'content' : kind, keyed ? input.number() : undefined);
         const count = input.number();
         for (let i = 0; i < count; i++) readView(group);
@@ -606,7 +635,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         const source = resolveImage?.(key);
         const name = input.string();
         const props = {
-          ...layout, width, height, padding,
+          ...layout, width, height, ...padding,
           accessible: !!name,
           ...(name && {accessibilityLabel: name, accessibilityRole: 'image'}),
         };
@@ -628,40 +657,44 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         const placeholder = input.string();
         const identifier = kind === IDENTIFIER;
         const area = kind === TEXT_AREA;
+        const search = kind === SEARCH;
         const accessibilityLabel = kind === INPUT ? placeholder : input.string();
         const background = fieldBrightness(parent, layout.backgroundColor);
         const props = {
           placeholder,
           placeholderTextColor: inputHint(background),
-          ...(!ios && {underlineColorAndroid: 0, focusable: true}),
+          ...(!ios && {underlineColorAndroid: 0, focusable: !header.disabled}),
           ...(!ios && header.inline && {disableFullscreenUI: true}),
           ...((ios || kind !== INPUT) && {accessibilityLabel}),
-          ...((ios || identifier) && {autoCapitalize: 'none'}),
+          ...((ios || identifier || search) && {autoCapitalize: 'none'}),
           ...(identifier && {autoCorrect: false}),
           ...(area && {
             submitBehavior: 'newline',
             ...(ios ? {scrollEnabled: true, smartInsertDelete: false} : {textAlignVertical: 'top'}),
             maxHeight: 196,
           }),
-          ...(submit && {onSubmitEditing: true, returnKeyType: 'done'}),
+          ...(submit && {onSubmitEditing: true}),
+          ...((submit || search) && {returnKeyType: search ? 'search' : 'done'}),
           // iOSの1行入力も連続入力で文字が抜けないようにUITextViewで受け、改行キーで確定する。
-          ...((submit || (ios && !area)) && {submitBehavior: 'blurAndSubmit'}),
+          ...((submit || search || (ios && !area)) && {submitBehavior: 'blurAndSubmit'}),
           ...(ios && identifier && {
             keyboardType: 'numbers-and-punctuation',
             spellCheck: false,
             smartInsertDelete: false,
           }),
           accessible: true,
-          editable: true,
+          editable: !header.disabled,
+          ...(header.disabled && {accessibilityState: {disabled: true}}),
           numberOfLines: area ? 4 : 1,
           multiline: area || ios,
-          onChange: true,
+          onChange: !header.disabled,
           minHeight: area ? 112 : 48,
-          padding,
-          color: inputInk(background),
+          ...padding,
+          color: header.disabled ? disabledInk(background) : inputInk(background),
           ...layout,
           ...label,
         };
+        if (props.editable) editableCount++;
         inputs.set(id, {parent, index: parent.children.length, kind, props, value, advance: header.advance});
         parent.children.push(null);
         return;
@@ -709,7 +742,11 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     const group = kind === 1 || kind === 2 || kind === 6 || kind === KEYED_COLUMN || kind === KEYED_ROW;
     const color = style.layout.backgroundColor;
     const backgroundColor = themed && group && (color >>> 24) === 255 ? color : -1;
-    const root = add(null, 'RCTSafeAreaView', {
+    const root = add(null, insets ? 'RNCSafeAreaView' : 'RCTSafeAreaView', {
+      ...(insets && {
+        mode: 'padding',
+        edges: {top: 'additive', bottom: 'additive', left: 'additive', right: 'additive'},
+      }),
       ...center, flex: 1, backgroundColor, maxHeight,
     }, 'root');
     readView(root, header);

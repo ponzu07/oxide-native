@@ -6,6 +6,7 @@ usage() {
 Usage
   containers/expo init <directory> [--template counter|form|notes] [--app-id <id>]
   containers/expo install <directory>
+  containers/expo doctor <directory>
   containers/expo test <directory>
   containers/expo start <directory> <host-ipv4> [--port <number>]
 HELP
@@ -52,7 +53,7 @@ case $action in
     fi
     extra+=(-v "$here/../packages/oxide-native/package.json:/opt/oxide.json:ro")
     ;;
-  install|test) (( $# == 2 )) || invalid ;;
+  install|test|doctor) (( $# == 2 )) || invalid ;;
   start)
     (( $# == 3 || $# == 5 )) || invalid
     port=8081
@@ -83,20 +84,25 @@ recipe=$here/Containerfile.expo
 digest=$(sha256sum < "$recipe")
 image=localhost/oxide-native-expo:${digest:0:16}
 key=$(printf '%s' "$dir" | sha256sum)
+mount="$dir:$app"
+if [[ $action == doctor ]]; then mount+=:ro; fi
+if [[ $action == test || $action == doctor ]]; then extra+=(--network=none); fi
 if ! podman image exists "$image"; then
-  if [[ $action == test ]]; then fail 'Run containers/expo install to prepare the image first.'; fi
+  if [[ $action == test || $action == doctor ]]; then fail 'Run containers/expo install to prepare the image first.'; fi
   nice -n 10 podman build --jobs=1 --cpu-period=100000 --cpu-quota=200000 -f "$recipe" -t "$image" "$here"
 fi
 if [[ $action == init ]]; then mkdir -p -- "$dir"; fi
-if [[ $action == test ]]; then extra+=(--network=none); fi
 
 shift 2
 exec nice -n 10 podman run --rm --init --pull=never --cpus=2 --security-opt label=disable \
   -v "oxide-cargo-${key:0:16}:/cache" -e CARGO_HOME=/cache \
-  -v "$dir:$app" -w "$app" "${extra[@]}" \
+  -v "$mount" -w "$app" "${extra[@]}" \
   "$image" nice -n 10 sh -ec '
     action=$1
     shift
+    if [ "$action" = doctor ]; then
+      exec ./node_modules/.bin/oxide-native doctor
+    fi
     if [ "$action" = start ]; then
       shift
       exec ./node_modules/.bin/oxide-native start --max-workers 1 "$@"

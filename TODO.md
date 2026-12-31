@@ -1,14 +1,14 @@
-# v0.2.14の確認項目
+# v0.2.15の確認項目
 
-[v0.2.13の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.13)
+[v0.2.14の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.14)
 
-## 画面に合わせた表示
+## 検索とレイアウト
 
-- [x] [画像の名前と読み込み](packages/oxide-native/test/fabric.test.js)
-- [x] [配色変更、ウィンドウの幅と文字倍率](crates/oxide-native/src/tests.rs)
-- [x] [通知、削除の確認とキーボードを表示したままの入力](examples/todo/test/converted.test.js)
-- [x] [保存先の変更中に復元や画像取得が止まったときの編集と保存](examples/todo/test/converted.test.js)
-- [x] [通知の再接続と解除に失敗した後の下書き](scripts/fixtures/messages.test.js)
+- [x] [ビルド前の環境確認](packages/oxide-native/scripts/)
+- [x] [検索キーと読み取り専用の欄](packages/oxide-native/test/fabric.test.js)
+- [x] [長い文字列の省略と縦横の余白](crates/oxide-native/src/tests.rs)
+- [x] [会員証の写真のプレビュー](apps/catima/test/app.test.js)
+- [x] [下書きから確認文への反映](crates/oxide-native/src/tests.rs)
 
 ## 継続して確認する項目
 
