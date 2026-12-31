@@ -156,11 +156,13 @@ oxide_native::app!(Shops, update, view);
       run('cargo', 'check', '--lib', '--locked', '--target', 'wasm32-unknown-unknown');
     }
 
-    // 同じ配布物で、通常の欄と装飾の有無が異なる番号欄を一緒に描画する。
-    cpSync('scripts/fixtures/identifiers.rs', join(cwd, 'src/lib.rs'));
-    cpSync('scripts/fixtures/identifiers.test.js', join(cwd, 'test/identifiers.test.js'));
-    run('npm', 'run', 'build:js');
-    run('node', '--test', 'test/identifiers.test.js');
+    for (const sample of ['identifiers', 'rows']) {
+      cpSync('scripts/fixtures/' + sample + '.rs', join(cwd, 'src/lib.rs'));
+      const file = sample + '.test.js';
+      cpSync('scripts/fixtures/' + file, join(cwd, 'test', file));
+      run('npm', 'run', 'build:js');
+      run('node', '--test', 'test/' + file);
+    }
     checkStarter(root, cli, output, tarball, lock);
     checkStarter(root, cli, output, tarball, lock, 'form');
     checkStarter(root, cli, output, tarball, lock, 'notes');

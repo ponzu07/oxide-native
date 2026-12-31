@@ -48,6 +48,89 @@ function sample(platform, update) {
   };
 }
 
+function editingRows(platform, mixed = false) {
+  const {render, frames, fabric, commands, events} = sample(platform);
+  function show(...keys) {
+    let id = 1;
+    render([1, 1, id, 0, 0, 16, keys.length, ...keys.flatMap(key => [
+      // キーのない見出しをまたぐ場合は、画面から外れた入力欄を選び直す。
+      ...(mixed && key === 1 ? [2, ++id, 0, 0, 16, 1] : [63, ++id, 0, 0, 16, key, 1]),
+      62, ++id, 0, 0, 16, 0, 1,
+      5, ++id, 0, 0, 16, ...string('本'), ...string('名前'),
+    ])]);
+    return frames.at(-1).children[0].children.map(row => row.children[0].children[0]);
+  }
+  const emit = (field, type, data = {}) => fabric.emit(field.handle, type, data);
+  return {show, emit, commands, events};
+}
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で行を前に移した直後に入力先が外れたら、元の欄に一度だけ戻す', () => {
+    const {show, emit, commands, events} = editingRows(platform, true);
+    const [a, b] = show(1, 2);
+    emit(b, 'topFocus');
+    const [, kept] = show(0, 2, 1);
+    assert.equal(kept.tag, b.tag);
+    assert.deepEqual(commands, platform === 'ios' ? [[kept, 'focus', []]] : []);
+    emit(b, 'topBlur');
+    assert.deepEqual(commands, [[kept, 'focus', []]]);
+    emit(a, 'topFocus');
+    emit(a, 'topBlur');
+    emit(b, 'topFocus');
+    emit(b, 'topChange', {text: '本店', eventCount: 1});
+    emit(b, 'topBlur');
+    assert.equal(commands.length, 1);
+    assert.deepEqual(events, [[7, 4, '本店']]);
+  });
+
+  test(platform + 'で入力欄の削除や先頭への追加だけではキーボードを開き直さない', () => {
+    const {show, emit, commands} = editingRows(platform);
+    const [, b] = show(1, 2);
+    for (const order of [[0, 1, 2], [1, 2], [2], [1, 2], [1]]) {
+      emit(b, 'topFocus');
+      show(...order);
+      emit(b, 'topBlur');
+    }
+    show(2, 1);
+    emit(b, 'topBlur');
+    assert.deepEqual(commands, []);
+  });
+
+  test(platform + 'で行を移した後に別の欄を選んだら入力先を戻さない', t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    for (const action of ['touch', 'edit', 'other', 'timeout', 'remove']) {
+      const {show, emit, commands} = editingRows(platform, true);
+      const [a, b] = show(1, 2);
+      emit(b, 'topFocus');
+      const [kept] = show(2, 1);
+      assert.deepEqual(commands.splice(0), platform === 'ios' ? [[kept, 'focus', []]] : []);
+      if (action === 'touch') emit(a, 'topTouchStart');
+      if (action === 'edit') emit(b, 'topChange', {text: '本店', eventCount: 1});
+      if (action === 'other') emit(a, 'topFocus');
+      if (action === 'timeout') t.mock.timers.tick(1000);
+      if (action === 'remove') show(1);
+      emit(b, 'topBlur');
+      assert.deepEqual(commands, [], action);
+    }
+  });
+
+  test(platform + 'で重複した行に古い入力を渡さず、別の行は引き継ぐ', () => {
+    const {show, emit, events} = editingRows(platform);
+    const [a, b] = show(1, 2);
+    const [first, kept, last] = show(1, 2, 1);
+    assert.equal(b.tag, kept.tag);
+    assert.equal(new Set([first.tag, a.tag, last.tag]).size, 3);
+    emit(a, 'topChange', {eventCount: 1, text: '変更前'});
+    const [one] = show(1, 2);
+    assert.notEqual(one.tag, first.tag);
+    assert.notEqual(one.tag, last.tag);
+    emit(first, 'topChange', {eventCount: 2, text: '重複'});
+    emit(last, 'topChange', {eventCount: 2, text: '重複'});
+    emit(kept, 'topChange', {eventCount: 2, text: '本店'});
+    assert.deepEqual(events, [[7, 4, '本店']]);
+  });
+}
+
 const initial = new Float64Array([
   1,
   1, 1, 24, 0, 16, 2,
@@ -906,6 +989,64 @@ for (const platform of ['android', 'ios']) {
     assert.deepEqual(commands, []);
   });
 
+  test(platform + 'で同じ値の行を並べ替えても編集中の欄と次の移動先を保つ', () => {
+    const {render, frames, events, commands, fabric} = sample(platform);
+    const fields = () => frames.at(-1).children[0].children.map(row => row.children[0]);
+    function show(...keys) {
+      render([1, 1, 1, 0, 0, 16, keys.length, ...keys.flatMap((key, i) => [
+        63, 2 * i + 2, 0, 0, 16, key, 1,
+        45, 2 * i + 3, 0, 0, 16, ...string('店'), ...string('名前'),
+      ])]);
+    }
+    show(0, 1);
+    const [a, b] = fields();
+    fabric.emit(b.handle, 'topChange', {eventCount: 4, text: '店'});
+    show(2, 1, 0);
+    const [c, kept, last] = fields();
+    assert.equal(kept.tag, b.tag);
+    assert.equal(last.tag, a.tag);
+    assert.ok(c.tag !== a.tag && c.tag !== b.tag);
+    show(1, 2);
+    assert.deepEqual(fields().map(item => item.tag), [b.tag, c.tag]);
+    fabric.emit(a.handle, 'topChange', {eventCount: 9, text: '削除後'});
+    fabric.emit(b.handle, 'topChange', {eventCount: 3, text: '古い'});
+    fabric.emit(b.handle, 'topChange', {eventCount: 5, text: '書店'});
+    assert.deepEqual(events, [[5, 4, '店'], [3, 4, '書店']]);
+    assert.equal(commands.length, 0);
+    fabric.emit(b.handle, 'topSubmitEditing', {eventCount: 5, text: '書店'});
+    assert.equal(commands.length, 1);
+    assert.equal(commands[0][0].tag, c.tag);
+    assert.equal(commands[0][1], 'focus');
+  });
+
+  test(platform + 'で異なる親の同じキーやキーなしの列を混同しない', () => {
+    const {render, frames, events, fabric} = sample(platform);
+    function show(reverse, key) {
+      let id = 1;
+      const column = k => [
+        62, ++id, 0, 0, 16, k, 1,
+        63, ++id, 0, 0, 16, 7, 1,
+        5, ++id, 0, 0, 16, 0, 0,
+      ];
+      const unkeyed = () => [1, ++id, 0, 0, 16, 1, 5, ++id, 0, 0, 16, 0, 0];
+      const columns = reverse
+        ? [...unkeyed(), ...column(9), ...column(key)]
+        : [...column(key), ...unkeyed(), ...column(9)];
+      render([1, 1, 1, 0, 0, 16, 3, ...columns]);
+      return frames.at(-1).children[0].children;
+    }
+    const [a, middle, b] = show(false, 1);
+    const [first, kept, last] = show(true, 1);
+    assert.equal(first.children[0].tag, middle.children[0].tag);
+    assert.equal(last.children[0].children[0].tag, a.children[0].children[0].tag);
+    assert.equal(kept.children[0].children[0].tag, b.children[0].children[0].tag);
+    const old = a.children[0].children[0];
+    const [fresh] = show(false, 3);
+    assert.notEqual(fresh.children[0].children[0].tag, old.tag);
+    fabric.emit(old.handle, 'topChange', {eventCount: 4, text: '無効'});
+    assert.deepEqual(events, []);
+  });
+
   test(`${platform}で入力欄を含む行が消えたら、残った行に古い通知を渡さない`, () => {
     const {render, frames, fabric, events} = sample(platform);
     const row = (id, value) => [
@@ -1020,5 +1161,116 @@ test('iOSではボタンの文字を読み上げの対象から外し、操作�
     assert.equal(button.props.pointerEvents, 'box-only');
     assert.equal(button.children[0].props.accessible, false);
     assert.equal(button.children[0].props.disabled, undefined);
+  }
+});
+
+function delayedFrame(t) {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const old = globalThis.requestAnimationFrame;
+  const waiting = [];
+  globalThis.requestAnimationFrame = callback => waiting.push(callback);
+  t.after(() => {
+    if (old) globalThis.requestAnimationFrame = old;
+    else delete globalThis.requestAnimationFrame;
+  });
+  return () => waiting.splice(0).forEach(callback => callback());
+}
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で行の移動後に画面更新が遅れても同じ入力欄に一度だけ戻す', t => {
+    const paint = delayedFrame(t);
+    const {show, emit, commands, events} = editingRows(platform, true);
+    const [, field] = show(1, 2);
+    emit(field, 'topFocus');
+    const [kept] = show(2, 1);
+    t.mock.timers.tick(2000);
+    emit(field, 'topBlur');
+    assert.deepEqual(commands, [[kept, 'focus', []]]);
+    emit(field, 'topFocus');
+    paint();
+    t.mock.timers.tick(2000);
+    emit(field, 'topBlur');
+    assert.deepEqual(events, []);
+    assert.equal(commands.length, 1);
+  });
+
+  test(platform + 'で画面の更新が済んだら別の操作で離れた入力先を戻さない', t => {
+    const paint = delayedFrame(t);
+    const {show, emit, commands} = editingRows(platform, true);
+    const [, field] = show(1, 2);
+    emit(field, 'topFocus');
+    const [kept] = show(2, 1);
+    assert.deepEqual(commands.splice(0), platform === 'ios' ? [[kept, 'focus', []]] : []);
+    paint();
+    t.mock.timers.tick(1000);
+    emit(field, 'topBlur');
+    assert.deepEqual(commands, []);
+  });
+}
+
+test('iOSで入れ替え後の通知が1秒以上遅れても移動直後に入力先を一度だけ戻す', t => {
+  const paint = delayedFrame(t);
+  const {show, emit, commands} = editingRows('ios', true);
+  const [a, b] = show(1, 2);
+  emit(b, 'topFocus');
+  const [kept] = show(2, 1);
+  assert.deepEqual(commands, [[kept, 'focus', []]]);
+  paint();
+  t.mock.timers.tick(1600);
+  emit(b, 'topBlur');
+  emit(b, 'topFocus');
+  show(2, 1);
+  emit(a, 'topTouchStart');
+  emit(b, 'topBlur');
+  emit(a, 'topFocus');
+  assert.equal(commands.length, 1);
+});
+
+function* orders(keys) {
+  if (!keys.length) yield [];
+  for (const key of keys) {
+    for (const rest of orders(keys.filter(k => k !== key))) yield [key, ...rest];
+  }
+}
+
+test('iOSで編集中の行が追い越した行だけを作り直す', () => {
+  const {show, emit, commands, events} = editingRows('ios');
+  const [a, b, c, d] = show(1, 2, 3, 4);
+  emit(c, 'topFocus');
+  const [p, q, r, s] = show(2, 3, 1, 4);
+  assert.equal(q.tag, c.tag);
+  assert.notEqual(r.tag, a.tag);
+  assert.equal(p.tag, b.tag);
+  assert.equal(s.tag, d.tag);
+  emit(a, 'topChange', {eventCount: 1, text: '移動前'});
+  emit(c, 'topChange', {eventCount: 1, text: '本屋'});
+  assert.deepEqual(commands, []);
+  assert.deepEqual(events, [[7, 4, '本屋']]);
+  const [u, v, w, x] = show(2, 3, 1, 4);
+  assert.deepEqual([u.tag, v.tag, w.tag, x.tag], [p.tag, q.tag, r.tag, s.tag]);
+  emit(r, 'topFocus');
+  emit(q, 'topBlur');
+  emit(r, 'topChange', {eventCount: 1, text: '次の欄'});
+  assert.deepEqual(events.at(-1), [10, 4, '次の欄']);
+});
+
+test('iOSで挿入と削除を伴う行の交換でも選択中の欄を外さない', () => {
+  for (const order of orders([0, 1, 2, 3, 4])) {
+    for (const current of [1, 2, 3, 4]) {
+      const {show, emit, commands, events} = editingRows('ios');
+      const old = show(1, 2, 5, 3, 4);
+      const active = old[[1, 2, 5, 3, 4].indexOf(current)];
+      emit(active, 'topFocus');
+      const next = show(...order);
+      const kept = next[order.indexOf(current)];
+      assert.equal(kept.tag, active.tag);
+      // 表示中の同じ欄を残すには、手前にあった欄をそのまま後ろに挿入しない。
+      const later = next.slice(next.indexOf(kept) + 1).map(row => row.tag);
+      assert.ok(old.slice(0, old.indexOf(active)).every(row => !later.includes(row.tag)));
+      emit(kept, 'topChange', {eventCount: 2, text: '本屋'});
+      assert.deepEqual(commands, []);
+      assert.deepEqual(events.at(-1), [4 + 3 * order.indexOf(current), 4, '本屋']);
+      assert.equal(events.length, 1);
+    }
   }
 });

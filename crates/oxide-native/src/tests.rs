@@ -1,6 +1,37 @@
 use crate::{prelude::*, runtime};
 
 #[test]
+fn row_and_column_keys_survive_mapping_and_force_a_rebuild_when_they_change() {
+    let group = |id| {
+        col([row([text("A")]).key(id).gap(2.)])
+            .key(u32::MAX)
+            .map(|(): ()| 1)
+    };
+    let mut out = vec![];
+    let first = group(0);
+    first.encode(None, &mut out);
+    assert_eq!(&out[..8], &[1., 62., 1., 0., 0., 16., u32::MAX as f64, 1.]);
+    assert_eq!(&out[8..15], &[63., 2., 0., 2., 16., 0., 1.]);
+    group(0).encode(Some(&first), &mut out);
+    assert!(out.is_empty());
+    group(1).encode(Some(&first), &mut out);
+    assert_eq!(out[0], 1.);
+    assert_eq!(out[13], 1.);
+    row([text::<()>("A")]).encode(None, &mut out);
+    assert_eq!(&out[..7], &[1., 2., 1., 0., 0., 16., 1.]);
+}
+
+#[test]
+fn an_appended_row_cannot_replace_a_keyed_row_with_the_same_text() {
+    let item = |id| row([text("記録")]).key(id);
+    let first = scroll([item(1)]).on_end_reached(());
+    let mut out = vec![];
+    assert!(scroll([item(1), item(2)]).append_rows(&first, 1, &mut out));
+    assert_eq!(&out[..6], &[6., 1., 0., 1., 0., 63.]);
+    assert!(!scroll([item(2), item(1)]).append_rows(&first, 1, &mut out));
+}
+
+#[test]
 fn fields_capture_their_row_on_every_edit() {
     fn assert_send_sync<T: Send + Sync>(_: &T) {}
     let mut form = col((0..3).flat_map(|id| {

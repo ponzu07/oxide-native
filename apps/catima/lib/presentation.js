@@ -52,6 +52,7 @@ function presentation(fabric) {
     appendChild: (...args) => fabric.appendChild(...args),
     registerEventHandler: (...args) => fabric.registerEventHandler(...args),
     dispatchCommand: (...args) => fabric.dispatchCommand(...args),
+    ...(fabric.setNativeProps && {setNativeProps: (...args) => fabric.setNativeProps(...args)}),
     completeRoot(tag, children) {
       rootTag = tag;
       roots = children;
