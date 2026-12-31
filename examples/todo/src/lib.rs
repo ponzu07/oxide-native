@@ -43,6 +43,7 @@ fn view(state: &State) -> View<Msg> {
     };
     scroll([
         text("Membership").size(24.).bold(),
+        text("東京📚本店A🙂終").selectable(),
         input(&state.name, "Name", Msg::Name)
             .max_length(if state.locked { 4 } else { 8 })
             .accessibility_label("Name")

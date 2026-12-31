@@ -39,7 +39,6 @@ jobs:
         id: dependencies
         run: |
           test "$(uname -m)" = arm64
-          xcrun simctl help pbpaste
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios,wasm32-unknown-unknown
           nice -n 10 npm ci
           test "$(node_modules/.bin/oxide-native --version)" = 0.2.20

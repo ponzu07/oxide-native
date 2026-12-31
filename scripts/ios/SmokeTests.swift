@@ -72,6 +72,7 @@ final class SmokeTests: XCTestCase {
             }
         }
         func check(_ step: String, _ text: String, _ field: XCUIElement) {
+            print("CHECK_LIMIT", step, field.value as? String ?? "<empty>")
             expectValue(text, in: field)
             print("LIMIT_VALUE", step, text, text.utf16.count)
             attachScreenshot()
@@ -83,6 +84,8 @@ final class SmokeTests: XCTestCase {
             button.tap()
         }
         attachScreenshot()
+        copyText(startingWith: "東京📚本店")
+        print("COPIED_LIMIT")
         aim(first)
         first.tap()
         let paste = app.descendants(matching: .any)
