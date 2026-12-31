@@ -240,6 +240,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
   let reported;
   let moving;
   let restoring;
+  let paste;
 
   function reportFocus() {
     if (reported === focused) return;
@@ -256,6 +257,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
 
   function onEvent(target, type, event) {
     if (type === 'topTouchStart') {
+      paste = undefined;
       moving = undefined;
       if (restoring) {
         restoring = undefined;
@@ -284,6 +286,29 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         return;
       }
       if (!target.props.editable) return;
+      if (ios && type === 'topSelectionChange') {
+        if (paste?.field !== target) return;
+        const {start, end, seen} = paste;
+        const position = event.selection?.start;
+        if (target.limit && target === focused && target.eventCount === event.eventCount &&
+            event.text === target.value && position === event.selection?.end) {
+          if (!seen && position === end) {
+            paste.seen = true;
+            return;
+          }
+          // 上限で切れた貼り付けの直後に、iOSが挿入前の位置を再通知することがある。
+          if (seen && position === start) {
+            fabric.dispatchCommand(target.node, 'setTextAndSelection', [event.eventCount, null, end, end]);
+          }
+        }
+        paste = undefined;
+        return;
+      }
+      if (ios && type === 'topKeyPress') {
+        target.keyAt = event.eventCount;
+        paste = undefined;
+        return;
+      }
       if (type === 'topFocus') {
         focused = target;
         moving = undefined;
@@ -294,6 +319,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       }
       if (type === 'topBlur') {
         if (target !== focused) return;
+        paste = undefined;
         focused = undefined;
         if (moving) {
           // 並べ替え中に一時的に入力先が外れても、同じ欄に戻れば通知しない。
@@ -321,6 +347,17 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       if (typeof event.text !== 'string' || event.eventCount < target.eventCount) return;
       const next = target.next;
       if (event.eventCount > target.eventCount) {
+        paste = undefined;
+        if (ios && target.limit && !submit && target === focused && target.keyAt !== target.eventCount) {
+          const end = event.selection?.end;
+          const start = end - (event.text.length - target.value.length);
+          if (start >= 0 && start < end && end <= event.text.length && end === event.selection?.start &&
+              target.value.slice(0, start) === event.text.slice(0, start) &&
+              target.value.slice(start) === event.text.slice(end)) {
+            const turn = paste = {field: target, start, end, seen: false};
+            afterFrame(0, () => { if (paste === turn) paste = undefined; });
+          }
+        }
         target.eventCount = event.eventCount;
         if (!submit || event.text !== target.value) {
           target.value = event.text;

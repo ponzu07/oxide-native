@@ -62,8 +62,9 @@ final class SmokeTests: XCTestCase {
         find("Membership", timeout: 120)
         let first = app.textViews.element(boundBy: 0)
         let number = app.textViews.element(boundBy: 1)
-        let focused = app.textViews.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
-        func aim(_ field: XCUIElement) {
+        func aim(_ field: XCUIElement, _ prefix: String = "Name") {
+            let predicate = NSPredicate(format:"label BEGINSWITH %@ AND hasKeyboardFocus == 1",prefix)
+            let focused = app.textViews.matching(predicate).firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
             field.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
             if !focused.waitForExistence(timeout: 5) {
@@ -116,7 +117,8 @@ final class SmokeTests: XCTestCase {
         aim(first)
         first.typeText("12345")
         check("longer", "東京📚1234", first)
-        aim(number)
+        print("LIMIT_ENABLED", number.isEnabled, number.isHittable)
+        aim(number, "Number")
         number.typeText("00012345")
         check("zeros", "000123", number)
         action("Lock number")

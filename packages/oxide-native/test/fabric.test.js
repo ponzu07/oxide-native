@@ -2125,3 +2125,65 @@ for (const platform of ['android', 'ios']) {
     assert.throws(() => render([1, 3845, 1, 0, 0, 16, 0, 0]), /Incomplete oxide-native changes/);
   });
 }
+
+function pasteField(platform, value, limit, replace) {
+  const {render, frames, commands, fabric, events} = sample(platform, replace);
+  const draw = (max, text) => render([1, max ? 3845 : 5, 1, 0, 0, 16, ...string(text), ...string('店名'), ...(max ? [max] : [])]);
+  draw(limit, value);
+  const item = frames.at(-1).children[0];
+  const send = (name, data = {}) => fabric.emit(item.handle, name, data);
+  send('topFocus');
+  const change = (text, start, eventCount = 1, end = start) => {
+    const update = {eventCount, text, selection: {start, end}};
+    send('topChange', update);
+    send('topSelectionChange', update);
+    return (pos, finish = pos) => send('topSelectionChange', {...update, selection: {start: pos, end: finish}});
+  };
+  return {change, draw, commands, events, send, render};
+}
+
+test('iOSで上限付きの欄に貼り付けた直後だけ、挿入前に戻されたカーソルを直す', () => {
+  for (const [old, text, start, end] of [['', '東京📚本店A', 0, 7], ['朝夜', '朝東京📚夜', 1, 5]]) {
+    const {change, commands, events} = pasteField('ios', old, 8);
+    const move = change(text, end);
+    assert.deepEqual(commands, []);
+    move(start);
+    move(start);
+    assert.deepEqual(commands.map(c => c.slice(1)), [['setTextAndSelection', [1, null, end, end]]]);
+    assert.deepEqual(events, [[1, 4, text]]);
+  }
+});
+
+test('入力後のタップ、選択、変換、フォーカス移動ではカーソルを戻さない', () => {
+  for (const mode of ['tap', 'select', 'middle', 'typing', 'mark', 'blur', 'clear', 'draft', 'disableLimit']) {
+    const {change, commands, send, draw, render} = pasteField('ios', '', 6);
+    if (mode === 'typing') send('topKeyPress', {eventCount: 0, key: '東京'});
+    const move = change('東京', 2, 1, mode === 'mark' ? 1 : 2);
+    if (mode === 'tap') send('topTouchStart');
+    if (mode === 'select') move(0, 2);
+    if (mode === 'middle') move(1);
+    if (mode === 'blur') { send('topBlur'); send('topFocus'); }
+    if (mode === 'draft') change('東京1', 3, 2);
+    if (mode === 'clear') render([3, 1, ...string('')]);
+    if (mode === 'disableLimit') draw(0, '東京');
+    const before = commands.length;
+    move(0);
+    assert.equal(commands.length, before, mode);
+  }
+});
+
+test('iOSの入力上限がない欄とAndroidの欄では、貼り付け後の移動を変えない', () => {
+  for (const [os, max] of [['android', 6], ['ios', 0]]) {
+    const {change, commands} = pasteField(os, '', max);
+    change('東京', 2)(0);
+    assert.deepEqual(commands, []);
+  }
+});
+
+test('iOSで前の編集や後から届いた選択の通知では位置を直さない', async () => {
+  const {change, commands} = pasteField('ios', '', 6);
+  const move = change('東京', 2);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  move(0);
+  assert.deepEqual(commands, []);
+});
