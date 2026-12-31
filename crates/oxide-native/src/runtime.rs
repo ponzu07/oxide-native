@@ -9,14 +9,57 @@ const SUBMIT: u32 = 5;
 const END_REACHED: u32 = 6;
 const REMOUNT: u32 = 7;
 const BACK: u32 = 8;
-const BACK_HANDLED: f64 = 8.0;
+const APPEARANCE: u32 = 9;
+const WINDOW: u32 = 10;
+const COMMAND: u32 = 12;
+const KEYBOARD: u32 = 13;
+const HANDLED: f64 = 8.0;
+const KEEP_PRESS: f64 = 11.0;
 const SKIP_STORE: f64 = 4.0;
 pub(crate) const APPEND_ROWS: f64 = 6.0;
 
 enum Cause {
     Change,
+    Notification,
     More(u32),
     Other,
+}
+
+/// 端末の配色。取得できない場合はライト表示を使う。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColorScheme {
+    #[default]
+    Light,
+    Dark,
+}
+
+/// アプリのウィンドウと端末の表示設定。物理ピクセル数やキーボードを除いた領域とは異なる。
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Window {
+    /// React Nativeのレイアウト単位での幅。取得前は0。
+    pub width: f32,
+    /// React Nativeのレイアウト単位での高さ。取得前は0。
+    pub height: f32,
+    /// OSが通知したソフトキーボードの高さ。非表示や未取得のときは0。
+    /// フローティング表示や分割画面では、隠れる領域と一致しないことがある。
+    pub keyboard_height: f32,
+    /// 端末の文字倍率。標準は1。文字の実寸はOSと文字サイズによって異なる。
+    pub font_scale: f32,
+    /// 端末の配色。
+    pub color_scheme: ColorScheme,
+}
+
+impl Default for Window {
+    fn default() -> Self {
+        Self {
+            width: 0.0,
+            height: 0.0,
+            keyboard_height: 0.0,
+            font_scale: 1.0,
+            color_scheme: ColorScheme::Light,
+        }
+    }
 }
 
 /// 操作を受け取った後の処理。更新関数の戻り値が`()`なら常に[`Update::Render`]になる。
@@ -42,13 +85,54 @@ impl From<()> for Update {
     }
 }
 
-struct Press {
+/// 更新と同時にJavaScriptへ依頼を送る場合の戻り値。
+///
+/// [`Update::send`]で文字列を渡す。依頼のない操作では`Update::Render.into()`などを返す。
+pub struct Response {
+    update: Update,
+    command: Option<String>,
+}
+
+impl<T: Into<Update>> From<T> for Response {
+    fn from(value: T) -> Self {
+        Self {
+            update: value.into(),
+            command: None,
+        }
+    }
+}
+
+impl Update {
+    /// 描画と保存の処理後に、JavaScriptの`onCommand`で文字列を受け取る。
+    /// 返事は画面全体の[`View::on_message`]に届く。依頼は保存も再送もされない。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    ///
+    /// fn update(count: &mut u32, confirm: bool) -> Response {
+    ///     if confirm {
+    ///         return Update::ViewOnly.send("confirm");
+    ///     }
+    ///     *count = 0;
+    ///     Update::Render.into()
+    /// }
+    /// ```
+    pub fn send(self, command: impl Into<String>) -> Response {
+        Response {
+            update: self,
+            command: Some(command.into()),
+        }
+    }
+}
+
+struct Press<M> {
+    action: Option<M>,
     id: u32,
     x: f64,
     y: f64,
 }
 
-impl Press {
+impl<M> Press<M> {
     fn contains(&self, id: u32, x: f64, y: f64) -> bool {
         let dx = x - self.x;
         let dy = y - self.y;
@@ -72,14 +156,32 @@ pub trait Runtime {
 
 type Storage<S, D> = (fn(&S) -> &D, fn(D) -> S);
 
+enum Screen<S, M> {
+    Fixed(fn(&S) -> View<M>),
+    Themed(fn(&S, ColorScheme) -> View<M>),
+    Responsive(fn(&S, Window) -> View<M>),
+}
+
+impl<S, M> Screen<S, M> {
+    fn build(&self, state: &S, window: Window) -> View<M> {
+        match self {
+            Self::Fixed(view) => view(state),
+            Self::Themed(view) => view(state, window.color_scheme),
+            Self::Responsive(view) => view(state, window),
+        }
+    }
+}
+
 struct App<S, M, D, R> {
     update: fn(&mut S, M) -> R,
-    view: fn(&S) -> View<M>,
+    view: Screen<S, M>,
+    window: Window,
     storage: Option<Storage<S, D>>,
     state: S,
     screen: Option<View<M>>,
     draft: bool,
-    press: Option<Press>,
+    commands: bool,
+    press: Option<Press<M>>,
     output: Vec<f64>,
     snapshot: Vec<u8>,
 }
@@ -93,15 +195,56 @@ where
     S: Default + Serialize + DeserializeOwned + 'static,
     M: Clone + 'static,
     D: Serialize + DeserializeOwned + 'static,
-    R: Into<Update> + 'static,
+    R: Into<Response> + 'static,
+{
+    create(update, Screen::Fixed(view), storage)
+}
+
+pub fn themed_runtime<S, M, D, R>(
+    update: fn(&mut S, M) -> R,
+    view: fn(&S, ColorScheme) -> View<M>,
+    storage: Option<Storage<S, D>>,
+) -> Box<dyn Runtime>
+where
+    S: Default + Serialize + DeserializeOwned + 'static,
+    M: Clone + 'static,
+    D: Serialize + DeserializeOwned + 'static,
+    R: Into<Response> + 'static,
+{
+    create(update, Screen::Themed(view), storage)
+}
+
+pub fn responsive_runtime<S, M, D, R>(
+    update: fn(&mut S, M) -> R,
+    view: fn(&S, Window) -> View<M>,
+    storage: Option<Storage<S, D>>,
+) -> Box<dyn Runtime>
+where
+    S: Default + Serialize + DeserializeOwned + 'static,
+    M: Clone + 'static,
+    D: Serialize + DeserializeOwned + 'static,
+    R: Into<Response> + 'static,
+{
+    create(update, Screen::Responsive(view), storage)
+}
+
+fn create<S, M, D, R>(
+    update: fn(&mut S, M) -> R,
+    view: Screen<S, M>,
+    storage: Option<Storage<S, D>>,
+) -> Box<App<S, M, D, R>>
+where
+    S: Default,
 {
     Box::new(App {
         update,
         view,
+        window: Window::default(),
         storage,
         state: S::default(),
         screen: None,
         draft: false,
+        commands: false,
         press: None,
         output: Vec::new(),
         snapshot: Vec::new(),
@@ -110,14 +253,27 @@ where
 
 impl<S, M, D, R> App<S, M, D, R> {
     fn render(&mut self, cause: Cause) -> u32 {
-        let next = (self.view)(&self.state);
+        let next = self.view.build(&self.state, self.window);
         let previous = self.screen.as_ref();
+        let notification = matches!(cause, Cause::Notification);
         let appended = match (cause, previous) {
             (Cause::More(id), Some(old)) => next.append_rows(old, id, &mut self.output),
             _ => false,
         };
         if !appended {
             next.encode(previous, &mut self.output);
+        }
+        // 通知で別の表示が変わっても、押しているボタンが同じならタップを最後まで受け取る。
+        if notification
+            && let Some(press) = &self.press
+            && !self.output.is_empty()
+        {
+            if self.output[0] != 1.0 && previous.is_some_and(|old| next.same_button(old, press.id))
+            {
+                self.output.insert(0, KEEP_PRESS);
+            } else {
+                self.press = None;
+            }
         }
         self.screen = Some(next);
         self.draft = false;
@@ -131,25 +287,42 @@ impl<S, M, D, R> App<S, M, D, R> {
         self.render(Cause::Other)
     }
 
+    // 次の操作や外部通知のメッセージには、編集中の文字が含まれることがある。
+    fn refresh_draft(&mut self) {
+        if self.draft {
+            self.screen = Some(self.view.build(&self.state, self.window));
+            self.draft = false;
+        }
+    }
+
     fn apply(&mut self, msg: M, cause: Cause) -> u32
     where
-        R: Into<Update>,
+        R: Into<Response>,
     {
-        let update = (self.update)(&mut self.state, msg).into();
+        let Response { update, command } = (self.update)(&mut self.state, msg).into();
         if matches!(cause, Cause::Change) && update == Update::Draft {
             // 押している間に最後の文字が届いても、下書きだけなら操作先は変わらない。
             self.draft = true;
             self.output.push(SKIP_STORE);
-            return 1;
-        }
-        self.press = None;
-        let length = self.render(cause);
-        if update == Update::ViewOnly {
-            self.output.insert(0, SKIP_STORE);
-            length + 1
         } else {
-            length
+            if !matches!(cause, Cause::Notification) {
+                self.press = None;
+            }
+            self.render(cause);
+            if update == Update::ViewOnly {
+                self.output.insert(0, SKIP_STORE);
+            }
         }
+        if self.commands
+            && let Some(text) = command
+        {
+            // 描画と同じ文字列表現で先頭に付ける。古いJavaScriptには描画分だけを返す。
+            let offset = self.output.len();
+            self.output.push(f64::from(COMMAND));
+            crate::view::encode_string(&text, &mut self.output);
+            self.output.rotate_left(offset);
+        }
+        self.output.len() as u32
     }
 }
 
@@ -158,7 +331,7 @@ where
     S: Default + Serialize + DeserializeOwned,
     M: Clone,
     D: Serialize + DeserializeOwned,
-    R: Into<Update>,
+    R: Into<Response>,
 {
     fn start(&mut self) -> u32 {
         self.mount(S::default())
@@ -166,16 +339,73 @@ where
 
     fn event(&mut self, id: u32, phase: u32, x: f64, y: f64) -> u32 {
         self.output.clear();
+        if id == 0 && phase == COMMAND {
+            self.commands = x == 1.0;
+            return 0;
+        }
+        if phase == WINDOW || (id == 0 && matches!(phase, APPEARANCE | KEYBOARD)) {
+            let mut next = self.window;
+            if phase == KEYBOARD {
+                if !matches!(self.view, Screen::Responsive(_)) {
+                    return 0;
+                }
+                next.keyboard_height = x as f32;
+                if !next.keyboard_height.is_finite() || x < 0.0 {
+                    return 0;
+                }
+            } else if phase == WINDOW {
+                if !matches!(self.view, Screen::Responsive(_)) || id == 0 {
+                    return 0;
+                }
+                next.width = x as f32;
+                next.height = y as f32;
+                if ![next.width, next.height]
+                    .iter()
+                    .all(|v| v.is_finite() && *v > 0.0)
+                {
+                    return 0;
+                }
+                // 対象の部品がないので、先頭の整数に文字倍率の1000倍を入れる。
+                next.font_scale = id as f32 / 1000.0;
+            } else {
+                if matches!(self.view, Screen::Fixed(_)) {
+                    return 0;
+                }
+                next.color_scheme = if x == 1.0 {
+                    ColorScheme::Dark
+                } else {
+                    ColorScheme::Light
+                };
+                // 起動と再読み込みのときだけ、必要な通知を中継に伝える。
+                if y == 1.0 {
+                    self.window = next;
+                    self.output.push(f64::from(APPEARANCE));
+                    if matches!(self.view, Screen::Responsive(_)) {
+                        self.output.push(f64::from(WINDOW));
+                        self.output.push(f64::from(KEYBOARD));
+                    }
+                    return self.output.len() as u32;
+                }
+            }
+            if self.window == next {
+                return 0;
+            }
+            self.window = next;
+            // 起動時は保存内容の復元後に初めて描画する。
+            if self.screen.is_none() {
+                return 0;
+            }
+            self.press = None;
+            return self.render(Cause::Other);
+        }
         let press = self.press.take();
         if id == 0 && phase == REMOUNT {
             // 保存用の変換ができなくても、現在の状態から新しい画面を作り直せる。
             self.screen = None;
             return self.render(Cause::Other);
         }
-        // 次の操作のメッセージには、下書きの値が含まれることがある。
-        if self.draft && matches!(phase, UP | SUBMIT | END_REACHED | BACK) {
-            self.screen = Some((self.view)(&self.state));
-            self.draft = false;
+        if matches!(phase, UP | SUBMIT | END_REACHED | BACK) {
+            self.refresh_draft();
         }
         let Some(screen) = self.screen.as_ref() else {
             return 0;
@@ -186,7 +416,7 @@ where
             };
             if self.apply(msg.clone(), Cause::Other) == 0 {
                 // 表示の差分がない場合も、アプリが戻る操作を処理したことを伝える。
-                self.output.push(BACK_HANDLED);
+                self.output.push(HANDLED);
             }
             return self.output.len() as u32;
         }
@@ -211,11 +441,16 @@ where
             return 0;
         };
         if phase == DOWN {
-            self.press = Some(Press { id, x, y });
+            self.press = Some(Press {
+                id,
+                x,
+                y,
+                action: None,
+            });
         } else if let Some(start) = press.filter(|p| p.contains(id, x, y)) {
             match phase {
                 MOVE => self.press = Some(start),
-                UP => return self.apply(msg.clone(), Cause::Other),
+                UP => return self.apply(start.action.unwrap_or_else(|| msg.clone()), Cause::Other),
                 _ => {}
             }
         }
@@ -227,9 +462,31 @@ where
         if len as usize != self.snapshot.len() {
             return 0;
         }
+        // 入力欄の番号は1から始まる。0は画面全体に届く通知に使う。
+        if id == 0 {
+            self.refresh_draft();
+        }
         let Ok(value) = std::str::from_utf8(&self.snapshot) else {
             return 0;
         };
+        if id == 0 {
+            let Some(screen) = &self.screen else {
+                return 0;
+            };
+            let Some(msg) = screen.receive(value) else {
+                return 0;
+            };
+            // 同じ表示のまま対象が入れ替わっても、最初の通知より前の操作を送る。
+            if let Some(press) = &mut self.press
+                && press.action.is_none()
+            {
+                press.action = screen.message(press.id).cloned();
+            }
+            if self.apply(msg, Cause::Notification) == 0 {
+                self.output.push(HANDLED);
+            }
+            return self.output.len() as u32;
+        }
         let Some(msg) = self
             .screen
             .as_mut()

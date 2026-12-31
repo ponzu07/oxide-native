@@ -1,6 +1,6 @@
 'use strict';
 
-const {DOWN, MOVE, UP, CANCEL, CHANGE, SUBMIT, END_REACHED, SKIP_STORE, APPEND_ROWS} = require('./protocol');
+const {DOWN, MOVE, UP, CANCEL, CHANGE, SUBMIT, END_REACHED, SKIP_STORE, APPEND_ROWS, KEEP_PRESS, reader} = require('./protocol');
 
 // Fabricの偶数タグを使い、開発用の画面が使う小さい番号を避ける。
 let nextTag = 1000000;
@@ -16,6 +16,59 @@ const TEXT_AREA = 60;
 const PARAGRAPH = 61;
 const KEYED_COLUMN = 62;
 const KEYED_ROW = 63;
+const IMAGE = 64;
+const INLINE_INPUT = 240;
+
+function linear(byte) {
+  const value = byte / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function luminance(red, green, blue) {
+  return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+}
+
+function readableColor(dark, light) {
+  const brightness = rgb => luminance((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) + 0.05;
+  const minLight = brightness(dark) * 4.5;
+  const maxDark = brightness(light) / 4.5;
+  return background => {
+    if (background >= minLight) return dark | 0;
+    if (background <= maxDark) return light | 0;
+    // 中間色の背景では白か黒で4.5以上のコントラスト比を保つ。
+    return background >= 4.5 * 0.05 ? 0xff000000 | 0 : -1;
+  };
+}
+
+const inputInk = readableColor(0xff192637, 0xfff1f5fa);
+const inputHint = readableColor(0xff5d6d7f, 0xffafbfce);
+
+function fieldBrightness(parent, color) {
+  // 入力欄が透けているときは、親の背景色も重ねて明るさを求める。
+  let red = 0, green = 0, blue = 0, remaining = 1;
+  for (;;) {
+    const alpha = (color >>> 24) / 255;
+    red += remaining * alpha * ((color >> 16) & 255);
+    green += remaining * alpha * ((color >> 8) & 255);
+    blue += remaining * alpha * (color & 255);
+    if (alpha === 1 || !parent) break;
+    remaining *= 1 - alpha;
+    color = parent.props.backgroundColor;
+    parent = parent.parent;
+  }
+  return luminance(Math.round(red), Math.round(green), Math.round(blue)) + 0.05;
+}
+
+// 画面を組み直しても画像が同じなら、配列ごと再利用して端末への再送を省く。
+function imageSources(source, previous) {
+  if (previous) {
+    const [old] = previous;
+    const keys = Object.keys(source);
+    if (keys.length === Object.keys(old).length &&
+        keys.every(k => Object.hasOwn(old, k) && old[k] === source[k])) return previous;
+  }
+  return [{...source}];
+}
 
 function isInput(kind) {
   return kind === INPUT || kind === IDENTIFIER || kind === NAMED_INPUT || kind === TEXT_AREA;
@@ -119,7 +172,9 @@ function readStyle(input, extended) {
 function readHeader(input) {
   // 決定キーと末尾へのスクロールは、操作を登録した要素だけが通知する。
   // 0から59までは従来の種類と装飾、決定キーの組み合わせ。
-  const tag = input.number();
+  const value = input.number();
+  const inline = value >= INLINE_INPUT;
+  const tag = inline ? value - INLINE_INPUT : value;
   const base = tag >= TEXT_AREA ? TEXT_AREA : 0;
   const encoded = tag - base;
   const advance = encoded >= 40;
@@ -127,18 +182,19 @@ function readHeader(input) {
   const code = advance ? encoded - 40 : action ? encoded - 20 : encoded;
   const extended = code >= 10;
   const kind = base + (extended ? code - 10 : code);
-  if ((advance || (action && kind !== 6)) && !isInput(kind)) throw new Error('Unknown oxide-native view');
+  if ((inline || advance || (action && kind !== 6)) && !isInput(kind)) throw new Error('Unknown oxide-native view');
   const id = input.number();
   const style = readStyle(input, extended);
   if (id === 1 && (style.layout.flex || kind === 6)) style.layout.alignSelf = 'stretch';
-  return {kind, id, action, advance, extended, style};
+  return {kind, id, action, inline, advance, extended, style};
 }
 
-function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, platform = 'android') {
+function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, platform = 'android', resolveImage) {
   if (!fabric) throw new Error('Fabric is unavailable. Run the app on Android or iOS.');
 
   const ios = platform === 'ios';
   let tree;
+  let backup;
   let pointer = null;
   let maxHeight = null;
   let focused;
@@ -302,6 +358,11 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     if (ios && isInput(item.kind)) {
       delete diff.accessibilityLabel;
       updateInputLabel(item, diff);
+      // iOSは文字色だけ変えると入力済みの文字に古い色が残る。新しい編集があれば端末側で破棄する。
+      if ('color' in diff && item.eventCount > 0) {
+        diff.text = item.value;
+        diff.mostRecentEventCount = item.eventCount;
+      }
     }
     if (Object.keys(diff).length) item.node = fabric.cloneNodeWithNewProps(item.node, diff);
   }
@@ -366,7 +427,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     return {button, buttonKind, paragraph, text};
   }
 
-  function build(rootTag, input, append) {
+  function build(rootTag, input, append, themed) {
     let duplicates;
     const {texts, buttons, scrolls, inputs} = append ? tree : {
       texts: new Map(), buttons: new Map(), scrolls: new Set(), inputs: new Map(),
@@ -424,6 +485,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       let item;
       if (kind && previous?.kind === kind && previous.key === key) {
         item = previous;
+        backup?.set(item, {...item});
         item.previous = item.children;
         item.children = [];
         item.nextGroup = 0;
@@ -501,8 +563,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       return item.node;
     }
 
-    function readView(parent) {
-      const header = readHeader(input);
+    function readView(parent, header = readHeader(input)) {
       const {id, action, style} = header;
       const keyed = header.kind === KEYED_COLUMN || header.kind === KEYED_ROW;
       const kind = keyed ? (header.kind === KEYED_COLUMN ? 1 : 2) : header.kind;
@@ -538,6 +599,29 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         for (let i = 0; i < count; i++) readView(group);
         return;
       }
+      if (kind === IMAGE) {
+        const width = input.number();
+        const height = input.number();
+        const key = input.string();
+        const source = resolveImage?.(key);
+        const name = input.string();
+        const props = {
+          ...layout, width, height, padding,
+          accessible: !!name,
+          ...(name && {accessibilityLabel: name, accessibilityRole: 'image'}),
+        };
+        // 見つからない画像も同じ寸法の空の枠にして、代替テキストを残す。
+        if (typeof source?.uri === 'string' && source.uri) {
+          const previous = previousChild(parent, IMAGE, source.uri);
+          const sources = imageSources(source, previous?.kind === IMAGE && previous.props.source);
+          add(parent, 'RCTImageView', {
+            ...props, source: sources, resizeMode: 'contain', fadeDuration: 0,
+          }, IMAGE, source.uri);
+        } else {
+          add(parent, 'RCTView', props, IMAGE);
+        }
+        return;
+      }
       if (isInput(kind)) {
         const submit = action;
         const value = input.string();
@@ -545,10 +629,12 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         const identifier = kind === IDENTIFIER;
         const area = kind === TEXT_AREA;
         const accessibilityLabel = kind === INPUT ? placeholder : input.string();
+        const background = fieldBrightness(parent, layout.backgroundColor);
         const props = {
           placeholder,
-          placeholderTextColor: 0xff5d6d7f | 0,
+          placeholderTextColor: inputHint(background),
           ...(!ios && {underlineColorAndroid: 0, focusable: true}),
+          ...(!ios && header.inline && {disableFullscreenUI: true}),
           ...((ios || kind !== INPUT) && {accessibilityLabel}),
           ...((ios || identifier) && {autoCapitalize: 'none'}),
           ...(identifier && {autoCorrect: false}),
@@ -572,7 +658,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           onChange: true,
           minHeight: area ? 112 : 48,
           padding,
-          color: 0xff192637 | 0,
+          color: inputInk(background),
           ...layout,
           ...label,
         };
@@ -617,10 +703,16 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       return tree;
     }
 
+    const header = readHeader(input);
+    // 画面の背景を上下の余白まで延ばす。半透明色は重ね塗りしない。
+    const {kind, style} = header;
+    const group = kind === 1 || kind === 2 || kind === 6 || kind === KEYED_COLUMN || kind === KEYED_ROW;
+    const color = style.layout.backgroundColor;
+    const backgroundColor = themed && group && (color >>> 24) === 255 ? color : -1;
     const root = add(null, 'RCTSafeAreaView', {
-      ...center, flex: 1, backgroundColor: -1, maxHeight,
+      ...center, flex: 1, backgroundColor, maxHeight,
     }, 'root');
-    readView(root);
+    readView(root, header);
     if (inputs.size) attachFields();
     let refocus;
     if (focused) {
@@ -683,10 +775,12 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     return true;
   }
 
-  function render(rootTag, changes, reset = false) {
-    const offset = changes[0] === SKIP_STORE ? 1 : 0;
+  function render(rootTag, changes, reset = false, themed = false) {
+    let offset = changes[0] === SKIP_STORE ? 1 : 0;
     if (changes.length === offset) return;
-    if (pointer) {
+    if (changes[offset] === KEEP_PRESS) {
+      offset++;
+    } else if (pointer) {
       if (!ios) fabric.dispatchCommand(pointer.target.node, 'setPressed', [false]);
       pointer = null;
     }
@@ -698,13 +792,17 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       input.number();
       // 保存先が変わったら、古い入力欄に遅れて届く通知を新しい画面に渡さない。
       if (reset) tree = undefined;
-      tree = build(rootTag, input);
+      tree = build(rootTag, input, false, themed);
       fabric.registerEventHandler(onEvent);
     } else if (!update(input)) return;
     const field = changes[offset] === 1 && tree.refocus;
     fabric.completeRoot(rootTag, [tree.root.node]);
     if (field && (!focused || field === focused) && tree.inputs.get(field.id) === field) {
       fabric.dispatchCommand(field.node, 'focus', []);
+    }
+    if (changes[offset] === 1) {
+      const background = tree.root.props.backgroundColor;
+      return background !== -1 && fieldBrightness(null, background) < 4.5 * 0.05 ? 'light-content' : 'dark-content';
     }
   }
   function fitKeyboard(rootTag, height) {
@@ -715,21 +813,28 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     root.node = fabric.cloneNodeWithNewProps(root.node, {maxHeight});
     fabric.completeRoot(rootTag, [root.node]);
   }
-  return {render, fitKeyboard};
-}
-
-function reader(changes, offset) {
-  function number() {
-    if (offset >= changes.length) throw new Error('Incomplete oxide-native changes');
-    return changes[offset++];
+  // 開発中の差し替えでは同じ入力欄を引き継ぐ。描画が中断したら元の欄と操作先に戻す。
+  function refresh(replace) {
+    const before = {tree, focused, moving};
+    const items = new Map();
+    const outer = backup;
+    backup = items;
+    try {
+      return replace();
+    } catch (error) {
+      ({tree, focused, moving} = before);
+      for (const [item, prior] of items) {
+        for (const key in item) {
+          if (!Object.hasOwn(prior, key)) delete item[key];
+        }
+        Object.assign(item, prior);
+      }
+      throw error;
+    } finally {
+      backup = outer;
+    }
   }
-  function string() {
-    const length = number();
-    let text = '';
-    for (let i = 0; i < length; i++) text += String.fromCodePoint(number());
-    return text;
-  }
-  return {number, string, more: () => offset < changes.length};
+  return {render, fitKeyboard, refresh};
 }
 
 exports.createRenderer = createRenderer;

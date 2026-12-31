@@ -7,7 +7,7 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 Start in a new or empty directory with Node.js, npm and rustup installed.
 
 ```sh
-npx oxide-native@0.2.13 init my-app
+npx oxide-native@0.2.14 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -20,7 +20,7 @@ Add `--app-id org.example.notes` to `init` to set the Android application ID and
 
 Run `npm test` in the new directory to try the Rust test in `src/lib.rs`. No device or simulator is required.
 
-For a three-field form with keyboard navigation, use `npx oxide-native@0.2.13 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
+For a three-field form with keyboard navigation, use `npx oxide-native@0.2.14 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
 
 Use `--template notes` for a [multiline editor](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.rs) that saves the title and body on the device with [Expo SQLite](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.js).
 
@@ -31,8 +31,8 @@ In the reader, `text(&note.title).max_lines(2)` limits the heading to two lines.
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.13
-cargo add oxide-native@=0.2.13
+npm install --save-exact oxide-native@0.2.14
+cargo add oxide-native@=0.2.14
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.
@@ -52,6 +52,22 @@ Use [`identifier_input`](https://github.com/ponzu07/oxide-native#membership-numb
 Use `.on_submit(message)` on `input` or `identifier_input` to handle the keyboard's Done action in Rust. Moving focus to another field does not submit.
 
 Use `.on_back(message)` on the root view to handle Android Back. Omit it to keep the default behavior.
+
+Pass `{subscribe: send => AppState.addEventListener('change', send)}` as the third argument to `register` to send app state changes to the Rust screen. [Handle messages in Rust](https://github.com/ponzu07/oxide-native#send-messages-from-javascript).
+
+Add `onCommand(command, send)` to the same object to [open a confirmation dialog from Rust](https://github.com/ponzu07/oxide-native#open-a-confirmation-dialog-from-rust). Call `send(value)` to reply to the screen that requested it.
+
+## System color scheme
+
+Use [`themed = view`](https://github.com/ponzu07/oxide-native#follow-the-system-color-scheme) in the Rust app to follow the device setting. Set `expo.userInterfaceStyle` to `"automatic"` and install `expo-system-ui` for Android.
+
+Use [`responsive = view`](https://github.com/ponzu07/oxide-native#adapt-to-window-size-and-font-scale) to receive the color scheme, window dimensions, keyboard height and font scale together.
+
+## Images
+
+Pass `{images: {shop: require('./assets/shop.png')}}` as the third argument to [register](https://github.com/ponzu07/oxide-native#display-an-image). Use `image("shop", 80, 60)` in Rust. Add `.accessibility_label("Station Books")` to describe the image to screen readers.
+
+For a large collection, pass `{images: name => photos.get(name)}`. Return a bundled asset, a source such as `{uri: photoUri}`, or `undefined` for a missing image. The lookup runs synchronously when building the view.
 
 ## Accessible buttons
 

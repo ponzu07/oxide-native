@@ -1,3 +1,4 @@
+const {Alert} = require('react-native');
 const storage = require('expo-sqlite/kv-store').default;
 const {register, showStorageError} = require('oxide-native');
 
@@ -12,6 +13,15 @@ register(__DEV__ ? require('./generated/app.mjs') : null, {
       showStorageError('Could not open your note', 'Saving is paused to protect your original note. Unsaved changes will be lost if you close the app.');
     } else {
       showStorageError('Could not save your note', 'Check your free space and edit again to retry.');
+    }
+  },
+}, {
+  onCommand(command, send) {
+    if (command === 'confirm-clear') {
+      Alert.alert('Clear this note?', 'This removes the saved title and text from this device.', [
+        {text: 'Cancel', style: 'cancel'},
+        {text: 'Clear', style: 'destructive', onPress: () => send('clear')},
+      ]);
     }
   },
 });

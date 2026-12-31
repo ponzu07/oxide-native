@@ -25,6 +25,72 @@ function setup(json = '[]') {
   return {app, session, storage, errors, writes};
 }
 
+test('Rustが端末に依頼した内容は描画と保存の後に一度だけ渡す', () => {
+  for (const native of [false, true]) {
+    const {app, storage, writes, errors} = setup();
+    const frame = [12, 3, 0x672c, 0x1f4da, 0, 2, 1, 0];
+    const reply = native ? frame.slice() : new Float64Array(frame);
+    const log = [];
+    let value = 0;
+    app.event = () => { value++; return reply; };
+    app.store = () => {
+      if (value) reply.fill(0);
+      return JSON.stringify(value);
+    };
+    const session = createSession(app, storage, changes => log.push([...changes]),
+      text => log.push([text, writes.slice()]));
+    session.start();
+    session.dispatch(1, 2, 1, 1);
+    assert.deepEqual(log, [[1], [2, 1, 0], ['本📚\0', ['1']]]);
+    assert.deepEqual(errors, []);
+  }
+});
+
+test('表示に変化がない戻る操作と自動保存する下書きでも依頼を処理する', () => {
+  const {app, storage, writes} = setup();
+  const commands = [];
+  const frames = [];
+  let saved = '0';
+  app.store = () => saved;
+  app.event = () => [12, 0];
+  app.change = () => { saved = '1'; return [12, 1, 65, 4]; };
+  storage.saveOnEdit = true;
+  const session = createSession(app, storage, changes => frames.push(changes),
+    value => commands.push(value));
+  session.start();
+  assert.equal(session.dispatch(0, 8, 0, 0), true);
+  session.dispatch(2, 4, '下書き');
+  assert.deepEqual(commands, ['', 'A']);
+  assert.deepEqual(writes, ['1']);
+  assert.deepEqual(frames, [[1]]);
+});
+
+test('外部通知で表示だけを更新したときは入力欄の自動保存を起動しない', () => {
+  const {app, storage, writes, errors} = setup();
+  storage.saveOnEdit = true;
+  const frames = [];
+  let stores = 0;
+  let value = '[]';
+  app.store = () => { stores++; return value; };
+  app.change = (id, message) => {
+    assert.equal(id, 0);
+    if (message === '無視') return [];
+    if (message === '表示') return [4, 2, 1, 0];
+    value = JSON.stringify([message]);
+    return [8];
+  };
+  const session = createSession(app, storage, changes => frames.push(changes));
+  session.start();
+  session.dispatch(0, 4, '無視');
+  session.dispatch(0, 4, '表示');
+  assert.equal(stores, 1);
+  session.dispatch(0, 4, '保存📚');
+  assert.equal(stores, 2);
+  assert.deepEqual(frames, [[1], [4, 2, 1, 0]]);
+  assert.deepEqual(writes, ['["保存📚"]']);
+  assert.deepEqual(errors, []);
+});
+
 test('入力ごとの自動保存を指定したときだけ下書きの保存対象を比較する', () => {
   for (const saveOnEdit of [true, false, undefined]) {
     const {app, storage, writes, errors} = setup();
@@ -771,3 +837,51 @@ test('初期状態の変換と空の保存先の再読み込みが続けて失�
     }
   }
 });
+
+for (const step of ['切り替え先の起動', '編集中の状態の取得', '切り替え先の初回描画']) {
+  test(step + 'で例外が発生したら元の保存先と保留中の変更を引き継ぐ', () => {
+    const writes = [];
+    const failures = [];
+    let blocked = true;
+    let json = '[]';
+    const storage = {
+      key: '本棚',
+      read: () => writes.at(-1) ?? '[]',
+      write(value) {
+        if (blocked) throw new Error('後で保存');
+        writes.push(value);
+      },
+      onError: what => failures.push(what),
+    };
+    const error = new Error('読み込み中断');
+    const fail = () => { throw error; };
+    const {app} = setup();
+    app.store = () => json;
+    app.event = () => [1];
+    if (step === '編集中の状態の取得') app.save = fail;
+    const session = createSession(app, storage, changes => {
+      if (changes[0] === 9) fail();
+    });
+    session.start();
+    json = '["図書館📚"]';
+    session.dispatch(1, 2, 0, 0);
+    assert.deepEqual(failures, ['write']);
+    const other = [];
+    const nextStorage = {
+      ...storage, key: step === '編集中の状態の取得' ? storage.key : 'カレンダー',
+      read: () => step === '編集中の状態の取得' ? '[]' : null,
+      write: data => other.push(data),
+    };
+    const broken = {...app, start: step === '切り替え先の起動' ? fail : () => [9]};
+    assert.throws(() => session.replace(broken, nextStorage), error);
+    blocked = false;
+    session.retry();
+    session.retry();
+    assert.deepEqual(writes, ['["図書館📚"]']);
+    json = '["図書館📚", "絵本"]';
+    session.dispatch(1, 2, 0, 0);
+    assert.deepEqual(writes, ['["図書館📚"]', json]);
+    assert.deepEqual(other, []);
+    assert.deepEqual(failures, ['write']);
+  });
+}

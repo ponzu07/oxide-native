@@ -50,15 +50,17 @@ for (const platform of ['android', 'ios']) {
   test(platform + 'のメモに空行や絵文字を入力し、読む画面から再起動して続きを書く', async () => {
     const fields = new Map();
     const writes = [];
+    const requests = [];
     const paragraphs = [];
     let emit;
-    let button;
+    const buttons = new Map();
+    let session;
     let focus;
     const fabric = {
       createNode(tag, name, root, props, handle) {
         if (name === 'RCTText' && (props.numberOfLines || props.selectable)) paragraphs.push(handle);
         if (props.editable) fields.set(props.accessibilityLabel ?? props.placeholder, handle);
-        if (props.accessibilityRole === 'button') button = handle;
+        if (props.accessibilityRole === 'button') buttons.set(props.accessibilityLabel, handle);
         return {tag, handle};
       },
       registerEventHandler(handler) { emit = handler; },
@@ -79,9 +81,12 @@ for (const platform of ['android', 'ios']) {
     };
     async function open() {
       fields.clear();
+      buttons.clear();
       const app = converted(await import('../generated/app.mjs?' + platform + writes.length));
+      app.event(0, 12, 1, 0);
       const renderer = createRenderer((...args) => session.dispatch(...args), fabric, platform);
-      const session = createSession(app, storage, changes => renderer.render(1, changes));
+      session = createSession(app, storage, changes => renderer.render(1, changes),
+        command => requests.push(command));
       session.start();
     }
     function type(label, text) {
@@ -91,7 +96,7 @@ for (const platform of ['android', 'ios']) {
 
     await open();
     assert.equal(writes.length, 0);
-    assert.equal(button.props.accessibilityState.disabled, true);
+    assert.equal(buttons.get('Read').props.accessibilityState.disabled, true);
     type('Title', '図書館');
     emit(fields.get('Title'), 'topSubmitEditing', {text: '図書館', eventCount: 1});
     const body = fields.get('Body');
@@ -103,19 +108,26 @@ for (const platform of ['android', 'ios']) {
     assert.equal(body.value, lines);
     assert.equal(writes.length, 4);
     assert.deepEqual(JSON.parse(writes.at(-1)), {title: '図書館', body: lines});
-    assert.equal(button.props.accessibilityLabel, 'Read');
     const tap = {identifier: 1, pageX: 12, pageY: 30};
-    const read = button;
+    function press(label) {
+      const button = buttons.get(label);
+      emit(button, 'topTouchStart', tap);
+      emit(button, 'topTouchEnd', tap);
+    }
+    const read = buttons.get('Read');
     emit(read, 'topTouchStart', tap);
     type('Body', lines + '書店');
     emit(read, 'topTouchEnd', tap);
-    assert.equal(button.props.accessibilityLabel, 'Edit');
+    assert.ok(buttons.has('Edit'));
     const [title, paragraph] = paragraphs;
     assert.equal(title.props.numberOfLines, 2);
     assert.equal(paragraph.props.selectable, true);
     assert.equal(paragraph.children[0].props.text, lines + '書店');
     assert.ok(!paragraph.props.numberOfLines);
     assert.equal(paragraphs.length, 2);
+    press('Clear note');
+    assert.deepEqual(requests, ['confirm-clear']);
+    session.dispatch(0, 4, 'cancel');
     assert.equal(writes.length, 5);
     await open();
     assert.equal(fields.get('Title').value, '図書館');
@@ -123,5 +135,18 @@ for (const platform of ['android', 'ios']) {
     assert.equal(writes.length, 5);
     type('Body', lines + '書店で購入');
     assert.equal(JSON.parse(writes.at(-1)).body, lines + '書店で購入');
+    session.dispatch(0, 4, 'clear');
+    assert.equal(writes.length, 6);
+    press('Read');
+    press('Clear note');
+    assert.deepEqual(requests, ['confirm-clear', 'confirm-clear']);
+    assert.equal(writes.length, 6);
+    session.dispatch(0, 4, 'clear');
+    assert.equal(writes.length, 7);
+    assert.deepEqual(JSON.parse(writes.at(-1)), {title: '', body: ''});
+    await open();
+    assert.equal(fields.get('Title').value, '');
+    assert.equal(fields.get('Body').value, '');
+    assert.equal(buttons.get('Read').props.accessibilityState.disabled, true);
   });
 }

@@ -81,10 +81,43 @@ RUBY
 
 result="$PWD/target/ios/$example-$bundle.xcresult"
 if [[ -e $result ]]; then mv "$result" "$work/previous.xcresult"; fi
+run_tests() {
+  nice -n 10 xcodebuild test -project "$work/Smoke.xcodeproj" -scheme SmokeTests \
+    -destination "platform=iOS Simulator,id=$udid" -destination-timeout 180 -parallel-testing-enabled NO -jobs 1 \
+    -derivedDataPath "$work/build" -resultBundlePath "$result"
+}
+
+# テストで入力中の欄を確認してから、そのシミュレーターの配色を変更する。
+set_appearance() {
+  xcrun simctl ui "$udid" appearance "$1"
+}
+
+follow_appearance() {
+  local line rc=0
+  while IFS= read -r line; do
+    printf '%s\n' "$line"
+    case "$line" in
+      'OXIDE_APPEARANCE dark') set_appearance dark || rc=$? ;;
+      'OXIDE_APPEARANCE light') set_appearance light || rc=$? ;;
+    esac
+  done
+  return "$rc"
+}
+
 status=0
-nice -n 10 xcodebuild test -project "$work/Smoke.xcodeproj" -scheme SmokeTests \
-  -destination "platform=iOS Simulator,id=$udid" -destination-timeout 180 -parallel-testing-enabled NO -jobs 1 \
-  -derivedDataPath "$work/build" -resultBundlePath "$result" || status=$?
+if [[ $example == todo ]]; then
+  previous=$(xcrun simctl ui "$udid" appearance)
+  case "$previous" in
+    *[Dd]ark) previous=dark ;;
+    *[Ll]ight) previous=light ;;
+    *) echo "不明な配色 $previous" >&2; exit 1 ;;
+  esac
+  trap 'set_appearance "$previous"' EXIT
+  set_appearance light
+  run_tests 2>&1 | follow_appearance || status=$?
+else
+  run_tests || status=$?
+fi
 
 if [[ ${OXIDE_IOS_SCREENSHOTS:-} == export ]]; then
   # テストが途中で失敗しても、そこまでの画面を取り出し、元の終了コードを返す。

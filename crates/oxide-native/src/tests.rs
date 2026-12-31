@@ -1,6 +1,481 @@
 use crate::{prelude::*, runtime};
 
 #[test]
+fn commands_require_a_listener_and_are_not_replayed() {
+    let mut app = runtime(
+        |_: &mut u32, ()| Update::ViewOnly.send("本📚\0"),
+        |_| button("開く", ()).on_back(()),
+        Some((|s| s, |s| s)),
+    );
+    app.start();
+    app.event(0, 8, 0.0, 0.0);
+    assert_eq!(app.output(), [4.0]);
+    assert_eq!(app.event(0, 12, 1.0, 0.0), 0);
+    app.event(1, 0, 0.0, 0.0);
+    assert_eq!(app.event(1, 2, 0.0, 0.0), 6);
+    assert_eq!(
+        app.output(),
+        [12.0, 3.0, 0x672c as f64, 0x1f4da as f64, 0.0, 4.0]
+    );
+    let length = app.save();
+    assert_eq!(app.state(), b"0");
+    app.restore(length);
+    assert_eq!(app.output()[0], 1.0);
+    assert_eq!(app.event(0, 8, 0.0, 0.0), 6);
+    app.event(0, 12, 0.0, 0.0);
+    app.event(0, 8, 0.0, 0.0);
+    assert_eq!(app.output(), [4.0]);
+}
+
+#[test]
+fn commands_can_accompany_drafts_and_rendered_replies() {
+    let mut app = runtime(
+        |s: &mut String, value: String| -> Response {
+            if value == "表示" {
+                *s = "完了".into();
+                return Update::Render.send("");
+            }
+            if value == "無効" {
+                return Update::ViewOnly.into();
+            }
+            *s = value;
+            Update::Draft.send(s.as_str())
+        },
+        |s| input(s, "入力", |s| s).on_message(|s| Some(s.into())),
+        Some((|s| s, |s| s)),
+    );
+    app.event(0, 12, 1.0, 0.0);
+    app.start();
+    app.input(1)[0] = b'A';
+    assert_eq!(app.change(1, 1), 4);
+    assert_eq!(app.output(), [12.0, 1.0, 65.0, 4.0]);
+    assert!(notify(app.as_mut(), "表示") > 2);
+    assert_eq!(&app.output()[..2], [12.0, 0.0]);
+    notify(app.as_mut(), "無効");
+    assert_eq!(app.output(), [4.0]);
+}
+
+#[test]
+fn existing_update_conversions_keep_working() {
+    struct Status;
+    impl From<Status> for Update {
+        fn from(_: Status) -> Update {
+            Update::ViewOnly
+        }
+    }
+    let mut app = runtime(
+        |_: &mut (), ()| Status,
+        |_| text("前").on_back(()),
+        Some((|s| s, |s| s)),
+    );
+    app.start();
+    app.event(0, 8, 0.0, 0.0);
+    assert_eq!(app.output(), [4.0]);
+}
+
+fn notify(app: &mut dyn crate::Runtime, value: &str) -> u32 {
+    let len = value.len() as u32;
+    app.input(len).copy_from_slice(value.as_bytes());
+    app.change(0, len)
+}
+
+#[test]
+fn messages_use_the_current_root_and_the_latest_draft() {
+    #[derive(Clone)]
+    enum Action {
+        Type(String),
+        Save(String),
+    }
+    type State = (String, String);
+    let mut app = runtime::<State, Action, String, _>(
+        |s: &mut State, action| match action {
+            Action::Type(text) => {
+                s.0 = text;
+                Update::Draft
+            }
+            Action::Save(text) => {
+                s.1 = text;
+                Update::Render
+            }
+        },
+        |s| {
+            let draft = s.0.clone();
+            input(&s.0, "メモ", Action::Type)
+                .on_message(move |value| (value == "保存").then(|| Action::Save(draft.clone())))
+        },
+        Some((|s| &s.1, |saved| (String::new(), saved))),
+    );
+    assert_eq!(notify(app.as_mut(), "保存"), 0);
+    app.start();
+    let draft = "明日📚";
+    app.input(draft.len() as u32)
+        .copy_from_slice(draft.as_bytes());
+    app.change(1, draft.len() as u32);
+    assert_eq!(app.output(), [4.0]);
+    assert_eq!(notify(app.as_mut(), "保存"), 1);
+    assert_eq!(app.output(), [8.0]);
+    app.store();
+    assert_eq!(app.state(), "\"明日📚\"".as_bytes());
+}
+
+#[test]
+fn a_notification_cannot_redirect_a_press_to_another_record() {
+    #[derive(Clone)]
+    enum Msg {
+        Show(u32),
+        Delete(u32),
+    }
+    type State = (u32, Option<u32>, bool, bool);
+    for (keyed, visible) in [(true, true), (true, false), (false, true), (false, false)] {
+        let mut app = runtime::<State, _, (), _>(
+            |s, msg| match msg {
+                Msg::Show(id) => s.0 = id,
+                Msg::Delete(id) => s.1 = Some(id),
+            },
+            |s| {
+                let name = if s.3 {
+                    s.0.to_string()
+                } else {
+                    "同じ店名".into()
+                };
+                let item = row([text(name), button("削除", Msg::Delete(s.0))]);
+                let page = if s.2 { item.key(s.0) } else { item };
+                page.on_message(|value| value.parse().ok().map(Msg::Show))
+            },
+            None,
+        );
+        let initial: State = (1, None, keyed, visible);
+        let bytes = serde_json::to_vec(&initial).unwrap();
+        app.input(bytes.len() as u32).copy_from_slice(&bytes);
+        app.restore(bytes.len() as u32);
+        app.event(3, 0, 0., 0.);
+        notify(app.as_mut(), "2");
+        app.event(3, 1, 2., 0.);
+        notify(app.as_mut(), "3");
+        app.event(3, 2, 2., 0.);
+        app.save();
+        let after: State = serde_json::from_slice(app.state()).unwrap();
+        assert_eq!(after, (3, (!keyed).then_some(1), keyed, visible));
+
+        app.event(3, 0, 0., 0.);
+        app.event(3, 2, 0., 0.);
+        app.save();
+        let after: State = serde_json::from_slice(app.state()).unwrap();
+        assert_eq!(after.1, Some(3));
+    }
+}
+
+#[test]
+fn a_press_keeps_the_target_and_reads_current_input_across_notifications() {
+    #[derive(Clone)]
+    enum Msg {
+        Change(String),
+        Next,
+        Save(u32),
+    }
+    type State = (u32, String, String);
+    let mut app = runtime::<State, _, String, _>(
+        |s, msg| {
+            match msg {
+                Msg::Change(value) => {
+                    s.1 = value;
+                    return Update::Draft;
+                }
+                Msg::Next => s.0 += 1,
+                Msg::Save(id) => s.2 = format!("{id}/{}", s.1),
+            }
+            Update::ViewOnly
+        },
+        |s| {
+            col([
+                input(&s.1, "名前", Msg::Change),
+                button("保存", Msg::Save(s.0)),
+            ])
+            .on_message(|_| Some(Msg::Next))
+        },
+        Some((|s| &s.2, |saved| (0, String::new(), saved))),
+    );
+    app.start();
+    app.event(3, 0, 0., 0.);
+    for value in ["東", "東京"] {
+        let len = value.len() as u32;
+        app.input(len).copy_from_slice(value.as_bytes());
+        app.change(2, len);
+        if value == "東" {
+            notify(app.as_mut(), "次へ");
+        }
+    }
+    app.event(3, 2, 0., 0.);
+    app.store();
+    assert_eq!(app.state(), "\"0/東京\"".as_bytes());
+}
+
+#[test]
+fn ignored_and_invisible_notifications_keep_the_pressed_button() {
+    let mut app = runtime(
+        |s: &mut u32, value| *s += value,
+        |_| {
+            col([button("加算", 1).on_message(|_| Some(99))])
+                .on_message(|s| s.parse::<u32>().ok())
+                .map(|value| value * 2)
+        },
+        Some((|s| s, |s| s)),
+    );
+    app.start();
+    app.event(2, 0, 1.0, 1.0);
+    assert_eq!(notify(app.as_mut(), "abc"), 0);
+    app.input(1)[0] = 255;
+    assert_eq!(app.change(0, 1), 0);
+    assert_eq!(notify(app.as_mut(), "5"), 1);
+    assert_eq!(app.output(), [8.0]);
+    app.event(2, 2, 1.0, 1.0);
+    app.store();
+    assert_eq!(app.state(), b"12");
+}
+
+#[test]
+fn a_message_can_change_the_screen_and_remove_its_own_receiver() {
+    let mut app = runtime(
+        |s: &mut String, value| {
+            *s = value;
+            Update::ViewOnly
+        },
+        |s| {
+            if s.is_empty() {
+                text("待機中").on_message(|s| Some(s.to_owned()))
+            } else {
+                text(s)
+            }
+        },
+        Some((|s| s, |s| s)),
+    );
+    app.start();
+    assert!(notify(app.as_mut(), "受信") > 1);
+    assert_eq!(&app.output()[..3], &[4.0, 2.0, 1.0]);
+    assert_eq!(notify(app.as_mut(), "再送"), 0);
+    app.store();
+    assert_eq!(app.state(), "\"受信\"".as_bytes());
+}
+
+#[test]
+fn keyboard_changes_survive_rotation_without_overwriting_drafts() {
+    let mut app = crate::responsive_runtime(
+        |s: &mut String, value: String| {
+            *s = value;
+            Update::Draft
+        },
+        |s, window| input(s, "名前", |s| s).on_submit(format!("{s} {}", window.keyboard_height)),
+        Some((|s| s, |s| s)),
+    );
+    app.event(0, 13, 222., 0.);
+    app.start();
+    app.input(3).copy_from_slice("本".as_bytes());
+    app.change(1, 3);
+    for invalid in [-1., f64::NAN, f64::MAX, f64::INFINITY] {
+        assert_eq!(app.event(0, 13, invalid, 0.), 0);
+    }
+    app.event(1250, 10, 710., 320.);
+    app.event(1, 5, 0., 0.);
+    app.store();
+    assert_eq!(app.state(), "\"本 222\"".as_bytes());
+    app.event(0, 13, 0., 0.);
+    app.event(1, 5, 0., 0.);
+    app.store();
+    assert_eq!(app.state(), "\"本 222 0\"".as_bytes());
+}
+
+#[test]
+fn window_changes_keep_drafts_and_never_serialize_the_window() {
+    fn form(value: &String, window: Window) -> View<String> {
+        let prompt = format!(
+            "{:?} {}×{} {}",
+            window.color_scheme, window.width, window.height, window.font_scale
+        );
+        input(value, &prompt, |s| s).on_submit(format!("{value} {prompt}"))
+    }
+    let mut app = crate::responsive_runtime::<String, _, _, _>(
+        |value, text| {
+            *value = text;
+            Update::Draft
+        },
+        form,
+        Some((|s| s, |s| s)),
+    );
+    assert_eq!(app.event(0, 9, 1., 1.), 3);
+    assert_eq!(app.output(), &[9.0, 10.0, 13.0]);
+    assert_eq!(app.event(1250, 10, 390.5, 825.), 0);
+    app.input(3).copy_from_slice(br#""a""#);
+    app.load(3);
+    let window = Window {
+        width: 390.5,
+        height: 825.,
+        keyboard_height: 0.,
+        font_scale: 1.25,
+        color_scheme: ColorScheme::Dark,
+    };
+    let mut expected = Vec::new();
+    form(&"a".to_owned(), window).encode(None, &mut expected);
+    assert_eq!(app.output(), expected);
+    app.input(3).copy_from_slice("本".as_bytes());
+    app.change(1, 3);
+    assert_eq!(app.event(1250, 10, 390.5, 825.), 0);
+    app.event(2000, 10, 320., 550.);
+    form(
+        &"本".to_owned(),
+        Window {
+            width: 320.,
+            height: 550.,
+            font_scale: 2.,
+            ..window
+        },
+    )
+    .encode(None, &mut expected);
+    assert_eq!(app.output(), expected);
+    app.event(0, 9, 0., 0.);
+    app.save();
+    assert_eq!(app.state(), "\"本\"".as_bytes());
+    app.event(1, 5, 0., 0.);
+    app.store();
+    assert_eq!(app.state(), "\"本 Light 320×550 2\"".as_bytes());
+}
+
+#[test]
+fn only_a_real_window_change_cancels_a_responsive_press() {
+    let mut app = crate::responsive_runtime::<u32, _, (), _>(
+        |s, ()| *s += 1,
+        |s, window| button(format!("{} {s}", window.width), ()),
+        None,
+    );
+    app.event(1000, 10, 360., 720.);
+    app.start();
+    app.event(1, 0, 0., 0.);
+    for (scale, width, height) in [
+        (1000, 360., 720.),
+        (0, 360., 720.),
+        (1000, f64::NAN, 720.),
+        (1000, 1., f64::MAX),
+        (1000, -1., 720.),
+    ] {
+        assert_eq!(app.event(scale, 10, width, height), 0);
+    }
+    app.event(1, 2, 0., 0.);
+    app.event(1, 0, 0., 0.);
+    app.event(1000, 10, 720., 360.);
+    app.event(1, 2, 0., 0.);
+    app.save();
+    assert_eq!(app.state(), b"1");
+}
+
+#[test]
+fn appearance_precedes_restore_and_preserves_the_draft() {
+    fn form(value: &String, scheme: ColorScheme) -> View<String> {
+        let color = match scheme {
+            ColorScheme::Light => 0xff111111,
+            ColorScheme::Dark => 0xffeeeeee,
+        };
+        input(value, "名前", |s| s)
+            .color(color)
+            .on_submit(format!("保存 {value}"))
+    }
+    let mut app = crate::themed_runtime::<String, _, _, _>(
+        |value, text| {
+            *value = text;
+            Update::Draft
+        },
+        form,
+        Some((|s| s, |s| s)),
+    );
+    assert_eq!(app.event(0, 9, 1., 1.), 1);
+    assert_eq!(app.output(), &[9.0]);
+    assert_eq!(app.event(0, 9, 1., 0.), 0);
+    app.input(3).copy_from_slice(br#""a""#);
+    app.load(3);
+    let mut expected = Vec::new();
+    form(&"a".to_owned(), ColorScheme::Dark).encode(None, &mut expected);
+    assert_eq!(app.output(), expected);
+    app.input(3).copy_from_slice("本".as_bytes());
+    app.change(1, 3);
+    assert_eq!(app.event(0, 9, 1., 0.), 0);
+    assert_eq!(app.event(1, 9, 0., 0.), 0);
+    app.event(0, 9, 0., 0.);
+    form(&"本".to_owned(), ColorScheme::Light).encode(None, &mut expected);
+    assert_eq!(app.output(), expected);
+    app.event(1, 5, 0., 0.);
+    app.store();
+    assert_eq!(app.state(), "\"保存 本\"".as_bytes());
+}
+
+#[test]
+fn only_new_appearance_sensitive_screens_cancel_a_press() {
+    let mut fixed = runtime::<u32, _, (), _>(|s, ()| *s += 1, |s| button(s.to_string(), ()), None);
+    let mut adaptive = crate::themed_runtime::<u32, _, (), _>(
+        |s, ()| *s += 1,
+        |s, scheme| button(format!("{scheme:?} {s}"), ()),
+        None,
+    );
+    assert_eq!(fixed.event(0, 9, 0., 1.), 0);
+    assert_eq!(adaptive.event(0, 9, 0., 1.), 1);
+    assert_eq!(adaptive.output(), &[9.0]);
+    for app in [&mut fixed, &mut adaptive] {
+        app.start();
+        app.event(1, 0, 0., 0.);
+        assert_eq!(app.event(0, 9, 0., 0.), 0);
+        assert_eq!(app.event(2000, 10, 320., 725.), 0);
+        app.event(1, 2, 0., 0.);
+        app.save();
+        assert_eq!(app.state(), b"1");
+        app.event(1, 0, 0., 0.);
+        app.event(0, 9, 1., 0.);
+        app.event(1, 2, 0., 0.);
+        app.save();
+    }
+    assert_eq!(fixed.state(), b"2");
+    assert_eq!(adaptive.state(), b"1");
+}
+
+#[test]
+fn images_send_names_and_dimensions_without_resending_unchanged_images() {
+    let mut out = vec![];
+    let thumbnail = |name, height| image::<()>(name, 80, height).accessibility_label("店📚");
+    let first = thumbnail("A", 48);
+    first.encode(None, &mut out);
+    assert_eq!(
+        out,
+        [
+            1.,
+            64.,
+            1.,
+            0.,
+            0.,
+            16.,
+            80.,
+            48.,
+            1.,
+            65.,
+            2.,
+            '店' as u32 as f64,
+            '📚' as u32 as f64
+        ]
+    );
+    thumbnail("A", 48).encode(Some(&first), &mut out);
+    assert!(out.is_empty());
+    for updated in [
+        thumbnail("B", 48),
+        thumbnail("A", 52),
+        thumbnail("A", 48).accessibility_label("  "),
+    ] {
+        updated.encode(Some(&first), &mut out);
+        assert_eq!(out[0], 1.);
+    }
+    let page = |n| col([image::<()>("A", 80, 48).radius(8.).map(|_| 0), text(n)]);
+    let old = page(1);
+    old.encode(None, &mut out);
+    assert_eq!(out[7], 74.);
+    page(2).encode(Some(&old), &mut out);
+    assert_eq!(out, [2., 3., 1., 50.]);
+}
+
+#[test]
 fn row_and_column_keys_survive_mapping_and_force_a_rebuild_when_they_change() {
     let group = |id| {
         col([row([text("A")]).key(id).gap(2.)])
@@ -167,6 +642,44 @@ fn paragraph_options_do_not_change_the_copy_or_tap_behavior_of_buttons() {
     button.encode(None, &mut out);
     assert_eq!(out, [1., 4., 1., 0., 0., 16., 1., 65.]);
     assert_eq!(button.message(1), Some(&7));
+}
+
+#[test]
+fn fullscreen_input_can_be_disabled_per_field() {
+    let mut out = Vec::new();
+    let original = input("A", "名前", |s| s);
+    let inline = |value: &str| {
+        input(value, "名前", |s| s)
+            .disable_fullscreen_input()
+            .disable_fullscreen_input()
+            .map(Some)
+    };
+    let before = original.map(Some);
+    let mut after = inline("A");
+    after.encode(Some(&before), &mut out);
+    assert_eq!(&out[..2], &[1., 245.]);
+    before.encode(Some(&after), &mut out);
+    assert_eq!(&out[..2], &[1., 5.]);
+    inline("B").encode(Some(&after), &mut out);
+    assert_eq!(out, [3., 1., 1., 66.]);
+    assert_eq!(after.change(1, "B"), Some(Some("B".to_owned())));
+
+    let area = text_area("", "説明", |s| s)
+        .focus_next()
+        .background(0xff123456)
+        .disable_fullscreen_input();
+    area.encode(None, &mut out);
+    assert_eq!(&out[..2], &[1., 350.]);
+    let code = identifier_input("", "番号", "000", |s| s)
+        .disable_fullscreen_input()
+        .on_submit("保存".into());
+    code.encode(None, &mut out);
+    assert_eq!(&out[..2], &[1., 267.]);
+    assert_eq!(code.submit_message(1).unwrap(), "保存");
+    text::<()>("説明")
+        .disable_fullscreen_input()
+        .encode(None, &mut out);
+    assert_eq!(&out[..2], &[1., 3.]);
 }
 
 #[test]

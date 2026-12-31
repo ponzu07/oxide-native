@@ -34,6 +34,8 @@ function screen(platform) {
   }
   return {
     fabric,
+    root: () => frame,
+    background: () => frame.props.backgroundColor,
     pendingChange(text) {
       const target = field();
       const eventCount = target.eventCount + 1;
@@ -67,6 +69,8 @@ function screen(platform) {
       emit(field(), 'topSubmitEditing', event);
     },
     field: () => field().value,
+    editor: () => nodes(frame).find(n => n.props.editable),
+    image: () => nodes(frame).find(n => n.name === 'RCTImageView'),
     title: text => nodes(frame).find(n => n.name === 'RCTText' && n.children[0].props.text === text),
     labels: () => nodes(frame).filter(n => n.name === 'RCTRawText').map(n => n.props.text),
   };
@@ -143,8 +147,9 @@ for (const platform of ['android', 'ios']) {
   });
 }
 
-function registeredScreen(t) {
-  const ui = screen('android');
+function registeredScreen(t, appearance, dimensions, keyboard, platform = 'android') {
+  const ui = screen(platform);
+  const styles = [];
   let launch;
   let notify;
   let back;
@@ -158,6 +163,10 @@ function registeredScreen(t) {
     delete globalThis.nativeFabricUIManager;
   });
   require.cache[rn] = {loaded: true, exports: {
+    Keyboard: keyboard,
+    Appearance: appearance,
+    Dimensions: dimensions,
+    StatusBar: {setBarStyle: style => styles.push(style)},
     AppRegistry: {registerRunnable(name, run) { assert.equal(name, 'main'); launch = run; }},
     BackHandler: {addEventListener(name, fn) {
       assert.equal(name, 'hardwareBackPress');
@@ -171,13 +180,362 @@ function registeredScreen(t) {
       notify = fn;
       return {remove() { notify = undefined; }};
     }},
-    Platform: {OS: 'android'},
+    Platform: {OS: platform},
+    Image: {resolveAssetSource(id) {
+      assert.equal(id, 42);
+      return {uri: 'asset:/empty.png', width: 1536, height: 1024, scale: 1};
+    }},
   }};
   globalThis.__DEV__ = true;
   globalThis.nativeFabricUIManager = ui.fabric;
   const {register} = require('oxide-native');
-  return {ui, register, launch: args => launch(args), stateListener: () => notify, backListener: () => back};
+  return {ui, styles, register, launch: args => launch(args), stateListener: () => notify, backListener: () => back};
 }
+
+test('大きな文字と狭い画面に合わせて操作を下に移し、入力中の文字と絞り込みを保つ', async t => {
+  const large = {width: 320, height: 711, fontScale: 2};
+  const wide = {width: 710, height: 320, fontScale: 2};
+  let current = large;
+  let resize, theme;
+  const {ui, register, launch} = registeredScreen(t, {
+    getColorScheme: () => 'dark',
+    addChangeListener(fn) {
+      theme = fn;
+      return {remove() { theme = undefined; }};
+    },
+  }, {
+    get(key) { assert.equal(key, 'window'); return current; },
+    addEventListener(name, fn) {
+      assert.equal(name, 'change');
+      assert.equal(resize, undefined);
+      resize = fn;
+      return {remove() { resize = undefined; }};
+    },
+  });
+  const writes = [];
+  const storage = {
+    key: 'window', read: () => '[{"title":"本","done":false}]',
+    write: json => writes.push(JSON.parse(json)), onError: assert.fail,
+  };
+  register(await import('../generated/app.mjs?small'), storage);
+  launch({rootTag: 1});
+  assert.equal(ui.button('編集').props.flex, 1);
+  assert.equal(ui.button('削除').props.flex, 1);
+  assert.equal(ui.background(), 0xff102120 | 0);
+  ui.tap('未完了');
+  ui.tap('編集');
+  assert.equal(ui.button('保存').props.flex, 1);
+  const tag = ui.editor().tag;
+  ui.type('本を');
+  const ime = ui.pendingChange('本を読む');
+  resize({window: {width: 0, height: 0}});
+  assert.equal(ui.button('保存').props.flex, 1);
+  current = wide;
+  resize({window: current});
+  assert.equal(ui.editor().tag, tag);
+  assert.ok(!ui.button('保存').props.flex);
+  assert.equal(ui.field(), '本を');
+  ime();
+  assert.equal(ui.field(), '本を読む');
+  current = {...large, fontScale: 1};
+  resize({window: current});
+  assert.equal(ui.button('保存').props.flex, 1);
+  current = {...current, width: 360};
+  resize({window: current});
+  assert.ok(!ui.button('保存').props.flex);
+  current = {...current, fontScale: 1.5};
+  resize({window: current});
+  assert.equal(ui.button('保存').props.flex, 1);
+  assert.equal(ui.editor().tag, tag);
+  assert.equal(ui.field(), '本を読む');
+  current = large;
+  resize({window: current});
+  theme({colorScheme: 'light'});
+  assert.equal(ui.background(), 0xfff2f6f6 | 0);
+  assert.equal(ui.editor().tag, tag);
+  assert.equal(ui.button('取消').props.flex, 1);
+  register(await import('../generated/app.mjs?window-reload'), storage);
+  assert.equal(ui.field(), '本を読む');
+  assert.equal(ui.button('未完了').props.accessibilityState.selected, true);
+  assert.equal(ui.button('保存').props.flex, 1);
+  assert.deepEqual(writes, []);
+  const finish = ui.press('保存');
+  resize({window: current});
+  finish();
+  assert.deepEqual(writes, [[{title: '本を読む', done: false}]]);
+  const stale = resize;
+  launch({rootTag: 2});
+  stale({window: wide});
+  assert.equal(ui.button('追加').props.flex, 1);
+});
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'の狭い縦画面で編集中の欄を広げ、回転後も保存と取消ができる', async t => {
+    let resize;
+    const listeners = new Map();
+    const show = platform === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hide = platform === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const portrait = {width: 320, height: 711, fontScale: 2};
+    const {ui, register, launch} = registeredScreen(t, undefined, {
+      get: () => portrait,
+      addEventListener(_, fn) { resize = fn; return {remove() {}}; },
+    }, {
+      addListener(key, fn) {
+        listeners.set(key, fn);
+        return {remove: () => listeners.delete(key)};
+      },
+    }, platform);
+    const writes = [];
+    const saved = '図書館📚 17:30';
+    register(await import('../generated/app.mjs?edit-small-' + platform), {
+      key: 'edit-small', read: () => '[{"title":"図書館","done":false}]',
+      write: json => writes.push(JSON.parse(json)), onError: assert.fail,
+    });
+    launch({rootTag: 1});
+    ui.tap('編集');
+    const tag = ui.editor().tag;
+    ui.type('図書館📚 17');
+    listeners.get(show)({endCoordinates: {height: 308, screenY: 403}});
+    assert.equal(ui.button('保存').props.flex, 1);
+    assert.equal(ui.button('取消').props.flex, 1);
+    assert.ok(!ui.title('マイタスク'));
+    const finish = ui.pendingChange(saved);
+    resize({window: {width: 710, height: 320, fontScale: 2}});
+    assert.equal(ui.editor().tag, tag);
+    assert.ok(!ui.button('保存').props.flex);
+    finish();
+    listeners.get(hide)();
+    assert.equal(ui.field(), saved);
+    ui.tap('保存');
+    assert.deepEqual(writes, [[{title: saved, done: false}]]);
+    ui.tap('編集');
+    ui.type('取り消す');
+    resize({window: portrait});
+    listeners.get(show)({endCoordinates: {height: 308, screenY: 403}});
+    ui.tap('取消');
+    assert.equal(ui.field(), '');
+    assert.ok(ui.title(saved));
+    assert.equal(writes.length, 1);
+    assert.equal(ui.title('マイタスク').props.fontSize, 20);
+  });
+
+  test(platform + 'のキーボードと横画面に合わせて入力欄を保ち、タスクの表示領域を確保する', async t => {
+    let resize;
+    const listeners = new Map();
+    const show = platform === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hide = platform === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const {ui, register, launch} = registeredScreen(t, undefined, {
+      get: () => ({width: 320, height: 711, fontScale: 2}),
+      addEventListener(_, fn) { resize = fn; return {remove() {}}; },
+    }, {
+      metrics: () => ({height: 390}),
+      addListener(key, fn) {
+        assert.ok(!listeners.has(key));
+        listeners.set(key, fn);
+        return {remove: () => listeners.delete(key)};
+      },
+    }, platform);
+    const writes = [];
+    register(await import('../generated/app.mjs?compact-' + platform), {
+      key: 'compact', read: () => '[{"title":"本","done":false}]',
+      write: json => writes.push(JSON.parse(json)), onError: assert.fail,
+    }, {images: {empty: 42}});
+    launch({rootTag: 1});
+    assert.ok(!ui.title('マイタスク'));
+    const field = ui.editor().tag;
+    assert.equal(ui.editor().props.disableFullscreenUI, platform === 'android' ? true : undefined);
+    ui.type('本を');
+    listeners.get(hide)();
+    assert.equal(ui.title('マイタスク').props.fontSize, 24);
+    resize({window: {width: 320, height: 403, fontScale: 2}});
+    assert.equal(ui.title('マイタスク').props.fontSize, 20);
+    assert.ok(!ui.button('追加').props.flex);
+    const finish = ui.pendingChange('本を読む');
+    listeners.get(show)({endCoordinates: {height: 180, screenY: 223}});
+    resize({window: {width: 710, height: 320, fontScale: 2}});
+    assert.ok(!ui.title('マイタスク'));
+    assert.equal(ui.editor().tag, field);
+    finish();
+    assert.equal(ui.field(), '本を読む');
+    assert.deepEqual(writes, []);
+    listeners.get(hide)();
+    ui.submit();
+    assert.equal(writes[0][0].title, '本を読む');
+    ui.tap('○');
+    ui.tap('完了');
+    ui.tap('削除');
+    assert.ok(ui.title('完了したタスクはありません'));
+    assert.ok(!ui.image());
+    resize({window: {width: 320, height: 711, fontScale: 2}});
+    assert.ok(ui.image());
+    resize({window: {width: 710, height: 320, fontScale: 2}});
+    ui.tap('元に戻す');
+    assert.ok(ui.title('本を読む'));
+    const previous = listeners.get(hide);
+    launch({rootTag: 3});
+    previous();
+    assert.ok(!ui.title('マイタスク'));
+    listeners.get(hide)();
+    assert.ok(ui.title('マイタスク'));
+  });
+}
+
+test('配色だけに対応するRustには画面サイズを送らない', async t => {
+  let resize;
+  const {ui, register, launch} = registeredScreen(t, undefined, {
+    get: () => ({width: 320, height: 711, fontScale: 2}),
+    addEventListener(_, fn) { resize = fn; return {remove() {}}; },
+  });
+  const wasm = await import('../generated/app.mjs?colors-only');
+  register({...wasm, oxide_event(id, phase, x, y) {
+    assert.notEqual(phase, 10);
+    const length = wasm.oxide_event(id, phase, x, y);
+    return phase === 9 && y === 1 ? 1 : length;
+  }});
+  launch({rootTag: 1});
+  ui.type('編集');
+  const finish = ui.press('追加');
+  resize({window: {width: 400, height: 800, fontScale: 2}});
+  finish();
+  assert.ok(ui.title('編集'));
+  assert.equal(ui.field(), '');
+});
+
+test('ダーク表示で起動し、入力と保存先を保ったまま配色を切り替える', async t => {
+  let current = 'dark';
+  let notify;
+  const {ui, styles, register, launch} = registeredScreen(t, {
+    getColorScheme: () => current,
+    addChangeListener(fn) {
+      assert.equal(notify, undefined);
+      notify = fn;
+      return {remove() { notify = undefined; }};
+    },
+  });
+  const writes = [];
+  const storage = {
+    key: 'tasks', read: () => '[{"title":"返却","done":false}]',
+    write: json => writes.push(JSON.parse(json)), onError: assert.fail,
+  };
+  register(await import('../generated/app.mjs?dark'), storage);
+  launch({rootTag: 1});
+  const editor = ui.editor();
+  assert.equal(ui.background(), 0xff102120 | 0);
+  assert.deepEqual(styles, ['light-content']);
+  assert.equal(editor.props.backgroundColor, 0xff192d2d | 0);
+  assert.equal(ui.title('返却').props.color, 0xffe6f5f2 | 0);
+  ui.type('次の本📚');
+  const ime = ui.pendingChange('次の本を借りる');
+  current = 'light';
+  notify({colorScheme: current});
+  assert.equal(ui.editor().tag, editor.tag);
+  assert.equal(ui.background(), 0xfff2f6f6 | 0);
+  assert.deepEqual(styles, ['light-content', 'dark-content']);
+  assert.equal(ui.editor().props.backgroundColor, -1);
+  assert.equal(ui.field(), '次の本📚');
+  ime();
+  assert.equal(ui.field(), '次の本を借りる');
+  current = 'dark';
+  notify({colorScheme: current});
+  register(await import('../generated/app.mjs?theme-reload'), storage);
+  assert.equal(ui.editor().props.backgroundColor, editor.props.backgroundColor);
+  assert.equal(ui.field(), '次の本を借りる');
+  assert.deepEqual(writes, []);
+  ui.submit();
+  assert.deepEqual(styles, ['light-content', 'dark-content', 'light-content']);
+  assert.deepEqual(writes, [[{title: '次の本を借りる', done: false}, {title: '返却', done: false}]]);
+  const stale = notify;
+  launch({rootTag: 2});
+  stale({colorScheme: 'light'});
+  assert.equal(ui.editor().props.backgroundColor, editor.props.backgroundColor);
+  notify({colorScheme: null});
+  assert.equal(ui.editor().props.backgroundColor, -1);
+  assert.equal(styles.at(-1), 'dark-content');
+});
+
+test('配色に対応しないRustには押下中に通知せず、再読み込み後に対応を判定し直す', async t => {
+  let notify;
+  const {ui, styles, register, launch} = registeredScreen(t, {
+    getColorScheme: () => 'dark',
+    addChangeListener(fn) {
+      notify = fn;
+      return {remove() { notify = undefined; }};
+    },
+  });
+  const wasm = await import('../generated/app.mjs?old-appearance');
+  const calls = [];
+  register({...wasm, oxide_event(id, phase, x, y) {
+    if (phase !== 9) return wasm.oxide_event(id, phase, x, y);
+    calls.push([id, x, y]);
+    return 0;
+  }});
+  launch({rootTag: 1});
+  ui.type('返却');
+  const finish = ui.press('追加');
+  notify({colorScheme: 'light'});
+  finish();
+  assert.ok(ui.labels().includes('返却'));
+  assert.deepEqual(calls, [[0, 1, 1]]);
+  assert.equal(ui.background(), -1);
+  assert.deepEqual(styles, []);
+  register(await import('../generated/app.mjs?new-appearance'));
+  assert.equal(ui.background(), 0xff102120 | 0);
+  notify({colorScheme: 'light'});
+  assert.equal(ui.background(), 0xfff2f6f6 | 0);
+  assert.deepEqual(styles, ['light-content', 'dark-content']);
+  assert.ok(ui.labels().includes('返却'));
+});
+
+test('一覧が空のときだけ画像を表示し、再読み込みで差し替えと削除を反映する', async t => {
+  const {ui, register, launch} = registeredScreen(t);
+  register(await import('../generated/app.mjs?empty'), undefined, {images: {empty: 42}});
+  launch({rootTag: 1});
+  const {props} = ui.image();
+  assert.equal(props.accessible, false);
+  assert.deepEqual([props.width, props.height], [144, 96]);
+  assert.deepEqual(props.source, [{uri: 'asset:/empty.png', width: 1536, height: 1024, scale: 1}]);
+  ui.type('本を返す');
+  ui.submit();
+  assert.equal(ui.image(), undefined);
+  ui.tap('完了');
+  assert.equal(ui.image().props.source[0].uri, 'asset:/empty.png');
+  const empty = {uri: 'file:///test/other.png'};
+  register(await import('../generated/app.mjs?changed'), undefined, {images: {empty}});
+  assert.deepEqual(ui.image().props.source, [empty]);
+  register(await import('../generated/app.mjs?missing'));
+  assert.equal(ui.image(), undefined);
+  assert.ok(ui.title('完了したタスクはありません'));
+});
+
+test('表示中の画像だけを必要なときに探し、未登録の名前は空の枠にする', async t => {
+  const {ui, register, launch} = registeredScreen(t);
+  const requested = [];
+  let source = 42;
+  const images = name => {
+    requested.push(name);
+    return source;
+  };
+  register(await import('../generated/app.mjs?lookup'), undefined, {images});
+  launch({rootTag: 1});
+  assert.deepEqual(requested, ['empty']);
+  assert.equal(ui.image().props.source[0].uri, 'asset:/empty.png');
+  ui.type('新しい本');
+  ui.submit();
+  ui.tap('未完了');
+  assert.deepEqual(requested, ['empty']);
+  source = {uri: 'file:///new.png'};
+  ui.tap('完了');
+  assert.deepEqual(requested, ['empty', 'empty']);
+  assert.deepEqual(ui.image().props.source, [source]);
+  ui.tap('すべて');
+  source = null;
+  ui.tap('完了');
+  assert.equal(ui.image(), undefined);
+  assert.ok(ui.title('完了したタスクはありません'));
+  const inherited = Object.create({empty: 42});
+  register(await import('../generated/app.mjs?inherited'), undefined, {images: inherited});
+  assert.equal(ui.image(), undefined);
+});
 
 test('Androidの戻る操作で編集と絞り込みを順番に解除し、最初の画面ではOSに任せる', async t => {
   const {ui, register, launch, backListener} = registeredScreen(t);
@@ -865,5 +1223,232 @@ for (const platform of ['android', 'ios']) {
         ? [{title: '返却📚', done: true}, original]
         : [{...original, done: true}]]);
     }
+  });
+}
+
+function keyboardScreen(t, opening) {
+  const window = {width: 390, height: 740, fontScale: 1};
+  const events = new Map();
+  const sample = registeredScreen(t, undefined, {get: () => window}, {
+    metrics: () => opening,
+    addListener(name, fn) {
+      assert.ok(!events.has(name));
+      events.set(name, fn);
+      return {remove: () => events.delete(name)};
+    },
+  }, 'ios');
+  const send = (name, height, screenY = window.height - height) =>
+    events.get(name)?.({endCoordinates: {height, screenY, width: window.width, screenX: 0}});
+  return {...sample, events, send};
+}
+
+test('iOSで入力中にキーボードの高さだけが変わっても入力欄と下書きを保つ', async t => {
+  const {ui, register, launch, send, events} = keyboardScreen(t);
+  register(await import('../generated/app.mjs?keyboard-frame'));
+  launch({rootTag: 1});
+  const tag = ui.editor().tag;
+  send('keyboardWillShow', 300);
+  assert.equal(ui.root().props.maxHeight, 440);
+  ui.type('図書');
+  const finish = ui.pendingChange('図書館📚');
+  send('keyboardDidChangeFrame', 290, 0);
+  send('keyboardDidChangeFrame', 275, 740);
+  send('keyboardDidChangeFrame', NaN, 320);
+  assert.equal(ui.root().props.maxHeight, 440);
+  send('keyboardDidChangeFrame', 420);
+  assert.equal(ui.root().props.maxHeight, 320);
+  assert.ok(!ui.title('マイタスク'));
+  assert.equal(ui.editor().tag, tag);
+  finish();
+  assert.equal(ui.field(), '図書館📚');
+  send('keyboardDidChangeFrame', 275);
+  assert.equal(ui.root().props.maxHeight, 465);
+  assert.ok(ui.title('マイタスク'));
+  assert.equal(ui.editor().tag, tag);
+  const stale = events.get('keyboardDidChangeFrame');
+  events.get('keyboardWillHide')();
+  send('keyboardDidChangeFrame', 275, 740);
+  send('keyboardDidChangeFrame', 420);
+  assert.equal(ui.root().props.maxHeight, null);
+  assert.ok(ui.title('マイタスク'));
+  launch({rootTag: 2});
+  send('keyboardWillShow', 300);
+  stale({endCoordinates: {height: 420, screenY: 320}});
+  assert.equal(ui.root().props.maxHeight, 440);
+  assert.ok(ui.title('マイタスク'));
+});
+
+test('iOSで既に表示中のキーボードに合わせ、再読み込み後も直近の高さを使う', async t => {
+  const {ui, register, launch, send, events} = keyboardScreen(t, {height: 300, screenY: 440});
+  register(await import('../generated/app.mjs?keyboard-first'));
+  launch({rootTag: 1});
+  assert.equal(ui.root().props.maxHeight, 440);
+  ui.type('予約');
+  send('keyboardDidChangeFrame', 420);
+  register(await import('../generated/app.mjs?keyboard-refresh'));
+  assert.equal(ui.root().props.maxHeight, 320);
+  assert.ok(!ui.title('マイタスク'));
+  assert.equal(ui.field(), '予約');
+  events.get('keyboardWillHide')();
+  register(await import('../generated/app.mjs?keyboard-closed'));
+  assert.equal(ui.root().props.maxHeight, null);
+  assert.ok(ui.title('マイタスク'));
+  assert.equal(ui.field(), '予約');
+});
+
+function warnOnRefresh(t, error, reload) {
+  const warn = t.mock.method(console, 'warn', () => {});
+  // 再読み込みを中断させず、修正に必要な例外を開発者に伝える。
+  reload();
+  assert.equal(warn.mock.callCount(), 1);
+  const [message, cause] = warn.mock.calls[0].arguments;
+  assert.match(message, /kept the current screen/);
+  assert.equal(cause, error);
+  warn.mock.restore();
+}
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で再読み込み中に復元が例外を返しても、元の下書きを編集して保存できる', async t => {
+    const {ui, register, launch} = registeredScreen(t, null, null, null, platform);
+    const writes = [];
+    const storage = {
+      key: 'tasks', read: () => writes.at(-1),
+      write: data => writes.push(data), onError: assert.fail,
+    };
+    const options = {images: {empty: 42}};
+    register(await import('../generated/app.mjs?working-' + platform), storage, options);
+    launch({rootTag: 1});
+    ui.type('図書館📚');
+    const bad = await import('../generated/app.mjs?broken-' + platform);
+    const failure = new Error('下書きを復元できません');
+    warnOnRefresh(t, failure, () => register({...bad, oxide_restore() { throw failure; }}, {
+      ...storage, write: assert.fail,
+    }));
+    ui.type('図書館📚へ返却');
+    ui.submit();
+    assert.deepEqual(writes.map(JSON.parse), [[{title: '図書館📚へ返却', done: false}]]);
+    ui.tap('削除');
+    assert.ok(ui.image());
+    ui.type('次の予定');
+    register(await import('../generated/app.mjs?fixed-' + platform), storage, options);
+    assert.equal(ui.field(), '次の予定');
+    ui.submit();
+    assert.deepEqual(JSON.parse(writes.at(-1)), [{title: '次の予定', done: false}]);
+  });
+}
+
+test('再読み込みが中断しても元の保存先に書き込みを再試行する', async t => {
+  const {ui, register, launch, stateListener} = registeredScreen(t);
+  const writes = [];
+  const errors = [];
+  let blocked = true;
+  const storage = {
+    key: 'tasks', read: () => writes.at(-1),
+    write(data) {
+      if (blocked) throw new Error('保存できません');
+      writes.push(data);
+    },
+    onError: key => errors.push(key),
+  };
+  register(await import('../generated/app.mjs?pending-first'), storage);
+  launch({rootTag: 1});
+  ui.type('明日');
+  ui.submit();
+  assert.deepEqual(errors, ['write']);
+  const bad = await import('../generated/app.mjs?pending-bad');
+  const failure = new Error('復元に失敗');
+  warnOnRefresh(t, failure, () => register({...bad, oxide_restore() { throw failure; }}, {
+    ...storage, write: assert.fail,
+  }));
+  blocked = false;
+  stateListener()('background');
+  assert.deepEqual(writes.map(JSON.parse), [[{title: '明日', done: false}]]);
+  assert.deepEqual(errors, ['write']);
+});
+
+test('再読み込みで配色の準備に失敗しても元の画面への通知を続ける', async t => {
+  const {ui, register, launch} = registeredScreen(t, {
+    getColorScheme: () => 'light', addChangeListener: () => ({remove() {}}),
+  });
+  const events = [];
+  register(await import('../generated/app.mjs?early-first'), undefined, {
+    images: {empty: 42},
+    subscribe() {
+      events.push('接続');
+      return () => events.push('解除');
+    },
+  });
+  launch({rootTag: 1});
+  const bad = await import('../generated/app.mjs?early-bad');
+  const failure = new Error('配色を取得できません');
+  warnOnRefresh(t, failure, () => register({...bad, oxide_event() { throw failure; }}));
+  assert.equal(events.at(-1), '接続');
+  ui.type('今日');
+  ui.submit();
+  ui.tap('削除');
+  assert.ok(ui.image());
+  register(await import('../generated/app.mjs?early-fixed'));
+  assert.equal(events.at(-1), '解除');
+});
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で画像の取得が例外を返しても別の保存先の内容を書き戻さない', async t => {
+    const {ui, register, launch} = registeredScreen(t, null, null, null, platform);
+    const app = await import('../generated/app.mjs?lookup-' + platform);
+    const writes = [];
+    const storage = {
+      key: '予定', read: () => writes.at(-1) ?? null,
+      write: data => writes.push(data), onError: assert.fail,
+    };
+    register(app, storage, {images: {empty: 42}});
+    launch({rootTag: 1});
+    ui.type('約束');
+    ui.submit();
+    ui.type('買い物📚');
+    const first = ui.editor();
+    const failure = new Error('画像の準備に失敗');
+    warnOnRefresh(t, failure, () => register(app, {
+      key: '別の保存先', read: () => '[]', write: assert.fail, onError: assert.fail,
+    }, {images() { throw failure; }}));
+    assert.equal(ui.field(), '買い物📚');
+    assert.equal(ui.editor().tag, first.tag);
+    ui.type('買い物📚靴');
+    ui.submit();
+    assert.deepEqual(writes.map(JSON.parse), [
+      [{title: '約束', done: false}],
+      [{title: '買い物📚靴', done: false}, {title: '約束', done: false}],
+    ]);
+    register(app, {
+      key: '別の保存先', read: () => '[{"title":"庭仕事","done":false}]',
+      write: assert.fail, onError: assert.fail,
+    });
+    assert.ok(ui.title('庭仕事'));
+    assert.ok(!ui.title('約束'));
+    assert.equal(ui.field(), '');
+  });
+
+  test(platform + 'で画像の再読み込みに失敗した後も同じ欄で編集して保存する', async t => {
+    const {ui, register, launch} = registeredScreen(t, null, null, null, platform);
+    const app = await import('../generated/app.mjs?load-image-' + platform);
+    const writes = [];
+    const storage = {
+      key: '買い物', read: () => writes.at(-1) ?? null,
+      write: data => writes.push(data), onError: assert.fail,
+    };
+    register(app, storage, {images: {empty: 42}});
+    launch({rootTag: 1});
+    ui.type('手紙');
+    const tag = ui.editor().tag;
+    const failure = new Error('画像を取得できません');
+    warnOnRefresh(t, failure, () => register(app, storage, {images() { throw failure; }}));
+    assert.equal(ui.field(), '手紙');
+    assert.equal(ui.editor().tag, tag);
+    ui.type('手紙を出す');
+    ui.tap('追加');
+    assert.deepEqual(writes.map(JSON.parse), [[{title: '手紙を出す', done: false}]]);
+    assert.ok(ui.title('手紙を出す'));
+    assert.equal(ui.editor().tag, tag);
+    ui.tap('削除');
+    assert.ok(ui.image());
   });
 }

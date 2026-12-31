@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.13 init my-app
+npx oxide-native@0.2.14 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -112,10 +112,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.13
+npm install --save-exact oxide-native@0.2.14
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.13
+cargo add oxide-native@=0.2.14
 cargo add serde --features derive
 ```
 
@@ -161,6 +161,137 @@ col([
 ```
 
 行数を制限しても元の文章は残ります。表示したくない情報はあらかじめ除いてください。
+
+### 端末の配色に合わせる
+
+[ToDoの入力中にダーク表示へ切り替えて保存する動画(16秒、MP4)](docs/assets/appearance.mp4?raw=true)
+
+[Expoの設定](https://docs.expo.dev/develop/user-interface/color-themes/)で`app.json`の`expo.userInterfaceStyle`を`"automatic"`にします。Android用に`npx expo install expo-system-ui`を実行し、アプリを再ビルドします。
+
+```rust
+use oxide_native::prelude::*;
+
+fn update(_: &mut (), _: ()) {}
+
+fn view(_: &(), scheme: ColorScheme) -> View<()> {
+    let (ink, paper) = match scheme {
+        ColorScheme::Light => (0xff172d34, 0xfff2f6f6),
+        ColorScheme::Dark => (0xffe6f5f2, 0xff102120),
+    };
+    col([text("本棚").color(ink)]).grow().background(paper)
+}
+
+oxide_native::app!((), update, themed = view);
+```
+
+配色が変わると、現在の状態で画面を作り直します。[ToDoの例](examples/todo/src/lib.rs)では、入力中のタスクと絞り込みを維持します。配色を取得できないときはライト表示になります。
+
+画面全体に色を付けるには、一番外側の列、行、スクロール領域に不透明な背景色を指定します。上下の余白にも同じ色が付き、ステータスバーの文字色が切り替わります。
+
+入力文字と入力例の既定色は、入力欄と親の背景色に合わせて変わります。文字色を指定した場合は、その色を使います。
+
+### 画面幅と文字倍率に合わせる
+
+`responsive = view`を指定すると、画面幅や文字倍率に応じて配置を変えられます。[ToDo](examples/todo/src/lib.rs)では画面が狭いときや文字が大きいときに、操作ボタンを入力欄やタスク名の下に移します。
+
+<p>
+  <img src="docs/assets/draft-default.png" width="210" alt="標準表示でタスクを編集中。入力欄の右に保存と取消">
+  <img src="docs/assets/draft-200.png" width="210" alt="幅320dp、文字200%に変更後も下書きとカーソルが残り、入力欄の下に保存と取消">
+</p>
+
+*Android16のエミュレーターで入力中に標準表示から幅320dp、文字200%に切り替えています。*
+
+```rust
+use oxide_native::prelude::*;
+
+fn update(_: &mut (), _: ()) {}
+
+fn view(_: &(), window: Window) -> View<()> {
+    let actions = [button("編集", ()), button("削除", ())];
+    if window.width < 360.0 || window.font_scale >= 1.5 {
+        col(actions).stretch().gap(8.0)
+    } else {
+        row(actions).gap(16.0)
+    }
+}
+
+oxide_native::app!((), update, responsive = view);
+```
+
+`width`と`height`は[アプリのウィンドウ](https://reactnative.dev/docs/dimensions)の大きさで、取得前は0です。`color_scheme`で配色も分かります。文字の拡大はOSに任せ、`font_scale`は配置の判断に使います。Androidでは設定画面からアプリに戻ると文字倍率が反映されます。
+
+`keyboard_height`は[ソフトキーボードの高さ](https://reactnative.dev/docs/keyboard)です。非表示のときや通知を受け取れない環境では0です。ToDoでは横向きや入力中に高さが足りないとき、見出しを隠し、タスクと絞り込みを一緒にスクロールできます。
+
+Androidで入力欄の隣にボタンを残したいときは、その欄に`.disable_fullscreen_input()`を付けます。キーボードによっては全画面表示になることがあります。iOSの動作は変わりません。
+
+### JavaScriptから画面に通知する
+
+起動時と[アプリが前面に戻ったとき](https://reactnative.dev/docs/appstate)に日付を更新します。`src/lib.rs`で画面全体に`.on_message()`を指定し、`index.js`から文字列を送ります。
+
+```rust
+use oxide_native::prelude::*;
+
+fn update(date: &mut String, today: String) {
+    *date = today;
+}
+
+fn view(date: &String) -> View<String> {
+    text(date).on_message(|s| s.strip_prefix("date/").map(str::to_owned))
+}
+
+oxide_native::app!(String, update, view);
+```
+
+```js
+const {AppState} = require('react-native');
+const {register} = require('oxide-native');
+
+register(__DEV__ ? require('./generated/app.mjs') : null, undefined, {
+  subscribe(send) {
+    const refresh = () => send('date/' + new Date().toLocaleDateString());
+    refresh();
+    return AppState.addEventListener('change', state => {
+      if (state === 'active') refresh();
+    });
+  },
+});
+```
+
+`None`を返した通知は無視します。`subscribe`から解除用の関数か`remove()`を持つオブジェクトを返すと、再読み込みや画面の作り直しで自動的に解除します。
+
+### Rustから確認ダイアログを開く
+
+`--template notes`でメモを書き、「Read」から「Clear note」を押すと[確認ダイアログ](https://reactnative.dev/docs/alert)が開きます。「Cancel」ならメモを残し、「Clear」で端末の保存内容も消します。
+
+1. [Rustの更新処理](packages/oxide-native/scripts/template/notes.rs)の戻り値を`Response`にします。ダイアログを開くときは`Update::ViewOnly.send("confirm-clear")`、表示と保存だけを更新するときは`Update::Render.into()`を返します。
+2. [JavaScript](packages/oxide-native/scripts/template/notes.js)の`register`の第3引数に`onCommand(command, send)`を指定します。描画と保存の処理後に呼ばれます。
+3. 確認を受けたら`send("clear")`で返事を送ります。閲覧画面の`.on_message()`だけが受け取ります。
+
+再読み込みや画面の作り直しで、処理待ちの依頼と以前の画面への返事は無効になります。
+
+### 画像を表示する
+
+[アプリの起動処理](examples/todo/index.js)で画像に名前を付けます。保存処理を使わない場合は第2引数に`undefined`を渡します。
+
+```js
+register(__DEV__ ? require('./generated/app.mjs') : null, undefined, {
+  images: {shop: require('./assets/shop.png')},
+});
+```
+
+Rustから同じ名前を指定すると、縦横比を保って幅と高さに収まるように表示します。飾りの画像は読み上げ名を省きます。
+
+```rust
+image("shop", 80, 60).accessibility_label("駅前書店")
+```
+
+`{uri: photoUri}`でも登録できます。未登録の名前を指定すると、表示枠と読み上げ名だけが残ります。
+
+写真が多い場合は、表示する画像の名前から参照先を返す関数を渡せます。画面を組み立てるときに同期的に呼び出すので、通信や重い処理は先に済ませておきます。写真を差し替えたら、Rust側でも新しい名前を使います。
+
+```js
+register(app, storage, {images: name => photos.get(name)});
+```
 
 ### 同じ入力欄を複数行に並べる
 
@@ -269,7 +400,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.12で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.13で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

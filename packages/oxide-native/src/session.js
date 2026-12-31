@@ -1,10 +1,10 @@
 'use strict';
 
-const {UP, CHANGE, SUBMIT, END_REACHED, REMOUNT, BACK, BACK_HANDLED, SKIP_STORE} = require('./protocol');
+const {UP, CHANGE, SUBMIT, END_REACHED, REMOUNT, BACK, HANDLED, SKIP_STORE, COMMAND, reader} = require('./protocol');
 const updates = new Set([UP, CHANGE, SUBMIT, END_REACHED, BACK]);
 const unreadable = Symbol();
 
-exports.createSession = function createSession(app, storage, render) {
+exports.createSession = function createSession(app, storage, render, onCommand) {
   let source;
   let sourceKey;
   let last;
@@ -112,6 +112,30 @@ exports.createSession = function createSession(app, storage, render) {
     }
   }
 
+  function resumeAfterEdit(previous, oldStorage, snapshot) {
+    if (!!storage !== !!oldStorage || storage?.key !== sourceKey) return start();
+
+    // 開発中に同じ保存先を別の処理が更新したら、その内容から再開する。
+    const data = read();
+    if (storage && storage !== oldStorage && storage.key == null) {
+      if (data === unreadable || data !== source) return start(data);
+    } else if (changedElsewhere(data)) {
+      return start(data);
+    }
+    let changes = app.restore(snapshot ?? previous.save());
+    if (!changes.length) changes = recover(data, previous);
+    if (!changes.length) {
+      if (!pending && !needsSnapshot()) return start(data);
+      // 新しいコードで読めない未保存の変更がある間は、元の画面で編集と保存を続ける。
+      return false;
+    }
+    render(changes);
+    // 新しい保存形式を比較の基準にし、保存を保留した変更だけは再試行する。
+    if (!retryAfter || (retryAfter === 'read' && !pending)) sync(true);
+    // 一時的に読めなかったときも、次の保存の前に以前の内容と照合する。
+    if (writable && data === unreadable) retryAfter ??= 'read';
+  }
+
   return {
     start() {
       const sameKey = storage?.key === sourceKey;
@@ -135,52 +159,51 @@ exports.createSession = function createSession(app, storage, render) {
       if (retryAfter) sync();
     },
     replace(next, nextStorage = storage) {
-      const previous = app;
-      const oldStorage = storage;
+      // 復元中の例外でも、失敗した書き込みを元の保存先に再試行できるようにする。
+      // JavaScriptだけを変更すると同じRustの状態を使う。別の保存先を開く前に下書きも含めて退避する。
+      const snapshot = next.memory && next.memory === app.memory ? app.save() : undefined;
+      if (snapshot && !snapshot.length) return false;
+      const before = {app, storage, source, sourceKey, last, pending, attempted, writable, retryAfter};
       app = next;
       storage = nextStorage;
-      if (!!storage !== !!oldStorage || storage?.key !== sourceKey) return start();
-
-      // 開発中に同じ保存先を別の処理が更新したら、その内容から再開する。
-      const data = read();
-      if (storage && storage !== oldStorage && storage.key == null) {
-        if (data === unreadable || data !== source) return start(data);
-      } else if (changedElsewhere(data)) {
-        return start(data);
+      let ready = false;
+      try {
+        ready = resumeAfterEdit(before.app, before.storage, snapshot) !== false;
+        if (!ready) return false;
+      } finally {
+        if (!ready) {
+          ({app, storage, source, sourceKey, last, pending, attempted, writable, retryAfter} = before);
+          if (snapshot) app.restore(snapshot);
+        }
       }
-      let changes = app.restore(previous.save());
-      if (!changes.length) changes = recover(data, previous);
-      if (!changes.length) {
-        if (!pending && !needsSnapshot()) return start(data);
-        // 新しいコードで読めない未保存の変更がある間は、元の画面で編集と保存を続ける。
-        app = previous;
-        storage = oldStorage;
-        return false;
-      }
-      render(changes);
-      // 新しい保存形式を比較の基準にし、保存を保留した変更だけは再試行する。
-      if (!retryAfter || (retryAfter === 'read' && !pending)) sync(true);
-      // 一時的に読めなかったときも、次の保存の前に以前の内容と照合する。
-      if (writable && data === unreadable) retryAfter ??= 'read';
     },
     dispatch(id, phase, value, y) {
       const persist = writable && updates.has(phase);
       // 起動時に比較用のJSONを作れなかったら、次の更新の前に取り直す。
       if (persist && last === undefined) sync();
-      const changes = phase === CHANGE ? app.change(id, value) : app.event(id, phase, value, y);
+      let changes = phase === CHANGE ? app.change(id, value) : app.event(id, phase, value, y);
       // 旧版のRustや戻る処理の指定がない画面ではOSに任せる。
       if (phase === BACK && !changes.length) return false;
+      const external = phase === CHANGE && id === 0;
+      if (external && !changes.length) return;
       // 保存処理でもRustのメモリが移動するので、先に画面の変更を読み切る。
+      let command;
+      if (changes[0] === COMMAND) {
+        const input = reader(changes, 1);
+        command = input.string();
+        changes = input.remaining();
+      }
       const viewOnly = changes[0] === SKIP_STORE;
-      if (changes[0] !== BACK_HANDLED && (!viewOnly || changes.length > 1)) render(changes);
+      if (changes.length && changes[0] !== HANDLED && (!viewOnly || changes.length > 1)) render(changes);
       // 自動保存するメモでは、画面を作り直さない文字入力でも保存対象を比較する。
-      if (persist && (!viewOnly || (phase === CHANGE && storage.saveOnEdit))) {
+      if (persist && (!viewOnly || (phase === CHANGE && !external && storage.saveOnEdit))) {
         // 更新前に比較用のJSONを作れなかった場合は端末から読んだ内容と比較する。
         if (last === undefined) last = source;
         sync();
       } else if (viewOnly && retryAfter && last !== undefined) {
         sync();
       }
+      if (command !== undefined) onCommand?.(command);
       if (phase === BACK) return true;
     },
   };

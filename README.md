@@ -15,7 +15,7 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.13 init my-app
+npx oxide-native@0.2.14 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -110,10 +110,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.13
+npm install --save-exact oxide-native@0.2.14
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.13
+cargo add oxide-native@=0.2.14
 cargo add serde --features derive
 ```
 
@@ -159,6 +159,137 @@ col([
 ```
 
 The full text stays in the view even when it spans more lines. Remove any private content before rendering.
+
+### Follow the system color scheme
+
+[Watch ToDo switch to dark mode while typing and keep the edit (16s MP4)](docs/assets/appearance.mp4?raw=true)
+
+Set `expo.userInterfaceStyle` to `"automatic"` in `app.json`. For Android, run `npx expo install expo-system-ui` and rebuild the app. See [Expo's guide](https://docs.expo.dev/develop/user-interface/color-themes/).
+
+```rust
+use oxide_native::prelude::*;
+
+fn update(_: &mut (), _: ()) {}
+
+fn view(_: &(), scheme: ColorScheme) -> View<()> {
+    let (ink, paper) = match scheme {
+        ColorScheme::Light => (0xff172d34, 0xfff2f6f6),
+        ColorScheme::Dark => (0xffe6f5f2, 0xff102120),
+    };
+    col([text("Books").color(ink)]).grow().background(paper)
+}
+
+oxide_native::app!((), update, themed = view);
+```
+
+When the system color scheme changes, the view renders with the current state. The [ToDo example](examples/todo/src/lib.rs) keeps the draft and filter. If the system has no preference, the view receives `ColorScheme::Light`.
+
+Give the outermost column, row, or scroll view an opaque background to extend it into the safe area. The status bar text adjusts to the background.
+
+The default input text and placeholder colors adapt to the field and parent backgrounds. An explicit text color takes precedence.
+
+### Adapt to window size and font scale
+
+Use `responsive = view` to redraw the current state when React Native reports a change in window size or font scale. [ToDo](examples/todo/src/lib.rs) moves Edit and Delete below the task title on narrow screens or when large text needs more space.
+
+<p>
+  <img src="docs/assets/draft-default.png" width="210" alt="Editing a task at the default size with Save and Cancel beside the text field">
+  <img src="docs/assets/draft-200.png" width="210" alt="At 320 dp and 200% text, the draft and cursor stay in place with Save and Cancel below the field">
+</p>
+
+*The same draft on an Android 16 emulator before and after switching to a 320 dp window and 200% text.*
+
+```rust
+use oxide_native::prelude::*;
+
+fn update(_: &mut (), _: ()) {}
+
+fn view(_: &(), window: Window) -> View<()> {
+    let actions = [button("Edit", ()), button("Delete", ())];
+    if window.width < 360.0 || window.font_scale >= 1.5 {
+        col(actions).stretch().gap(8.0)
+    } else {
+        row(actions).gap(16.0)
+    }
+}
+
+oxide_native::app!((), update, responsive = view);
+```
+
+`width` and `height` use React Native's [window dimensions](https://reactnative.dev/docs/dimensions) and default to zero until available. The window also provides `color_scheme`. Let the OS scale text and use `font_scale` to choose a layout. Android reports the new font scale when you return to the app from Settings.
+
+`keyboard_height` is the height reported by the [on-screen keyboard](https://reactnative.dev/docs/keyboard). It defaults to zero when the keyboard is hidden or events are unavailable. When space is tight in landscape or while typing, ToDo hides the heading and scrolls the filters with the tasks.
+
+Use `.disable_fullscreen_input()` on an Android input to keep nearby buttons visible while typing in landscape. Keyboards may ignore this request. It has no effect on iOS.
+
+### Send messages from JavaScript
+
+Update the date on launch and when [the app returns to the foreground](https://reactnative.dev/docs/appstate). Attach `.on_message()` to the root view in `src/lib.rs` and send strings from `index.js`.
+
+```rust
+use oxide_native::prelude::*;
+
+fn update(date: &mut String, today: String) {
+    *date = today;
+}
+
+fn view(date: &String) -> View<String> {
+    text(date).on_message(|s| s.strip_prefix("date/").map(str::to_owned))
+}
+
+oxide_native::app!(String, update, view);
+```
+
+```js
+const {AppState} = require('react-native');
+const {register} = require('oxide-native');
+
+register(__DEV__ ? require('./generated/app.mjs') : null, undefined, {
+  subscribe(send) {
+    const refresh = () => send('date/' + new Date().toLocaleDateString());
+    refresh();
+    return AppState.addEventListener('change', state => {
+      if (state === 'active') refresh();
+    });
+  },
+});
+```
+
+Return `None` to ignore a message. Return a cleanup function or a subscription with `remove()` from `subscribe` to stop listening on reload or remount.
+
+### Open a confirmation dialog from Rust
+
+Create a notebook with `--template notes`, write a note, then tap **Read** and **Clear note**. The [confirmation dialog](https://reactnative.dev/docs/alert) lets you keep the note or clear its saved title and text.
+
+1. Return `Response` from the [Rust update function](packages/oxide-native/scripts/template/notes.rs). Use `Update::ViewOnly.send("confirm-clear")` to request confirmation or `Update::Render.into()` to update the screen and storage without sending a request.
+2. Pass `onCommand(command, send)` in the third argument to [`register`](packages/oxide-native/scripts/template/notes.js). It runs after rendering and checking storage.
+3. Call `send("clear")` when the user confirms. Only the reading screen handles this reply with `.on_message()`.
+
+Reloading or remounting the app discards queued requests and replies to the previous screen.
+
+### Display an image
+
+Register a bundled asset by name in [the entry file](examples/todo/index.js). If the app has no storage, pass `undefined` as the second argument.
+
+```js
+register(__DEV__ ? require('./generated/app.mjs') : null, undefined, {
+  images: {shop: require('./assets/shop.png')},
+});
+```
+
+Use the same name in Rust. The image fits inside the given width and height without cropping. Omit the label for decorative images.
+
+```rust
+image("shop", 80, 60).accessibility_label("Station Books")
+```
+
+You can also register `{uri: photoUri}`. An unregistered name leaves the space and any label in place.
+
+For a large collection, look up each image by name when building a view. The lookup runs synchronously, so fetch or prepare the photos beforehand. Use a new name in Rust when replacing a photo.
+
+```js
+register(app, storage, {images: name => photos.get(name)});
+```
 
 ### Reuse a field across rows
 
@@ -267,7 +398,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.12 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.13 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">
