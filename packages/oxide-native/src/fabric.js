@@ -552,6 +552,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     let displaced;
     let editableCount = 0;
     let requested;
+    let refocus;
     const {texts, buttons, scrolls, inputs} = append ? tree : {
       texts: new Map(), buttons: new Map(), scrolls: new Set(), inputs: new Map(),
     };
@@ -681,9 +682,14 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         // 表示時は端末に任せ、既存の欄へ切り替えるときは画面を更新してから選ぶ。
         const select = autoFocus && !requested &&
           (!previous?.autoFocus || (!kept && previous === focused));
+        // Androidはキーボードを変えても小数点やメールの設定が残るため、その欄だけ作り直す。
+        const resetKeyboard = !ios && kept && kept.props.keyboardType !== props.keyboardType;
+        if (resetKeyboard) kept = undefined;
         if (select && !kept) props.autoFocus = true;
         const field = create(parent, name, props, kind, undefined, kept, value);
         if (select) requested = field;
+        if (resetKeyboard && previous === focused) refocus = field;
+        if (resetKeyboard && previous === reported) reported = field;
         field.autoFocus = autoFocus;
         field.id = id;
         field.next = undefined;
@@ -775,7 +781,9 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         const value = input.string();
         const placeholder = input.string();
         const identifier = kind === IDENTIFIER;
-        const {keyboardType} = header;
+        // Androidのurl指定では文字入力の種別が欠ける。自動訂正を切った文字入力を使う。
+        const keyboardType = !ios && header.keyboardType === 'url' ? 'default' :
+          header.keyboardType ?? (ios && identifier ? 'numbers-and-punctuation' : undefined);
         const area = kind === TEXT_AREA;
         const search = kind === SEARCH;
         const accessibilityLabel = kind === INPUT ? placeholder : input.string();
@@ -799,12 +807,11 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
             maxHeight: 196,
           }),
           ...(submit && {onSubmitEditing: true}),
-          ...((submit || search || (ios && keyboardType)) && {returnKeyType: search ? 'search' : 'done'}),
+          ...((submit || search || (ios && header.keyboardType)) && {returnKeyType: search ? 'search' : 'done'}),
           // iOSの1行入力も連続入力で文字が抜けないようにUITextViewで受け、改行キーで確定する。
           ...((submit || search || (ios && !area)) && {submitBehavior: 'blurAndSubmit'}),
           ...(keyboardType && {keyboardType}),
-          ...(ios && (identifier || keyboardType) && {
-            keyboardType: keyboardType || 'numbers-and-punctuation',
+          ...(ios && keyboardType && {
             spellCheck: false,
             smartInsertDelete: false,
           }),
@@ -880,7 +887,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     readView(root, header);
     if (inputs.size) attachFields();
     if (reported && inputs.get(reported.id) !== reported) reported = undefined;
-    let refocus;
+    if (requested) refocus = undefined;
     if (focused) {
       if (inputs.get(focused.id) !== focused) {
         focused = moving = undefined;

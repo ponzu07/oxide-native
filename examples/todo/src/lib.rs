@@ -1,58 +1,58 @@
 use oxide_native::prelude::*;
 use serde::{Deserialize, Serialize};
 
+const NAMES: [&str; 11] = [
+    "Family", "Given", "Company", "Country", "State", "City",
+    "Street", "Floor", "Apartment", "Delivery", "Memo",
+];
+
 #[derive(Default, Serialize, Deserialize)]
 struct State {
-    fields: [String; 5],
-    swapped: bool,
+    values: [String; 11],
+    first: bool,
 }
 
 #[derive(Clone)]
 enum Msg {
     Value(usize, String),
-    Swap,
+    First,
 }
 
 fn update(state: &mut State, msg: Msg) -> Update {
     match msg {
         Msg::Value(index, value) => {
-            state.fields[index] = value;
+            state.values[index] = value;
             Update::Draft
         }
-        Msg::Swap => {
-            state.swapped = !state.swapped;
+        Msg::First => {
+            state.first = true;
             Update::Render
         }
     }
 }
 
 fn view(s: &State) -> View<Msg> {
-    use KeyboardType::*;
-    let kinds = if s.swapped {
-        [DecimalPad, NumberPad, Default, Url, EmailAddress]
-    } else {
-        [NumberPad, DecimalPad, PhonePad, EmailAddress, Url]
-    };
-    let labels = ["Member", "Amount", "Phone", "Mail", "Site"];
-    let field = |i: usize| {
-        let callback = move |v| Msg::Value(i, v);
-        let item = if i == 0 {
-            identifier_input(&s.fields[i], labels[i], "001234", callback).max_length(6)
+    scroll(NAMES.iter().enumerate().map(|(index, name)| {
+        let field = input(&s.values[index], name, move |v| Msg::Value(index, v))
+            .accessibility_label(name)
+            .auto_focus(index == 0 && s.first)
+            .max_length(24)
+            .disabled(index == 7);
+        let field = if index + 1 == NAMES.len() {
+            field.on_submit(Msg::First)
         } else {
-            input(&s.fields[i], labels[i], callback).accessibility_label(labels[i])
+            field.focus_next()
         };
-        item.keyboard_type(kinds[i]).focus_next()
-    };
-    scroll([
-        text("Contact").size(24.).bold(),
-        field(0),
-        field(1),
-        field(2),
-        field(3),
-        field(4),
-        button(if s.swapped { "Undo" } else { "Switch" }, Msg::Swap),
-    ])
-    .stretch().padding(24.).gap(12.)
+        col([text(format!("Entry {} / 11", index + 1)).bold(), field])
+            .key(index as u32 + 1)
+            .stretch()
+            .gap(10.)
+            .padding(10.)
+    }))
+    .scroll_key(7)
+    .stretch()
+    .padding(18.)
+    .gap(14.)
 }
 
 oxide_native::app!(State, update, view);

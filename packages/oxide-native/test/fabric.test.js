@@ -2136,6 +2136,7 @@ for (const platform of ['android', 'ios']) {
     ]);
     render([1, 1, 1, 0, 0, 16, keyboards.length, ...fields]);
     const nodes = frames.at(-1).children[0].children;
+    if (platform === 'android') keyboards[4] = 'default';
     assert.deepEqual(nodes.map(item => item.props.keyboardType), keyboards);
     for (const [i, node] of nodes.entries()) {
       assert.equal(node.props.accessibilityLabel, '入力' + i);
@@ -2182,3 +2183,45 @@ for (const platform of ['android', 'ios']) {
     }
   });
 }
+
+test('Androidで小数から数字に変えるとき、入力中の欄だけを作り直して選択を保つ', () => {
+  const {render, frames, fabric, commands, events} = sample('android');
+  function draw(choice) {
+    render([1, 1, 1, 0, 0, 16, 2,
+      965 + choice * 7680, 2, 0, 0, 16, ...string('005'), ...string('番号'),
+      5, 3, 0, 0, 16, 0, ...string('名前')]);
+    return frames.at(-1).children[0].children;
+  }
+  const [decimal, name] = draw(2);
+  fabric.emit(decimal.handle, 'topFocus', {});
+  const [digits, same] = draw(1);
+  assert.notEqual(digits.tag, decimal.tag);
+  assert.equal(same.tag, name.tag);
+  assert.deepEqual(commands, [[digits, 'focus', []]]);
+  assert.equal(digits.props.text, '005');
+  fabric.emit(decimal.handle, 'topBlur', {});
+  fabric.emit(decimal.handle, 'topChange', {text: '0.5', eventCount: 1});
+  fabric.emit(digits.handle, 'topFocus', {});
+  assert.equal(draw(1)[0].tag, digits.tag);
+  assert.deepEqual(events, [[2, 14, 1, 0]]);
+  fabric.emit(digits.handle, 'topBlur', {});
+  assert.deepEqual(events.at(-1), [2, 14, 0, 0]);
+  const [email] = draw(4);
+  assert.notEqual(email.tag, digits.tag);
+  assert.equal(commands.length, 1);
+});
+
+test('Androidでキーボードと入力先を同時に変更したら、新しい入力先を優先する', () => {
+  const {render, frames, fabric, commands} = sample('android');
+  function show(change) {
+    render([1, 1, 1, 0, 0, 16, 2,
+      5 + (change ? 0 : 4 * 7680), 2, 0, 0, 16, 0, ...string('名前'),
+      5 + (change ? 1920 : 0), 3, 0, 0, 16, 0, ...string('電話')]);
+    return frames.at(-1).children[0].children;
+  }
+  const [name] = show(false);
+  fabric.emit(name.handle, 'topFocus', {});
+  const [other, phone] = show(true);
+  assert.notEqual(name.tag, other.tag);
+  assert.deepEqual(commands, [[phone, 'focus', []]]);
+});

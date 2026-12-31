@@ -46,7 +46,7 @@ pub enum KeyboardType {
     PhonePad = 3,
     /// メールアドレス。
     EmailAddress = 4,
-    /// ウェブアドレス。
+    /// ウェブアドレス。Androidでは自動訂正を切った文字キーを使う。
     Url = 5,
 }
 

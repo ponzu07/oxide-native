@@ -59,66 +59,42 @@ final class SmokeTests: XCTestCase {
         }
 
         try launch()
-        find("Contact", timeout: 120)
-        let names = ["Member", "Amount", "Phone", "Mail", "Site"]
-        let values = ["000123", "4.25", "08012345678", "a@b.com", "https://a.jp"]
+        find("Entry 1 / 11", timeout: 120)
+        let names = ["Family","Given","Company","Country","State","City","Street","Apartment","Delivery","Memo"]
         func focused(_ name: String) -> XCUIElement {
             let wanted = NSPredicate(format: "label BEGINSWITH %@ AND hasKeyboardFocus == 1",name)
             return app.textViews.matching(wanted).firstMatch
         }
-        func select(_ index: Int) {
-            let item = app.textViews.element(boundBy: index)
-            XCTAssertTrue(item.waitForExistence(timeout: 10), app.debugDescription)
-            item.tap()
-            if !focused(names[index]).waitForExistence(timeout: 6) {
-                item.tap()
-                XCTAssertTrue(focused(names[index]).waitForExistence(timeout: 10), app.debugDescription)
-            }
-        }
-        func inspect(_ index: Int, _ step: String) {
-            let keys = app.keyboards.keys.allElementsBoundByIndex.map { $0.label }
-            print("PAD_KEYS",step,names[index],keys)
-            attachScreenshot()
-        }
-        func verify(_ step: String) {
-            for (i, name) in names.enumerated() {
-                let item = app.textViews.element(boundBy:i)
-                expectValue(values[i],in:item)
-                print("PAD_VALUE",step,name,item.value as? String ?? "")
-            }
-        }
-        let next = app.buttons.matching(NSPredicate(format:"label IN %@",["Next","次へ"])).firstMatch
-        select(0)
-        for (index,name) in names.enumerated() {
+        let first = app.textViews.firstMatch
+        first.tap()
+        if !focused(names[0]).waitForExistence(timeout: 5) { first.tap() }
+        let keyboard = app.keyboards.firstMatch
+        let scroller = app.scrollViews.firstMatch
+        var hidden: [String] = []
+        for (i, name) in (names + [names[0]]).enumerated() {
             let field = focused(name)
-            XCTAssertTrue(field.waitForExistence(timeout: 12), app.debugDescription)
-            field.typeText(index == 0 ? "000123456" : values[index])
-            expectValue(values[index],in:field)
-            inspect(index,"start")
-            if index < 3 {
-                XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 10),app.debugDescription)
-                next.tap()
+            XCTAssertTrue(field.waitForExistence(timeout: 12), "Missing focused field \(name)\n\(app.debugDescription)")
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 6),app.debugDescription)
+            Thread.sleep(forTimeInterval: 0.8)
+            let rect = field.frame
+            let area = scroller.exists ? scroller.frame : app.frame
+            let bottom = min(keyboard.frame.minY, area.maxY)
+            let visible = rect.height > 0 && rect.minY >= area.minY - 1 && rect.maxY <= bottom + 1 && field.isHittable
+            if !visible { hidden.append(name) }
+            print("FIELD_RECT", i,name,rect.minY,rect.maxY,area.minY,bottom,keyboard.frame.height,visible)
+            attachScreenshot()
+            if i == names.count {
+                expectValue("000",in:field)
             } else {
-                field.typeText("\n")
+                let value = "00" + String(i)
+                app.typeText(value)
+                expectValue(value,in:field)
+                print("FIELD_VALUE",name,value)
+                app.typeText("\n")
             }
         }
-        XCTAssertTrue(app.keyboards.firstMatch.wait(for: \.exists, toEqual: false, timeout: 10),app.debugDescription)
-        verify("start")
-        find("Switch").tap()
-        find("Undo")
-        verify("changed")
-        select(0)
-        inspect(0,"changed")
-        next.tap()
-        XCTAssertTrue(focused("Amount").waitForExistence(timeout: 10),app.debugDescription)
-        inspect(1,"changed")
-        let undo = find("Undo")
-        if !undo.isHittable { app.swipeUp() }
-        XCTAssertTrue(undo.wait(for: \.isHittable, toEqual: true, timeout: 10),app.debugDescription)
-        undo.tap()
-        find("Switch")
-        verify("restored")
-        attachScreenshot()
-        print("PAD_DONE", expoGo ? "expo" : "release")
+        print("FIELD_HIDDEN",hidden)
+        XCTAssertTrue(hidden.isEmpty,"Hidden fields \(hidden)")
+        print("FIELDS_DONE",expoGo ? "expo" : "release")
     }
 }
