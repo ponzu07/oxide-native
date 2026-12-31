@@ -51,22 +51,19 @@ final class SmokeTests: XCTestCase {
         find("Note 000314159")
         attachScreenshot()
         print("RETRY_PAUSED", mode)
-        // ホーム操作だけではテスト対象が前面に残る場合がある。設定を開き、両方の状態を確認する。
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 40))
-        let paused = Date().addingTimeInterval(30)
-        while app.state == .runningForeground && Date() < paused { Thread.sleep(forTimeInterval: 0.25) }
-        let state = app.state
-        print("RETRY_BACKGROUND", mode, state.rawValue, settings.state.rawValue)
-        XCTAssertTrue(state == .runningBackground || state == .runningBackgroundSuspended, app.debugDescription)
-        XCTAssertEqual(settings.state, .runningForeground)
+        XCTAssertTrue(settings.cells.firstMatch.waitForExistence(timeout: 20), settings.debugDescription)
+        // Expo Goで両方が前面と判定されることがある。設定画面を記録し、保存時に届いた状態を確認する。
+        attachScreenshot()
+        print("RETRY_BACKGROUND", mode, app.state.rawValue, settings.state.rawValue)
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
-        find("Saved on return", timeout: 20)
+        let observed = find("active > background > active", timeout: 20)
         find("Note 000314159")
         attachScreenshot()
-        print("RETRY_RECOVERED", mode)
+        print("RETRY_RECOVERED", mode, observed.label)
         app.terminate()
         try launch()
         find("Restored from SQLite", timeout: 100)
