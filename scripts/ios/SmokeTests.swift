@@ -71,7 +71,13 @@ final class SmokeTests: XCTestCase {
                 XCTAssertTrue(focused.waitForExistence(timeout: 10), app.debugDescription)
             }
         }
+        func sequence(_ state: String) {
+            Thread.sleep(forTimeInterval: 0.45)
+            let label = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Sequence'")).firstMatch
+            if label.exists { print("TRACE_PASTE", state, label.label) }
+        }
         func check(_ step: String, _ text: String, _ field: XCUIElement) {
+            sequence(step)
             print("CHECK_LIMIT", step, field.value as? String ?? "<empty>")
             expectValue(text, in: field)
             print("LIMIT_VALUE", step, text, text.utf16.count)
@@ -86,13 +92,26 @@ final class SmokeTests: XCTestCase {
         attachScreenshot()
         copyText(startingWith: "東京📚本店")
         print("COPIED_LIMIT")
-        aim(first)
-        first.tap()
-        let paste = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label IN %@", ["Paste", "ペースト"])).firstMatch
-        if !paste.waitForExistence(timeout: 5) { first.press(forDuration: 1) }
-        XCTAssertTrue(paste.waitForExistence(timeout: 10), app.debugDescription)
-        paste.tap()
+        func insert() {
+            aim(first)
+            first.tap()
+            let paste = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label IN %@", ["Paste", "ペースト"])).firstMatch
+            if !paste.waitForExistence(timeout: 5) { first.press(forDuration: 1) }
+            XCTAssertTrue(paste.waitForExistence(timeout: 10), app.debugDescription)
+            paste.tap()
+        }
+        insert()
+        check("raw","東京📚本店A",first)
+        first.typeText("1")
+        sequence("before")
+        print("RAW_PASTE",first.value as? String ?? "<empty>")
+        attachScreenshot()
+        action("Clear name")
+        if !first.isHittable { app.swipeDown() }
+        Thread.sleep(forTimeInterval: 0.6)
+        sequence("clear")
+        insert()
         check("paste", "東京📚本店A", first)
         first.typeText("12")
         check("full", "東京📚本店A1", first)

@@ -7,6 +7,7 @@ struct State {
     number: String,
     memo: String,
     locked: bool,
+    events: String,
 }
 
 #[derive(Clone)]
@@ -14,12 +15,17 @@ enum Msg {
     Name(String),
     Number(String),
     Memo(String),
+    Events(String),
     Toggle,
     Replace(&'static str),
 }
 
 fn update(state: &mut State, msg: Msg) -> Update {
     match msg {
+        Msg::Events(value) => {
+            state.events = value;
+            return Update::Render;
+        }
         Msg::Name(value) => state.name = value,
         Msg::Number(value) => state.number = value,
         Msg::Memo(value) => state.memo = value,
@@ -44,6 +50,7 @@ fn view(state: &State) -> View<Msg> {
     scroll([
         text("Membership").size(24.).bold(),
         text("東京📚本店A🙂終").selectable(),
+        text(format!("Sequence {}", state.events)).size(10.).single_line(Ellipsis::Start),
         input(&state.name, "Name", Msg::Name)
             .max_length(if state.locked { 4 } else { 8 })
             .accessibility_label("Name")
@@ -64,6 +71,7 @@ fn view(state: &State) -> View<Msg> {
     .stretch()
     .gap(12.)
     .padding(24.)
+    .on_message(|s| Some(Msg::Events(s.to_owned())))
 }
 
 oxide_native::app!(State, update, view);
