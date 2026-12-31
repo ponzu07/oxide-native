@@ -247,6 +247,35 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
   let moving;
   let restoring;
 
+  // Fabricから現在の画面上の位置を取得する。表示前や取り外した欄では移動しない。
+  function bounds(item) {
+    let box;
+    fabric.measure(item.node, (_x, _y, _width, height, _left, top) => {
+      if (height > 0 && Number.isFinite(top + height)) box = {top, height, bottom: top + height};
+    });
+    return box;
+  }
+
+  function revealField() {
+    const field = focused;
+    if (!ios || !field || !fabric.measure) return;
+    let list = field.parent;
+    while (list && list.kind !== 6) list = list.parent;
+    if (!list) return;
+    afterFrame(0, () => {
+      if (focused !== field || tree.inputs.get(field.id) !== field) return;
+      const box = bounds(field);
+      const area = bounds(list);
+      if (!box || !area || (box.top >= area.top && box.bottom <= area.bottom)) return;
+      if (box.top <= area.top && box.bottom >= area.bottom) return;
+      const content = bounds(list.children[0]);
+      if (!content || content.height <= area.height) return;
+      const start = box.top < area.top ? box.top : box.bottom - area.height;
+      const y = Math.max(0, Math.min(start - content.top, content.height - area.height));
+      fabric.dispatchCommand(list.node, 'scrollTo', [0, y, false]);
+    });
+  }
+
   function reportFocus() {
     if (reported === focused) return;
     const previous = reported;
@@ -293,6 +322,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       if (type === 'topFocus') {
         focused = target;
         moving = undefined;
+        revealField();
         if (restoring && restoring.field !== target) return;
         restoring = undefined;
         reportFocus();
@@ -984,6 +1014,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     root.props = {...root.props, maxHeight: height};
     root.node = fabric.cloneNodeWithNewProps(root.node, {maxHeight});
     fabric.completeRoot(rootTag, [root.node]);
+    if (height) revealField();
   }
   // 開発中の差し替えでは同じ入力欄を引き継ぐ。描画が中断したら元の欄と操作先に戻す。
   function refresh(replace) {

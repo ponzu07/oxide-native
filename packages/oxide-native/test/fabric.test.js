@@ -2225,3 +2225,78 @@ test('Androidでキーボードと入力先を同時に変更したら、新し�
   assert.notEqual(name.tag, other.tag);
   assert.deepEqual(commands, [[phone, 'focus', []]]);
 });
+
+function longForm() {
+  const app = sample('ios');
+  app.render([
+    1, 6, 1, 0, 16, 16, 5, 2,
+    45, 2, 0, 0, 16, 0, ...string('名前'),
+    1, 3, 0, 8, 16, 1,
+    5, 4, 0, 0, 16, 0, ...string('住所'),
+  ]);
+  const list = app.frames[0].children[0];
+  const content = list.children[0];
+  const first = content.children[0];
+  const last = content.children[1].children[0];
+  const geometry = {offset: 0, height: 240, top: 70, last: 320};
+  app.fabric.measure = (node, complete) => {
+    const {offset, height, top} = geometry;
+    const origin = top - offset;
+    const bounds = node.tag === list.tag ? [top, height] : node.tag === content.tag ? [origin, 600]
+      : node.tag === first.tag ? [origin + 16, 44] : [origin + geometry.last, 46];
+    complete(0, 0, 250, bounds[1], 10, bounds[0]);
+  };
+  return {...app, geometry, list, first, last};
+}
+
+test('iOSで画面外の次の欄に進んだら、末尾まで表示して上の欄にも戻れる', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {fabric, commands, first, last, list, geometry} = longForm();
+  fabric.emit(first.handle, 'topFocus', {});
+  t.mock.timers.tick(500);
+  assert.deepEqual(commands, []);
+  fabric.emit(first.handle, 'topSubmitEditing', {text: '', eventCount: 0});
+  assert.equal(commands[0][0].tag, last.tag);
+  fabric.emit(last.handle, 'topFocus', {});
+  t.mock.timers.tick(500);
+  assert.deepEqual(commands.slice(1), [[list, 'scrollTo', [0, 126, false]]]);
+  geometry.offset = 126;
+  fabric.emit(first.handle, 'topFocus', {});
+  t.mock.timers.tick(500);
+  assert.deepEqual(commands[2], [list, 'scrollTo', [0, 16, false]]);
+});
+
+test('iOSでキーボードが高くなり、編集中の欄が隠れた分だけスクロールする', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {fabric, commands, fitKeyboard, last, list, geometry} = longForm();
+  geometry.height = 390;
+  geometry.offset = 44;
+  fabric.emit(last.handle, 'topFocus', {});
+  t.mock.timers.tick(500);
+  assert.deepEqual(commands, []);
+  geometry.height = 280;
+  fitKeyboard(350);
+  t.mock.timers.tick(500);
+  assert.deepEqual(commands, [[list, 'scrollTo', [0, 86, false]]]);
+  geometry.offset = 86;
+  fabric.emit(last.handle, 'topChange', {text:'東京', eventCount:1});
+  fitKeyboard(350);
+  fitKeyboard(null);
+  t.mock.timers.tick(500);
+  assert.equal(commands.length, 1);
+});
+
+test('iOSで選択を外した欄や、別画面に移った後は一覧を動かさない', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {fabric, render, commands, first, last} = longForm();
+  fabric.emit(last.handle, 'topFocus', {});
+  fabric.emit(last.handle, 'topBlur', {});
+  t.mock.timers.tick(500);
+  fabric.emit(last.handle, 'topFocus', {});
+  fabric.emit(first.handle, 'topFocus', {});
+  t.mock.timers.tick(500);
+  fabric.emit(last.handle, 'topFocus', {});
+  render([1, 3, 1, 0, 0, 16, ...string('次の画面')]);
+  t.mock.timers.tick(500);
+  assert.deepEqual(commands, []);
+});

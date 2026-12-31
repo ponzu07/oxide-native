@@ -69,7 +69,7 @@ final class SmokeTests: XCTestCase {
         first.tap()
         if !focused(names[0]).waitForExistence(timeout: 5) { first.tap() }
         let keyboard = app.keyboards.firstMatch
-        let scroller = app.scrollViews.firstMatch
+        let bar = app.statusBars.firstMatch
         var hidden: [String] = []
         for (i, name) in (names + [names[0]]).enumerated() {
             let field = focused(name)
@@ -77,11 +77,15 @@ final class SmokeTests: XCTestCase {
             XCTAssertTrue(keyboard.waitForExistence(timeout: 6),app.debugDescription)
             Thread.sleep(forTimeInterval: 0.8)
             let rect = field.frame
-            let area = scroller.exists ? scroller.frame : app.frame
-            let bottom = min(keyboard.frame.minY, area.maxY)
-            let visible = rect.height > 0 && rect.minY >= area.minY - 1 && rect.maxY <= bottom + 1 && field.isHittable
+            let safeTop = bar.exists ? bar.frame.maxY : app.frame.minY
+            let upper = keyboard.frame.minY
+            let accessory = app.scrollViews.allElementsBoundByIndex.map { $0.frame }.filter {
+                $0.height > 0 && $0.height <= 100 && abs($0.maxY - upper) < 1
+            }
+            let bottom = accessory.map { $0.minY }.min() ?? upper
+            let visible = rect.height > 0 && rect.minY >= safeTop - 1 && rect.maxY <= bottom + 1 && field.isHittable
             if !visible { hidden.append(name) }
-            print("FIELD_RECT", i,name,rect.minY,rect.maxY,area.minY,bottom,keyboard.frame.height,visible)
+            print("FIELD_RECT", i,name,rect.minY,rect.maxY,safeTop,bottom,keyboard.frame.height,visible)
             attachScreenshot()
             if i == names.count {
                 expectValue("000",in:field)
