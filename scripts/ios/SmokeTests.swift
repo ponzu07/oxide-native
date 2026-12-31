@@ -51,11 +51,18 @@ final class SmokeTests: XCTestCase {
         find("Note 000314159")
         attachScreenshot()
         print("RETRY_PAUSED", mode)
-        XCUIDevice.shared.press(.home)
-        let paused = Date().addingTimeInterval(25)
-        while app.state == .runningForeground && Date() < paused { Thread.sleep(forTimeInterval: 0.2) }
-        XCTAssertTrue(app.state == .runningBackground || app.state == .runningBackgroundSuspended)
+        // ホーム操作だけではテスト対象が前面に残る場合がある。設定を開き、両方の状態を確認する。
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 40))
+        let paused = Date().addingTimeInterval(30)
+        while app.state == .runningForeground && Date() < paused { Thread.sleep(forTimeInterval: 0.25) }
+        let state = app.state
+        print("RETRY_BACKGROUND", mode, state.rawValue, settings.state.rawValue)
+        XCTAssertTrue(state == .runningBackground || state == .runningBackgroundSuspended, app.debugDescription)
+        XCTAssertEqual(settings.state, .runningForeground)
         app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
         find("Saved on return", timeout: 20)
         find("Note 000314159")
         attachScreenshot()
