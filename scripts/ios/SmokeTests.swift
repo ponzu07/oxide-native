@@ -118,8 +118,16 @@ final class SmokeTests: XCTestCase {
         first.typeText("12345")
         check("longer", "東京📚1234", first)
         print("LIMIT_ENABLED", number.isEnabled, number.isHittable)
-        aim(number, "Number")
-        number.typeText("00012345")
+        number.tap()
+        let keys = app.keyboards.keys
+        let active = app.textViews.matching(NSPredicate(format:"hasKeyboardFocus == 1")).firstMatch
+        print("LIMIT_NUMBER_ACTIVE",active.exists ? active.label : "?")
+        for digit in ["0","0","0","1","2","3","4","5"] {
+            let key = keys[digit].firstMatch
+            XCTAssertTrue(key.waitForExistence(timeout: 8), app.debugDescription)
+            key.tap()
+        }
+        expectValue("東京📚1234", in:first)
         check("zeros", "000123", number)
         action("Lock number")
         find("Edit number")
