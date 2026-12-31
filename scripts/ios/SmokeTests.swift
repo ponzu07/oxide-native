@@ -71,7 +71,7 @@ final class SmokeTests: XCTestCase {
         let keyboard = app.keyboards.firstMatch
         let bar = app.statusBars.firstMatch
         var hidden: [String] = []
-        for (i, name) in (names + [names[0]]).enumerated() {
+        func show(_ i: Int, _ name: String) -> XCUIElement {
             let field = focused(name)
             XCTAssertTrue(field.waitForExistence(timeout: 12), "Missing focused field \(name)\n\(app.debugDescription)")
             XCTAssertTrue(keyboard.waitForExistence(timeout: 6),app.debugDescription)
@@ -87,6 +87,10 @@ final class SmokeTests: XCTestCase {
             if !visible { hidden.append(name) }
             print("FIELD_RECT", i,name,rect.minY,rect.maxY,safeTop,bottom,keyboard.frame.height,visible)
             attachScreenshot()
+            return field
+        }
+        for (i, name) in (names + [names[0]]).enumerated() {
+            let field = show(i,name)
             if i == names.count {
                 expectValue("000",in:field)
             } else {
@@ -94,6 +98,16 @@ final class SmokeTests: XCTestCase {
                 app.typeText(value)
                 expectValue(value,in:field)
                 print("FIELD_VALUE",name,value)
+                if name == "Memo" {
+                    XCUIDevice.shared.orientation = .landscapeRight
+                    let wide = show(11,name)
+                    expectValue(value,in:wide)
+                    app.typeText("3")
+                    expectValue(value+"3",in:wide)
+                    XCUIDevice.shared.orientation = .portrait
+                    expectValue(value+"3",in:show(12,name))
+                    print("FIELD_ROTATE",name,value+"3")
+                }
                 app.typeText("\n")
             }
         }

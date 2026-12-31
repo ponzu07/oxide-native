@@ -51,6 +51,14 @@ jobs:
           nice -n 10 bash scripts/test-ios.sh todo expo-go || result=$?
           if test -d target/ios/todo-preview; then mv target/ios/todo-preview target/ios/spacing/expo; fi
           exit "$result"
+      - name: Build and test todo for release
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        timeout-minutes: 40
+        run: |
+          result=0
+          nice -n 10 bash scripts/test-ios.sh todo release || result=$?
+          if test -d target/ios/todo-preview; then mv target/ios/todo-preview target/ios/spacing/release; fi
+          exit "$result"
       - name: Save iPhone screenshots
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

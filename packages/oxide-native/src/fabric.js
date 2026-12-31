@@ -24,6 +24,7 @@ const SINGLE_BUTTON = 68;
 const NAMED_TEXT = 69;
 const KEYBOARD_STEP = 7680;
 const keyboards = [null, 'number-pad', 'decimal-pad', 'phone-pad', 'email-address', 'url'];
+const pads = new Set(['number-pad', 'decimal-pad', 'phone-pad']);
 const LIMITED_INPUT = 3840;
 const AUTO_FOCUS = 1920;
 const FOCUS_INPUT = 960;
@@ -227,7 +228,11 @@ function readHeader(input) {
       ((watchFocus || autoFocus) && (disabled || !isInput(kind)))) throw new Error('Unknown oxide-native view');
   const id = input.number();
   const style = readStyle(input, extended, split);
-  if (id === 1 && (style.layout.flex || kind === 6)) style.layout.alignSelf = 'stretch';
+  if (id === 1) {
+    // 中央に寄せた列では子を伸ばしても、入力欄の幅が短い入力例に縮む。
+    const wideColumn = (kind === 1 || kind === KEYED_COLUMN) && style.align === 2;
+    if (style.layout.flex || kind === 6 || wideColumn) style.layout.alignSelf = 'stretch';
+  }
   return {kind, id, action, inline, advance, disabled, extended, style, watchFocus, autoFocus, limited, keyboardType: keyboards[keyboard]};
 }
 
@@ -246,6 +251,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
   let reported;
   let moving;
   let restoring;
+  let paste;
 
   // Fabricから現在の画面上の位置を取得する。表示前や取り外した欄では移動しない。
   function bounds(item) {
@@ -291,6 +297,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
 
   function onEvent(target, type, event) {
     if (type === 'topTouchStart') {
+      paste = undefined;
       moving = undefined;
       if (restoring) {
         restoring = undefined;
@@ -319,6 +326,29 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         return;
       }
       if (!target.props.editable) return;
+      if (ios && type === 'topSelectionChange') {
+        if (paste?.field !== target) return;
+        const {start, end, seen} = paste;
+        const position = event.selection?.start;
+        if (target.limit && target === focused && target.eventCount === event.eventCount &&
+            event.text === target.value && position === event.selection?.end) {
+          if (!seen && position === end) {
+            paste.seen = true;
+            return;
+          }
+          // 上限で切れた貼り付けの直後に、iOSが挿入前の位置を再通知することがある。
+          if (seen && position === start) {
+            fabric.dispatchCommand(target.node, 'setTextAndSelection', [event.eventCount, null, end, end]);
+          }
+        }
+        paste = undefined;
+        return;
+      }
+      if (ios && type === 'topKeyPress') {
+        target.keyAt = event.eventCount;
+        paste = undefined;
+        return;
+      }
       if (type === 'topFocus') {
         focused = target;
         moving = undefined;
@@ -330,6 +360,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       }
       if (type === 'topBlur') {
         if (target !== focused) return;
+        paste = undefined;
         focused = undefined;
         if (moving) {
           // 並べ替え中に一時的に入力先が外れても、同じ欄に戻れば通知しない。
@@ -357,6 +388,17 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       if (typeof event.text !== 'string' || event.eventCount < target.eventCount) return;
       const next = target.next;
       if (event.eventCount > target.eventCount) {
+        paste = undefined;
+        if (ios && target.limit && !submit && target === focused && target.keyAt !== target.eventCount) {
+          const end = event.selection?.end;
+          const start = end - (event.text.length - target.value.length);
+          if (start >= 0 && start < end && end <= event.text.length && end === event.selection?.start &&
+              target.value.slice(0, start) === event.text.slice(0, start) &&
+              target.value.slice(start) === event.text.slice(end)) {
+            const turn = paste = {field: target, start, end, seen: false};
+            afterFrame(0, () => { if (paste === turn) paste = undefined; });
+          }
+        }
         target.eventCount = event.eventCount;
         if (!submit || event.text !== target.value) {
           target.value = event.text;
@@ -688,6 +730,13 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       return item;
     }
 
+    function resetKeyboard(old, props) {
+      // Androidは切り替え前の小数点やメールの設定が残る。
+      if (!ios) return old.keyboardType !== props.keyboardType;
+      // iPhoneの数字キー上のボタンは初回の「次へ」や「完了」のまま残る。
+      return old.returnKeyType !== props.returnKeyType && pads.has(old.keyboardType) && pads.has(props.keyboardType);
+    }
+
     function attachFields() {
       // 行ごとに1欄だけのフォームでも、行の削除を入力先の変更と取り違えない。
       if (tree?.inputs.size) matchFields(tree.inputs.values(), inputs.values());
@@ -712,14 +761,13 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         // 表示時は端末に任せ、既存の欄へ切り替えるときは画面を更新してから選ぶ。
         const select = autoFocus && !requested &&
           (!previous?.autoFocus || (!kept && previous === focused));
-        // Androidはキーボードを変えても小数点やメールの設定が残るため、その欄だけ作り直す。
-        const resetKeyboard = !ios && kept && kept.props.keyboardType !== props.keyboardType;
-        if (resetKeyboard) kept = undefined;
+        const replace = kept && resetKeyboard(kept.props, props);
+        if (replace) kept = undefined;
         if (select && !kept) props.autoFocus = true;
         const field = create(parent, name, props, kind, undefined, kept, value);
         if (select) requested = field;
-        if (resetKeyboard && previous === focused) refocus = field;
-        if (resetKeyboard && previous === reported) reported = field;
+        if (replace && previous === focused) refocus = field;
+        if (replace && previous === reported) reported = field;
         field.autoFocus = autoFocus;
         field.id = id;
         field.next = undefined;
