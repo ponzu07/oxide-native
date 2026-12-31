@@ -148,13 +148,14 @@ final class SmokeTests: XCTestCase {
             XCTAssertEqual(title.value as? String, "2028")
             XCTAssertTrue(app.textViews.matching(saved).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
             find("Read").tap()
-            let alert = app.alerts.firstMatch
             func choose(_ label: String) {
                 find("Clear note").tap()
+                let alert = app.alerts["Clear this note?"]
                 XCTAssertTrue(alert.waitForExistence(timeout: 10), app.debugDescription)
-                alert.buttons[label].tap()
-                let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == 0"), object: alert)
-                wait(for: [closed], timeout: 10)
+                let choice = alert.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+                XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
+                choice.tap()
+                XCTAssertTrue(alert.wait(for: \.exists, toEqual: false, timeout: 10), app.debugDescription)
             }
             choose("Cancel")
             find("2028")
