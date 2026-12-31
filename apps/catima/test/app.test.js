@@ -589,7 +589,10 @@ test('写真を一時表示し、保存失敗後の再試行と再起動の後�
   const uri = app.image.uri;
   assert.equal(db.value, undefined);
   app.tap('閉じる');
+  assert.equal(app.preview.accessibilityLabel, '裏面のプレビュー');
+  assert.equal(app.preview.source[0].uri, uri);
   app.tap('編集に戻る');
+  assert.equal(app.preview, undefined);
   db.full = true;
   app.tap('保存');
   assert.equal(app.state().page, 'Editor');
@@ -674,6 +677,71 @@ test('再取り込みで消失した写真だけを復旧でき、確認前の�
   assert.equal(app.state().page, 'Home');
   assert.equal(db.value, first);
   assert.deepEqual(db.images, photo.images);
+});
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で編集中の面だけを読み込み、拡大と切り替えで写真を取り違えない', async () => {
+    const front = makePhoto('FRONT');
+    const back = makePhoto('BACK');
+    const wallet = fixture();
+    wallet.cards[0].photos = {front: front.key, back: back.key};
+    const reads = [];
+    const images = {get(key) {
+      reads.push(key);
+      return front.images.get(key) ?? back.images.get(key);
+    }};
+    const db = {value: JSON.stringify(wallet), images};
+    const app = await boot(db, undefined, {}, platform);
+    app.tap('★ こもれび書店');
+    app.tap('編集');
+    assert.deepEqual(reads, []);
+    app.tap('写真・アイコン');
+    const preview = app.preview;
+    assert.deepEqual(reads, [front.key]);
+    assert.equal(preview.accessibilityLabel, '表面のプレビュー');
+    assert.equal(preview.accessibilityRole, 'image');
+    assert.equal(app.image, undefined);
+    app.tap('表面を表示');
+    assert.equal(app.image.uri, preview.source[0].uri);
+    assert.equal(app.preview, undefined);
+    app.tap('閉じる');
+    assert.deepEqual(reads, [front.key]);
+    app.tap('裏面');
+    assert.deepEqual(reads, [front.key, back.key]);
+    assert.equal(app.preview.accessibilityLabel, '裏面のプレビュー');
+    assert.notEqual(app.preview.source[0].uri, preview.source[0].uri);
+    app.tap('アイコン');
+    assert.equal(app.preview, undefined);
+    app.tap('表面');
+    assert.equal(app.preview.source[0].uri, preview.source[0].uri);
+    assert.deepEqual(reads, [front.key, back.key, front.key]);
+    app.tap('この写真を外す');
+    assert.equal(app.preview, undefined);
+    assert.deepEqual(JSON.parse(db.value).cards[0].photos, wallet.cards[0].photos);
+  });
+}
+
+test('写真が見つからなくても、別の面の確認と写真の付け直しができる', async () => {
+  const photo = makePhoto('FRONT');
+  const wallet = fixture();
+  wallet.cards[0].photos = {front: photo.key};
+  const db = {value: JSON.stringify(wallet), images: new Map()};
+  const app = await boot(db, async () => photo);
+  app.tap('★ こもれび書店');
+  app.tap('編集');
+  app.tap('写真・アイコン');
+  assert.equal(app.preview, undefined);
+  app.tap('表面を表示');
+  assert.ok(app.labels().includes('写真を読み込めませんでした。'));
+  app.tap('裏面');
+  assert.equal(app.preview, undefined);
+  app.tap('表面');
+  app.tap('写真を選ぶ');
+  await tick();
+  assert.equal(app.state().page, 'PhotoDraft');
+  const uri = app.image.uri;
+  app.tap('閉じる');
+  assert.equal(app.preview.source[0].uri, uri);
 });
 
 test('同じ写真を選び直すと、カード内容も最終使用日時も同じまま消失した画像を復旧できる', async t => {

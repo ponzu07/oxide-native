@@ -629,8 +629,11 @@ impl Theme {
             row(Side::ALL.map(|side| self.chip(side.title(), Msg::Side(side), side == s.side)))
                 .gap(6.),
         ];
-        let attached = s.draft.photos.contains_key(&s.side);
-        if attached {
+        let attached = s.draft.photos.get(&s.side);
+        if let Some(key) = attached {
+            rows.push(col([
+                image(key, 192, 112).accessibility_label(format!("{}のプレビュー", s.side.title()))
+            ]));
             rows.push(self.primary(
                 format!("{}を表示", s.side.title()),
                 Msg::Show(Page::PhotoDraft),
@@ -645,7 +648,7 @@ impl Theme {
             ])
             .gap(8.),
         );
-        if attached {
+        if attached.is_some() {
             rows.push(self.action("この写真からコードを読み取る", Msg::Request("scanPhoto")));
             rows.push(self.action("この写真を外す", Msg::Detach));
         }

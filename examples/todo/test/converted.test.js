@@ -147,7 +147,7 @@ for (const platform of ['android', 'ios']) {
   });
 }
 
-function registeredScreen(t, appearance, dimensions, keyboard, platform = 'android') {
+function registeredScreen(t, appearance, dimensions, keyboard, platform = 'android', uiManager) {
   const ui = screen(platform);
   const styles = [];
   let launch;
@@ -163,6 +163,7 @@ function registeredScreen(t, appearance, dimensions, keyboard, platform = 'andro
     delete globalThis.nativeFabricUIManager;
   });
   require.cache[rn] = {loaded: true, exports: {
+    UIManager: uiManager,
     Keyboard: keyboard,
     Appearance: appearance,
     Dimensions: dimensions,
@@ -190,6 +191,39 @@ function registeredScreen(t, appearance, dimensions, keyboard, platform = 'andro
   globalThis.nativeFabricUIManager = ui.fabric;
   const {register} = require('oxide-native');
   return {ui, styles, register, launch: args => launch(args), stateListener: () => notify, backListener: () => back};
+}
+
+for (const [platform, available, useInsets] of [
+  ['android', true, true],
+  ['android', false, false],
+  ['ios', true, false],
+]) {
+  test(platform + 'でセーフエリアを選び、回転後も維持する(追加の部品' + (available ? 'あり' : 'なし') + ')', async t => {
+    let resize;
+    const requests = [];
+    const {ui, register, launch} = registeredScreen(t, undefined, {
+      get: () => ({width: 411, height: 786}),
+      addEventListener(_, fn) { resize = fn; return {remove() {}}; },
+    }, undefined, platform, {
+      hasViewManagerConfig(name) { requests.push(name); return available; },
+    });
+    register(await import('../generated/app.mjs?insets-' + platform + '-' + available), undefined, {images: {empty: 42}});
+    launch({rootTag: 1});
+    function checkInsets() {
+      const {name, props} = ui.root();
+      assert.equal(name, useInsets ? 'RNCSafeAreaView' : 'RCTSafeAreaView');
+      assert.equal(props.mode, useInsets ? 'padding' : undefined);
+      assert.deepEqual(props.edges, useInsets
+        ? {top: 'additive', bottom: 'additive', left: 'additive', right: 'additive'}
+        : undefined);
+    }
+    checkInsets();
+    ui.type('図書館');
+    resize({window: {width: 811, height: 359}});
+    checkInsets();
+    assert.equal(ui.field(), '図書館');
+    assert.deepEqual(requests, platform === 'android' ? ['RNCSafeAreaView'] : []);
+  });
 }
 
 test('大きな文字と狭い画面に合わせて操作を下に移し、入力中の文字と絞り込みを保つ', async t => {

@@ -38,10 +38,19 @@ function createController(
   let typing = false;
   let picture;
   let key;
+  let preview;
   const pending = new Map();
 
   function readImage(key) {
     return pending.get(key) ?? storage.readImage(key);
+  }
+
+  // 小さい表示と拡大表示で、選んだ面の写真だけを共有する。
+  function draftPhoto(digest) {
+    if (!digest || preview?.digest !== digest) {
+      preview = {digest, source: photoSource(readImage(digest))};
+    }
+    return preview.source;
   }
 
   // 文字入力は検索と下書きだけを変更する。次の操作の直前にまとめて取り出す。
@@ -146,6 +155,8 @@ function createController(
     }
     if (state?.page !== next.page || state?.options !== next.options) dismiss();
     state = next;
+    if ((state.page !== 'Photos' && state.page !== 'PhotoDraft') ||
+        preview?.digest !== state.draft.photos?.[state.side]) preview = undefined;
     if (pending.size) {
       const used = photoKeys([state.draft, ...(state.incoming?.cards ?? [])]);
       for (const key of pending.keys()) if (!used.has(key)) pending.delete(key);
@@ -190,7 +201,8 @@ function createController(
       const digest = card.photos?.[state.side];
       if (!digest || key !== digest) {
         try {
-          picture = {...photoSource(readImage(digest)), photo: true};
+          const source = draft ? draftPhoto(digest) : photoSource(readImage(digest));
+          picture = {...source, photo: true};
           key = digest;
         } catch {
           load({...state, page: draft ? 'Photos' : 'Detail', notice: '写真を読み込めませんでした。'});
@@ -245,6 +257,15 @@ function createController(
 
   return {
     start,
+    preview(name) {
+      if (closed || state.page !== 'Photos' || name !== state.draft.photos?.[state.side]) return;
+      try {
+        return draftPhoto(name);
+      } catch {
+        // 元の写真が消えていても、別の写真への差し替えと削除はできる。
+        return undefined;
+      }
+    },
     offer(response) {
       if (!response || closed || locked) return;
       if (busy || state.incoming || state.page === 'Candidates') {
@@ -307,6 +328,7 @@ function createController(
         // 画面を作り直すときは、写真の選択や読み取りをもう一度実行しない。
         return {source, state: {...state, effect: '', reply: null}, images: new Map(pending)};
       } finally {
+        preview = undefined;
         pending.clear();
         storage.close?.();
       }

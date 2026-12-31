@@ -72,6 +72,7 @@ scheme.test_action.should_use_launch_scheme_args_env = false
 scheme.test_action.environment_variables = Xcodeproj::XCScheme::EnvironmentVariables.new([
   {key: 'OXIDE_BUNDLE_ID', value: bundle},
   {key: 'OXIDE_EXAMPLE', value: example},
+  {key: 'OXIDE_TEST_RUN', value: File.basename(work)},
   {key: 'OXIDE_IOS_SCREENSHOTS', value: ENV.fetch('OXIDE_IOS_SCREENSHOTS', '1')},
   {key: 'OXIDE_TEST_CSV', value: ENV.fetch('OXIDE_TEST_CSV', '')},
   {key: 'OXIDE_RETRY_CSV', value: ENV.fetch('OXIDE_RETRY_CSV', '')},
@@ -92,13 +93,23 @@ set_appearance() {
   xcrun simctl ui "$udid" appearance "$1"
 }
 
+# 配色切り替え中にXCTestが画面を連続取得するのを避ける。
+confirm_appearance() {
+  local runner
+  set_appearance "$1" || return $?
+  runner=$(xcrun simctl get_app_container "$udid" dev.oxidenative.SmokeTests.xctrunner data) || return $?
+  [[ -n $runner && -d $runner/tmp ]] || return 1
+  (set -C; : > "$runner/tmp/${work##*/}-$1")
+}
+
 follow_appearance() {
   local line rc=0
   while IFS= read -r line; do
     printf '%s\n' "$line"
     case "$line" in
-      'OXIDE_APPEARANCE dark') set_appearance dark || rc=$? ;;
-      'OXIDE_APPEARANCE light') set_appearance light || rc=$? ;;
+      'OXIDE_APPEARANCE dark'|'OXIDE_APPEARANCE light')
+        confirm_appearance "${line##* }" || rc=$?
+        ;;
     esac
   done
   return "$rc"

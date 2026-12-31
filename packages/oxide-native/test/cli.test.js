@@ -9,7 +9,7 @@ const {tmpdir} = require('node:os');
 const {join} = require('node:path');
 const {createInterface} = require('node:readline');
 const test = require('node:test');
-const {buildLibrary} = require('../scripts/cargo');
+const {buildLibrary, createBuilder} = require('../scripts/cargo');
 const {createWriter} = require('../scripts/convert');
 const {watchSources} = require('../scripts/watch');
 
@@ -136,6 +136,43 @@ test('起動元だけの終了要求でもExpoの停止を待ち、同じアプ�
     assert.equal(code, null);
     assert.equal(readFileSync(join(cwd, 'stopped'), 'utf8'), stop);
   }
+});
+
+test('復元したコードの修正待ちで終了したら作業用の出力を片付ける', {
+  timeout: 30000, skip: process.platform === 'win32',
+}, async t => {
+  const cwd = workspace(t);
+  const temporary = workspace(t);
+  const env = {...process.env, TMPDIR: temporary, CARGO_TARGET_DIR: join(cwd, 'target'), CI: 'false'};
+  const cli = require.resolve('../scripts/cli');
+  const entry = join(cwd, 'src/lib.rs');
+  mkdirSync(join(cwd, 'src'));
+  mkdirSync(join(cwd, 'node_modules/expo/bin'), {recursive: true});
+  writeFileSync(join(cwd, 'node_modules/expo/package.json'), '{"name":"expo"}');
+  writeFileSync(join(cwd, 'node_modules/expo/bin/cli'), 'throw Error("古い出力でExpoを起動しました");');
+  writeFileSync(join(cwd, 'Cargo.toml'),
+    '[package]\nname="restore"\nversion="0.1.0"\nedition="2024"\n[lib]\ncrate-type=["cdylib"]\n');
+  writeFileSync(entry, '#[unsafe(no_mangle)] pub extern "C" fn step() -> u32 { 1 }');
+  execFileSync(process.execPath, [cli, 'build'], {cwd, env, stdio: 'pipe'});
+  const output = join(cwd, 'generated/app.mjs');
+  const saved = readFileSync(output);
+  writeFileSync(entry, 'compile_error!("restore failed");');
+  fs.utimesSync(entry, 1000000000, 1000000000);
+  const child = spawn(process.execPath, [cli, 'start'], {cwd, env, signal: t.signal});
+  const done = once(child, 'close');
+  let errors = '';
+  child.stderr.on('data', data => { errors += data; });
+  const caches = () => fs.readdirSync(temporary).filter(name => name.startsWith('oxide-native-'));
+  for await (const line of createInterface({input: child.stdout})) {
+    if (line.startsWith('Waiting')) {
+      assert.equal(caches().length, 1);
+      assert.ok(child.kill('SIGTERM'));
+    }
+  }
+  assert.deepEqual(await done, [null, 'SIGTERM'], errors);
+  assert.match(errors, /restore failed/);
+  assert.deepEqual(caches(), []);
+  assert.deepEqual(readFileSync(output), saved);
 });
 
 test('初回のコンパイル失敗から復帰し、アプリのExpoを一度だけ起動する', {timeout: 30000}, async t => {
@@ -405,6 +442,68 @@ test('ワークスペースの設定とローカル依存先を監視し、エ�
     assert.equal(report.mock.callCount(), 1);
   } finally {
     watcher.close();
+  }
+});
+
+test('古い日時で戻した本体やローカル依存を反映し、再ビルド後も元の出力を残す', t => {
+  const dir = workspace(t);
+  const builder = createBuilder('wasm32-unknown-unknown', 'cdylib');
+  const entry = join(dir, 'src/lib.rs');
+  const source = join(dir, 'dep/src/lib.rs');
+  const value = join(dir, 'shared data/数字.inc');
+  const app = n => `#[unsafe(no_mangle)] pub extern "C" fn step()->u32 { ${n}+dep::OFFSET }`;
+  const dep = n => `pub const OFFSET:u32=${n}+include!("../../shared data/数字.inc");`;
+  mkdirSync(join(dir, 'src'));
+  mkdirSync(join(dir, 'dep/src'), {recursive: true});
+  mkdirSync(join(dir, 'shared data'));
+  writeFileSync(join(dir, 'Cargo.toml'),
+    '[package]\nname="numbers"\nversion="0.1.0"\nedition="2024"\n[lib]\ncrate-type=["cdylib"]\n' +
+    '[dependencies]\ndep={path="dep"}\n');
+  writeFileSync(join(dir, 'dep/Cargo.toml'), '[package]\nname="dep"\nversion="0.1.0"\nedition="2024"\n');
+  writeFileSync(entry, app(1));
+  writeFileSync(source, dep(20));
+  writeFileSync(value, '300');
+  const old = new Date('2003-01-01T00:00:00Z');
+  function restore(file, content) {
+    writeFileSync(file + '.tmp', content);
+    fs.utimesSync(file + '.tmp', old, old);
+    renameSync(file + '.tmp', file);
+  }
+  function build(expected) {
+    const wasm = builder.build(new Set());
+    const module = new WebAssembly.Module(readFileSync(wasm));
+    assert.equal(new WebAssembly.Instance(module).exports.step(), expected);
+    return wasm;
+  }
+  const cwd = process.cwd();
+  const saved = process.env.CARGO_TARGET_DIR;
+  try {
+    process.chdir(dir);
+    process.env.CARGO_TARGET_DIR = join(dir, 'original output');
+    const original = build(321);
+    const bytes = readFileSync(original);
+    assert.equal(build(321), original);
+    restore(entry, app(2));
+    const changed = build(322);
+    assert.notEqual(changed, original);
+    assert.equal(fs.statSync(entry).mtimeMs, old.getTime());
+    // アプリだけを再コンパイルしても、依存先が埋め込む値は古いままになり得る。
+    restore(value, '600');
+    writeFileSync(entry, app(3));
+    const updated = build(623);
+    assert.equal(build(623), updated);
+    if (changed !== updated) assert.ok(!fs.existsSync(changed));
+    builder.close();
+    assert.ok(!fs.existsSync(updated));
+    assert.deepEqual(readFileSync(original), bytes);
+    restore(source, dep(50));
+    build(653);
+    for (const file of [source, value]) assert.equal(fs.statSync(file).mtimeMs, old.getTime());
+  } finally {
+    builder.close();
+    process.chdir(cwd);
+    if (saved === undefined) delete process.env.CARGO_TARGET_DIR;
+    else process.env.CARGO_TARGET_DIR = saved;
   }
 });
 

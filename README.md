@@ -15,7 +15,7 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.14 init my-app
+npx oxide-native@0.2.15 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -50,6 +50,8 @@ containers/expo start ../my-app 192.168.1.20
 For the card form or notebook, append `--template form` or `--template notes` to the first command. You can combine either template with `--app-id`. Connect your phone and computer to the same trusted network and replace `192.168.1.20` with your computer's IPv4 address. Scan the QR code in Expo Go and edit `../my-app/src/lib.rs`. Press Ctrl+C to stop. Use the second command to start again.
 
 If port 8081 is busy, append `--port 8082` to the start command.
+
+After the first install, run `containers/expo doctor ../my-app` to check your Expo Go setup offline. It mounts the app read-only and skips the build.
 
 Run `containers/expo test ../my-app` to rebuild and test offline. To resume an interrupted install or set up the cache after moving the app, run `containers/expo install ../my-app`.
 
@@ -110,10 +112,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.14
+npm install --save-exact oxide-native@0.2.15
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.14
+cargo add oxide-native@=0.2.15
 cargo add serde --features derive
 ```
 
@@ -125,7 +127,11 @@ Run `npx oxide-native doctor` from the app directory to check Rust and npm versi
 
 If you see a version warning, update the Rust crate and npm package to the same version. A build can succeed even when an older renderer cannot display a new input field.
 
+Before a release, run `npx oxide-native doctor --platform android` or `npx oxide-native doctor --platform ios` to also check the Rust standard libraries and dependencies for the selected OS. Android checks arm64 and x86_64. iOS checks devices and the simulator matching your Node.js architecture.
+
 The CLI rebuilds when you save Rust code, `Cargo.toml` or files embedded with `include_str!` or `include_bytes!` in the app or its local dependencies. If the first build fails, `start` waits for you to fix the Rust code and launches Expo when the build succeeds. The npm package includes [TypeScript declarations for registration and storage](packages/oxide-native/src/index.d.ts).
+
+When a restored file has an older modification time, Cargo may reuse output built from a different version of that file. If the CLI detects this, it rebuilds in a temporary directory and leaves the file's timestamp unchanged.
 
 [Watch the label and font size change, then keep counting through a failed build (23s MP4)](docs/assets/embedded-files.mp4?raw=true)
 
@@ -145,6 +151,10 @@ Give each field a unique, stable label for screen readers and a separate hint fo
 
 You can also name a regular text input with `.accessibility_label("Start date")`. Use `.focus_next()` to move to the next input in view order. If there are no more inputs, editing ends. Use `.on_submit(Msg::Save)` on a field that submits the form.
 
+Use `search_input(&state.query, "Search", Msg::Query)` to filter as you type. It requests a Search key and keeps results visible on Android keyboards that support inline input. Add `.on_submit(Msg::Search)` to handle the key press.
+
+Call `.disabled(true)` to keep an input’s value visible and prevent editing. `.focus_next()` skips disabled fields.
+
 Use `text_area(&state.note, "Write a note", Msg::Note)` for multiline text. Each edit sends the entire string, including line breaks. Return inserts a newline unless you specify `.focus_next()` or `.on_submit(...)`.
 
 ### Display long text
@@ -157,6 +167,12 @@ col([
     text(&note.body).selectable(),
 ])
 ```
+
+Use `button(title, Msg::Open).max_lines(1)` to keep a button label on one line. Truncation preserves the accessibility label. Use `max_lines(0)` to remove the limit.
+
+Use `button(title, Msg::Open).single_line(Ellipsis::Middle)` to keep both the store name and the branch at the end. For a path, `text(path).single_line(Ellipsis::Start)` keeps the file name visible when space is tight.
+
+Use `button(title, Msg::Open).padding(12.).padding_vertical(4.)` for 12 units on each side and 4 above and below. `padding_horizontal` changes just the sides. `padding` sets all four edges.
 
 The full text stays in the view even when it spans more lines. Remove any private content before rendering.
 
@@ -398,7 +414,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.13 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.14 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

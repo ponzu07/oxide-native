@@ -35,6 +35,7 @@ function start(rootTag, previous) {
     },
     display.manager,
     Platform.OS,
+    name => controller.preview(name),
   );
   const controller = createController(engine, {
     storage: createStorage(openDatabaseSync, legacy),

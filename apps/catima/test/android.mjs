@@ -305,6 +305,22 @@ async function checkImageZip() {
     await press('PhotoQR');
     await press('編集');
     await press('写真・アイコン');
+    await find('表面のプレビュー');
+    await press('裏面');
+    await find('裏面の写真はありません。');
+    assert.ok(!screen().some(n => n['content-desc'] === '表面のプレビュー'));
+    await press('表面');
+    const preview = await find('表面のプレビュー');
+    const openPhoto = await find('表面を表示');
+    assert.ok(Math.abs(preview.x - openPhoto.x) <= 1, '写真が表示ボタンの中央からずれています');
+    let decoded = false;
+    for (let i = 0; i < 8 && !decoded; i++) {
+      await wait(400);
+      const codes = await decode(adb('exec-out', 'screencap', '-p'));
+      decoded = codes.some(c => c.text === number);
+    }
+    assert.ok(decoded, '表面のプレビューから元の番号を読み取れません');
+    console.log('編集画面で裏面から表面へ戻り、プレビューから元の番号を復元');
     await press('この写真からコードを読み取る');
     await find(format);
     await find('0001');

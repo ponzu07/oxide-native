@@ -254,10 +254,21 @@ final class SmokeTests: XCTestCase {
             focusField()
             field.typeText("1")
             expectValue("1", in: field)
+            let run = try XCTUnwrap(env["OXIDE_TEST_RUN"])
             for dark in [true, false] {
-                print("OXIDE_APPEARANCE", dark ? "dark" : "light")
+                let scheme = dark ? "dark" : "light"
+                let ready = FileManager.default.temporaryDirectory.appendingPathComponent("\(run)-\(scheme)")
+                print("OXIDE_APPEARANCE", scheme)
                 fflush(stdout)
                 let limit = Date().addingTimeInterval(60)
+                while !FileManager.default.fileExists(atPath: ready.path) {
+                    guard Date() < limit else {
+                        XCTFail("シミュレーターの配色変更が完了しません \(scheme)")
+                        return
+                    }
+                    Thread.sleep(forTimeInterval: 0.2)
+                }
+                print("OXIDE_APPLIED", scheme)
                 while !matchesScheme(dark: dark) {
                     guard Date() < limit else {
                         XCTFail("入力中の文字と背景に端末の配色が反映されません")

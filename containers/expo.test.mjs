@@ -70,6 +70,28 @@ linuxTest('作成したアプリのキャッシュを再利用し、指定した
   assert.ok(!other.includes(cache));
 });
 
+linuxTest('設定の確認では通信とアプリへの書き込みを止め、診断結果を返す', t => {
+  const {run, path, app} = fixture(t);
+  assert.deepEqual(run(['doctor', app], 1), []);
+  mkdirSync(join(path, 'node_modules/.bin'), {recursive: true});
+  for (const name of ['Cargo.toml', 'package.json']) writeFileSync(join(path, name), '');
+  assert.deepEqual(run(['doctor', app], 1), []);
+  writeFileSync(join(path, 'node_modules/.bin/oxide-native'), '#!/bin/sh\nprintf "%s\\n" "$@"\nexit 7\n', {mode: 0o755});
+  assert.deepEqual(run(['doctor', app, '--unknown'], 2), []);
+  const missing = run(['doctor', app], 1, {MISSING: '1'});
+  assert.deepEqual(missing.map(call => call[0]), ['image']);
+  const [, install] = run(['install', app]);
+  const [image, check] = run(['doctor', app]);
+  assert.deepEqual([image[0], check[0]], ['image', 'run']);
+  assert.ok(check.includes('--network=none') && !check.includes('-p'));
+  assert.ok(check.includes(path + ':/work/' + app + ':ro'));
+  assert.ok(!check.includes(path + ':/work/' + app));
+  assert.ok(check.includes(install.find(arg => arg.startsWith('oxide-cargo-'))));
+  const result = spawnSync('sh', check.slice(check.indexOf('sh') + 1), {cwd: path, encoding: 'utf8'});
+  assert.equal(result.status, 7, result.stderr);
+  assert.equal(result.stdout, 'doctor\n');
+});
+
 linuxTest('作成先にファイルがある場合と無効な引数ではPodmanを起動しない', t => {
   const {run, path, app} = fixture(t);
   mkdirSync(path);
