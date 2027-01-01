@@ -7,7 +7,7 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 Start in a new or empty directory with Node.js, npm and rustup installed.
 
 ```sh
-npx oxide-native@0.2.21 init my-app
+npx oxide-native@0.2.22 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -26,13 +26,17 @@ Use `.max_length(12)` to limit typing and pasting. Limits count UTF-16 code unit
 
 For single-line fields, use `.keyboard_type(KeyboardType::NumberPad)` to request a numeric keypad. Other layouts include `DecimalPad`, `PhonePad`, `EmailAddress` and `Url`. For URLs, iOS shows a web address keyboard and Android uses a text keyboard with autocorrection off. Use `Default` to restore the field’s usual layout. Check the value in your app, as keyboards and pasted text vary by device.
 
+Use `.test_id("card-number")` to find a control in UI tests even when its visible text or screen reader label changes. The [form template](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs) uses stable IDs for its inputs and buttons. Choose a unique ID within each screen and keep personal data out of it.
+
+In Rust tests, [`testing::find`](https://docs.rs/oxide-native/latest/oxide_native/testing/fn.find.html) looks up a control by ID. Run `npm test` in a new form project to check that the card number keeps its leading zeros through preview and editing.
+
 Call `.disabled(true)` to keep an input’s value visible and prevent editing. `.focus_next()` skips disabled fields.
 
 Use `.auto_focus(editing)` to start typing when a field appears with `editing` set to `true` or when it changes from `false` to `true`. Further renders leave the user's selection alone. If several editable fields request focus at once, the first one wins.
 
 Use `.on_focus_change(Msg::Focus)` to receive `true` when a field gains focus and `false` when it loses focus. To [check required fields on blur](https://github.com/ponzu07/oxide-native/blob/main/scripts/fixtures/focus.rs), keep the value from each edit. Removing or disabling the field can skip the blur event.
 
-For a card form that checks required fields as you move through them, use `npx oxide-native@0.2.21 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
+For a card form that checks required fields as you move through them, use `npx oxide-native@0.2.22 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
 
 Use `--template notes` for a [multiline editor](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.rs) that saves the title and body on the device with [Expo SQLite](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.js).
 
@@ -53,8 +57,8 @@ Use `text("30 pt").accessibility_label("30 points")` to set a spoken label. The 
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.21
-cargo add oxide-native@=0.2.21
+npm install --save-exact oxide-native@0.2.22
+cargo add oxide-native@=0.2.22
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.

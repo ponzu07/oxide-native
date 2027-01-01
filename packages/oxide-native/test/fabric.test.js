@@ -2435,3 +2435,66 @@ for (const platform of ['ios', 'android']) {
     assert.equal(nested.props.alignSelf, undefined);
   });
 }
+
+for (const platform of ['ios', 'android']) {
+  test(platform + 'で見出し、ボタン、入力欄と画像をテスト用IDで選び、表示と読み上げを保つ', () => {
+    const {render, frames, fabric, events} = sample(platform, null, () => ({uri: 'asset:mark'}));
+    const tag = name => [0, ...string(name)];
+    render([1, ...tag('form'), 6, 1, 0, 12, 16, 7, 4,
+      ...tag('title'), 61, 2, 0, 0, 20, ...string('登録'), 2, 0,
+      ...tag('number'), 7680 + 3840 + 7, 3, 0, 0, 16, 0, ...string('例'), ...string('会員番号'), 6,
+      ...tag('save'), 8, 4, 0, 0, 16, ...string('+'), ...string('保存'), -1, -1, 0,
+      ...tag('mark'), 64, 5, 0, 0, 16, 24, 24, ...string('logo'), ...string('印')]);
+    const scroll = frames[0].children[0];
+    const content = scroll.children[0];
+    const [title, number, button, image] = content.children;
+    assert.equal(scroll.props.testID, 'form');
+    assert.equal(content.props.testID, undefined);
+    assert.deepEqual(content.children.map(n => n.props.testID), ['title', 'number', 'save', 'mark']);
+    assert.equal(title.children[0].props.text, '登録');
+    assert.equal(title.props.accessibilityRole, 'header');
+    assert.equal(number.props.keyboardType, 'number-pad');
+    assert.equal(number.props.maxLength, 6);
+    assert.equal(number.props.accessibilityLabel, '会員番号');
+    assert.equal(button.props.accessibilityLabel, '保存');
+    assert.equal(button.children[0].props.testID, undefined);
+    assert.equal(image.props.accessibilityLabel, '印');
+    fabric.emit(number.handle, 'topChange', {eventCount: 1, text: '001'});
+    assert.deepEqual(events, [[3, 4, '001']]);
+  });
+
+  test(platform + 'でテスト用IDを追加、置換、削除しても入力先と文字を保つ', () => {
+    const {render, frames, commands, fabric} = sample(platform);
+    const draw = (id, value) => {
+      render([1, ...(id ? [0, ...string(id)] : []), 5, 1, 0, 0, 16, ...string(value), ...string('検索')]);
+      return frames.at(-1).children[0];
+    };
+    const before = draw('', '');
+    fabric.emit(before.handle, 'topFocus', {});
+    fabric.emit(before.handle, 'topChange', {eventCount: 1, text: '東京都'});
+    for (const id of ['shop', '支店📚', '']) {
+      const field = draw(id, '東京都');
+      assert.equal(field.props.testID, id || null);
+      assert.equal(field.tag, before.tag);
+      assert.equal(field.handle.value, '東京都');
+    }
+    assert.deepEqual(commands, []);
+  });
+
+  test(platform + 'でボタンと文章の差分にテスト用IDを反映する', () => {
+    const {render, frames} = sample(platform);
+    const header = (name, tag, index) => [...(name ? [0, ...string(name)] : []), tag, index, 0, 0, 16];
+    const title = id => [...header(id, 3, 2), ...string('名前')];
+    const action = id => [...header(id, 8, 3), ...string('確認'), ...string('進む'), -1, 1, 0];
+    render([1, ...header('panel', 1, 1), 2, ...title('title'), ...action('check')]);
+    for (const [label, next] of [['name','continue'],['','']]) {
+      render([5, ...title(label), 5, ...action(next)]);
+      const col = frames.at(-1).children[0];
+      assert.equal(col.props.testID, 'panel');
+      assert.equal(col.children[0].props.testID, label || null);
+      assert.equal(col.children[1].props.testID, next || null);
+      assert.equal(col.children[1].props.accessibilityLabel, '進む');
+      assert.equal(col.children[1].props.accessibilityState.selected, true);
+    }
+  });
+}

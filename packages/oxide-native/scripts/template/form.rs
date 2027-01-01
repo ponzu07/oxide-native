@@ -90,14 +90,20 @@ fn view(state: &State) -> View<Msg> {
         vec![
             col([
                 text(state.name.trim()).heading().bold().size(22.),
-                text(&state.number).selectable().bold().size(28.),
+                text(&state.number)
+                    .test_id("saved-number")
+                    .selectable()
+                    .bold()
+                    .size(28.),
                 text(state.note.trim()),
             ])
             .gap(12.)
             .padding(24.)
             .radius(18.)
             .background(0xffcff6ec),
-            button("Edit", Msg::Edit).background(ACCENT),
+            button("Edit", Msg::Edit)
+                .test_id("card-edit")
+                .background(ACCENT),
         ]
     } else {
         let (name_missing, number_missing) = state.missing();
@@ -111,6 +117,7 @@ fn view(state: &State) -> View<Msg> {
             required(
                 input(&state.name, "Card name", Msg::Name)
                     .accessibility_label("Card name")
+                    .test_id("card-name")
                     .on_focus_change(Msg::NameFocus)
                     .focus_next(),
                 name_missing.then_some("Enter a card name"),
@@ -122,6 +129,7 @@ fn view(state: &State) -> View<Msg> {
                     "Number, e.g. 0012-AB",
                     Msg::Number,
                 )
+                .test_id("card-number")
                 .on_focus_change(Msg::NumberFocus)
                 .focus_next(),
                 number_missing.then_some("Enter a card number"),
@@ -129,9 +137,11 @@ fn view(state: &State) -> View<Msg> {
             field(
                 input(&state.note, "Optional note", Msg::Note)
                     .accessibility_label("Note")
+                    .test_id("card-note")
                     .on_submit(Msg::Preview),
             ),
             button("Preview", Msg::Preview)
+                .test_id("card-preview")
                 .background(ACCENT)
                 .disabled(!state.ready()),
         ]
@@ -177,4 +187,39 @@ fn required_fields_wait_for_blur_or_submit() {
     assert_eq!(state.missing(), (true, true));
     update(&mut state, Msg::Number("0000".into()));
     assert_eq!(state.missing(), (true, false));
+}
+
+#[test]
+fn preview_and_edit_with_the_form_controls() -> Result<(), oxide_native::testing::LookupError> {
+    use oxide_native::testing::find;
+
+    let mut state = State::default();
+    let fields = [
+        ("card-name", "Library"),
+        ("card-number", "000314159"),
+        ("card-note", "Books"),
+    ];
+    assert!(find(&view(&state), "card-preview")?.tap().is_none());
+    for (id, value) in fields {
+        let change = find(&view(&state), id)?
+            .change(value)
+            .expect("編集できる欄");
+        update(&mut state, change);
+        assert_eq!(find(&view(&state), id)?.text(), Some(value), "{id}");
+    }
+    let preview = find(&view(&state), "card-preview")?
+        .tap()
+        .expect("確認へ進む");
+    update(&mut state, preview);
+    let card = view(&state);
+    assert_eq!(find(&card, "saved-number")?.text(), Some("000314159"));
+    update(
+        &mut state,
+        find(&card, "card-edit")?.tap().expect("編集に戻る"),
+    );
+    let form = view(&state);
+    for (id, value) in fields {
+        assert_eq!(find(&form, id)?.text(), Some(value), "{id}");
+    }
+    Ok(())
 }

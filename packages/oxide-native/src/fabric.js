@@ -198,7 +198,13 @@ function readStyle(input, extended, split) {
 function readHeader(input) {
   // 決定キーと末尾へのスクロールは、操作を登録した要素だけが通知する。
   // 0から59までは従来の種類と装飾、決定キーの組み合わせ。
-  const tagWithKeyboard = input.number();
+  let tagWithKeyboard = input.number();
+  let testID;
+  if (tagWithKeyboard === 0) {
+    testID = input.string();
+    tagWithKeyboard = input.number();
+    if (!testID || !tagWithKeyboard) throw new Error('Invalid oxide-native test ID');
+  }
   const keyboard = Math.floor(tagWithKeyboard / KEYBOARD_STEP);
   const encodedTag = tagWithKeyboard - keyboard * KEYBOARD_STEP;
   const limited = encodedTag >= LIMITED_INPUT;
@@ -228,6 +234,7 @@ function readHeader(input) {
       ((watchFocus || autoFocus) && (disabled || !isInput(kind)))) throw new Error('Unknown oxide-native view');
   const id = input.number();
   const style = readStyle(input, extended, split);
+  if (testID) style.layout.testID = testID;
   if (id === 1) {
     // 中央に寄せた列では子を伸ばしても、入力欄の幅が短い入力例に縮む。
     const wideColumn = (kind === 1 || kind === KEYED_COLUMN) && style.align === 2;

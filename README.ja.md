@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.21 init my-app
+npx oxide-native@0.2.22 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -115,10 +115,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.21
+npm install --save-exact oxide-native@0.2.22
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.21
+cargo add oxide-native@=0.2.22
 cargo add serde --features derive
 ```
 
@@ -153,6 +153,10 @@ identifier_input(&s.number, "会員番号", "例 0012-AB", Msg::Number).max_leng
 `.max_length(12)`で入力と貼り付けの上限を指定します。UTF-16の単位で数えるため、`本📚`は3単位です。既存の値は切り捨てません。`.max_length(0)`で解除できます。
 
 1行の欄に`.keyboard_type(KeyboardType::NumberPad)`を付けると数字キーを表示できます。小数は`DecimalPad`、電話番号は`PhonePad`、メールは`EmailAddress`、URLは`Url`です。URLの入力には、iOSでは専用キー、Androidでは自動訂正を切った文字キーを使います。`Default`で元に戻せます。端末や貼り付けで入力できる文字が異なるため、値はアプリで確認してください。
+
+UIテストでは`.test_id("card-number")`で[フォーム](packages/oxide-native/scripts/template/form.rs)の番号欄を指定できます。表示や読み上げ名が変わっても同じIDを使えます。画面内で重複しない名前を付け、個人情報は含めないでください。
+
+Rustのテストでは[`testing::find`](https://docs.rs/oxide-native/latest/oxide_native/testing/fn.find.html)で同じIDの部品を選べます。フォームのひな形で`npm test`を実行すると、確認画面から編集に戻っても会員番号の先頭の0が残るか、端末なしで確認できます。
 
 読み上げ名は欄ごとに異なる固定の名前にし、空欄に表示する入力例は別に指定します。書式はアプリ側で検証してください。
 
@@ -429,7 +433,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.19で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.20で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">
