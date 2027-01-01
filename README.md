@@ -15,7 +15,7 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.20 init my-app
+npx oxide-native@0.2.21 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -113,10 +113,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.20
+npm install --save-exact oxide-native@0.2.21
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.20
+cargo add oxide-native@=0.2.21
 cargo add serde --features derive
 ```
 
@@ -149,6 +149,8 @@ identifier_input(&s.number, "Member ID", "e.g. 0012-AB", Msg::Number).max_length
 ```
 
 Use `.max_length(12)` to limit typing and pasting. Limits count UTF-16 code units, so `A📚` uses three. Existing values stay intact. Set `.max_length(0)` to remove the limit.
+
+For single-line fields, use `.keyboard_type(KeyboardType::NumberPad)` to request a numeric keypad. Other layouts include `DecimalPad`, `PhonePad`, `EmailAddress` and `Url`. For URLs, iOS shows a web address keyboard and Android uses a text keyboard with autocorrection off. Use `Default` to restore the field’s usual layout. Check the value in your app, as keyboards and pasted text vary by device.
 
 Give each field a unique, stable label for screen readers and a separate hint for empty fields. Validate the format in your app.
 
@@ -425,7 +427,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.18 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.19 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

@@ -88,7 +88,7 @@ for (const platform of ['android', 'ios']) {
     assert.equal(other.handle, memo.handle);
     assert.deepEqual(commands, []);
     assert.deepEqual(events, [[2, 14, 1, 0], [2, 14, 0, 0]]);
-    for (const bad of [1921, 2045, 3005, 7685]) {
+    for (const bad of [1921, 2045, 3005, 46085]) {
       assert.throws(() => render([1, bad, 1, 0, 0, 16, 0, 0]), /Unknown oxide-native view/);
     }
   });
@@ -2126,6 +2126,106 @@ for (const platform of ['android', 'ios']) {
   });
 }
 
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で入力の用途に合わせてキーボードを選び、上限と確定キーの指定を保つ', () => {
+    const {render, frames, fabric, commands} = sample(platform);
+    const keyboards = ['number-pad', 'decimal-pad', 'phone-pad', 'email-address', 'url'];
+    const fields = keyboards.flatMap((_, i) => [
+      (i + 1) * 7680 + 3840 + 40 + 9, i + 2, 0, 0, 16,
+      ...string(''), ...string('例'), ...string('入力' + i), 15,
+    ]);
+    render([1, 1, 1, 0, 0, 16, keyboards.length, ...fields]);
+    const nodes = frames.at(-1).children[0].children;
+    if (platform === 'android') keyboards[4] = 'default';
+    assert.deepEqual(nodes.map(item => item.props.keyboardType), keyboards);
+    for (const [i, node] of nodes.entries()) {
+      assert.equal(node.props.accessibilityLabel, '入力' + i);
+      assert.equal(node.props.autoCapitalize, 'none');
+      assert.equal(node.props.autoCorrect, false);
+      assert.equal(node.props.maxLength, 15);
+      if (i + 1 < nodes.length) {
+        assert.equal(node.props.returnKeyType, 'next');
+        assert.equal(node.props.submitBehavior, 'submit');
+      }
+    }
+    fabric.emit(nodes[0].handle, 'topFocus', {});
+    fabric.emit(nodes[0].handle, 'topSubmitEditing', {text: '', eventCount: 0});
+    assert.ok(commands.some(([, command]) => command === 'focus'));
+  });
+
+  test(platform + 'で番号の先頭の0を残してキーボードを変更し、元に戻せる', () => {
+    const {render, frames, fabric, events} = sample(platform);
+    function draw(choice) {
+      render([1, choice * 7680 + 7, 1, 0, 0, 16, ...string('00012'), ...string('例'), ...string('会員番号')]);
+      return frames.at(-1).children[0];
+    }
+    const original = draw(0);
+    const digits = draw(1);
+    assert.equal(digits.props.keyboardType, 'number-pad');
+    if (platform === 'ios') assert.equal(digits.props.returnKeyType, 'done');
+    assert.equal(digits.handle.value, '00012');
+    assert.equal(draw(1).handle, digits.handle);
+    const plain = draw(0);
+    assert.equal(plain.props.keyboardType ?? null, original.props.keyboardType ?? null);
+    assert.equal(plain.handle.value, '00012');
+    if (digits.handle !== plain.handle) {
+      fabric.emit(digits.handle, 'topChange', {text: 'stale', eventCount: 1});
+      assert.equal(events.length, 0);
+    }
+    fabric.emit(plain.handle, 'topChange', {text: '000123', eventCount: 1});
+    assert.equal(plain.handle.value, '000123');
+  });
+
+  test(platform + 'で不明なキーボードや複数行とボタンへの指定は受け付けない', () => {
+    const {render} = sample(platform);
+    for (const tag of [6 * 7680 + 5, 7680 + 60, 7680 + 4, 7680 + 1]) {
+      assert.throws(() => render([1, tag, 1, 0, 0, 16, 0, 0]), /Unknown oxide-native view/);
+    }
+  });
+}
+
+test('Androidで小数から数字に変えるとき、入力中の欄だけを作り直して選択を保つ', () => {
+  const {render, frames, fabric, commands, events} = sample('android');
+  function draw(choice) {
+    render([1, 1, 1, 0, 0, 16, 2,
+      965 + choice * 7680, 2, 0, 0, 16, ...string('005'), ...string('番号'),
+      5, 3, 0, 0, 16, 0, ...string('名前')]);
+    return frames.at(-1).children[0].children;
+  }
+  const [decimal, name] = draw(2);
+  fabric.emit(decimal.handle, 'topFocus', {});
+  const [digits, same] = draw(1);
+  assert.notEqual(digits.tag, decimal.tag);
+  assert.equal(same.tag, name.tag);
+  assert.deepEqual(commands, [[digits, 'focus', []]]);
+  assert.equal(digits.props.text, '005');
+  fabric.emit(decimal.handle, 'topBlur', {});
+  fabric.emit(decimal.handle, 'topChange', {text: '0.5', eventCount: 1});
+  fabric.emit(digits.handle, 'topFocus', {});
+  assert.equal(draw(1)[0].tag, digits.tag);
+  assert.deepEqual(events, [[2, 14, 1, 0]]);
+  fabric.emit(digits.handle, 'topBlur', {});
+  assert.deepEqual(events.at(-1), [2, 14, 0, 0]);
+  const [email] = draw(4);
+  assert.notEqual(email.tag, digits.tag);
+  assert.equal(commands.length, 1);
+});
+
+test('Androidでキーボードと入力先を同時に変更したら、新しい入力先を優先する', () => {
+  const {render, frames, fabric, commands} = sample('android');
+  function show(change) {
+    render([1, 1, 1, 0, 0, 16, 2,
+      5 + (change ? 0 : 4 * 7680), 2, 0, 0, 16, 0, ...string('名前'),
+      5 + (change ? 1920 : 0), 3, 0, 0, 16, 0, ...string('電話')]);
+    return frames.at(-1).children[0].children;
+  }
+  const [name] = show(false);
+  fabric.emit(name.handle, 'topFocus', {});
+  const [other, phone] = show(true);
+  assert.notEqual(name.tag, other.tag);
+  assert.deepEqual(commands, [[phone, 'focus', []]]);
+});
+
 function pasteField(platform, value, limit, replace) {
   const {render, frames, commands, fabric, events} = sample(platform, replace);
   const draw = (max, text) => render([1, max ? 3845 : 5, 1, 0, 0, 16, ...string(text), ...string('店名'), ...(max ? [max] : [])]);
@@ -2187,3 +2287,151 @@ test('iOSで前の編集や後から届いた選択の通知では位置を直�
   move(0);
   assert.deepEqual(commands, []);
 });
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で次の欄をロックしても入力中の番号を保ち、決定キーの表示を変える', () => {
+    for (const layout of [0, 1, 2, 3, 4, 5]) {
+      const {frames, render, commands, fabric, events} = sample(platform);
+      const draw = locked => {
+        render([1, 1, 1, 0, 0, 16, 2,
+          layout * 7680 + 960 + 40 + 7, 2, 0, 0, 16, ...string('00012'), ...string('例'), ...string('番号'),
+          locked ? 125 : 5, 3, 0, 0, 16, 0, ...string('名前')]);
+        return frames.at(-1).children[0].children[0];
+      };
+      const original = draw(false);
+      assert.equal(original.props.returnKeyType, 'next');
+      fabric.emit(original.handle, 'topFocus', {});
+      const locked = draw(true);
+      const toolbar = platform === 'ios' && [1, 2, 3].includes(layout);
+      assert.equal(locked.tag !== original.tag, toolbar);
+      assert.equal(locked.props.returnKeyType ?? null, platform === 'ios' && layout ? 'done' : null);
+      assert.equal(locked.handle.value, '00012');
+      assert.equal(draw(true).tag, locked.tag);
+      if (toolbar) {
+        fabric.emit(original.handle, 'topBlur', {});
+        fabric.emit(locked.handle, 'topFocus', {});
+      }
+      const restored = draw(false);
+      assert.equal(restored.props.returnKeyType, 'next');
+      assert.equal(restored.tag !== locked.tag, toolbar);
+      assert.equal(restored.handle.value, '00012');
+      if (toolbar) {
+        fabric.emit(restored.handle, 'topFocus', {});
+        assert.deepEqual(commands, [[locked, 'focus', []], [restored, 'focus', []]]);
+      } else {
+        assert.deepEqual(commands, []);
+      }
+      assert.deepEqual(events, [[2, 14, 1, 0]]);
+      fabric.emit(restored.handle, 'topSubmitEditing', {text: '00012', eventCount: 0});
+      assert.equal(commands.at(-1)[0].props.placeholder, '名前');
+    }
+  });
+}
+
+function longForm() {
+  const app = sample('ios');
+  app.render([
+    1, 6, 1, 0, 16, 16, 5, 2,
+    45, 2, 0, 0, 16, 0, ...string('名前'),
+    1, 3, 0, 8, 16, 1,
+    5, 4, 0, 0, 16, 0, ...string('住所'),
+  ]);
+  const list = app.frames[0].children[0];
+  const content = list.children[0];
+  const first = content.children[0];
+  const last = content.children[1].children[0];
+  const geometry = {offset: 0, height: 240, top: 70, last: 320};
+  app.fabric.measure = (node, complete) => {
+    const {offset, height, top} = geometry;
+    const origin = top - offset;
+    const bounds = node.tag === list.tag ? [top, height] : node.tag === content.tag ? [origin, 600]
+      : node.tag === first.tag ? [origin + 16, 44] : [origin + geometry.last, 46];
+    complete(0, 0, 250, bounds[1], 10, bounds[0]);
+  };
+  return {...app, geometry, list, first, last};
+}
+
+test('iOSで画面外の次の欄に進んだら、末尾まで表示して上の欄にも戻れる', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {fabric, commands, first, last, list, geometry} = longForm();
+  fabric.emit(first.handle, 'topFocus', {});
+  t.mock.timers.tick(500);
+  assert.deepEqual(commands, []);
+  fabric.emit(first.handle, 'topSubmitEditing', {text: '', eventCount: 0});
+  assert.equal(commands[0][0].tag, last.tag);
+  fabric.emit(last.handle, 'topFocus', {});
+  t.mock.timers.tick(500);
+  assert.deepEqual(commands.slice(1), [[list, 'scrollTo', [0, 126, false]]]);
+  geometry.offset = 126;
+  fabric.emit(first.handle, 'topFocus', {});
+  t.mock.timers.tick(500);
+  assert.deepEqual(commands[2], [list, 'scrollTo', [0, 16, false]]);
+});
+
+test('iOSでキーボードが高くなり、編集中の欄が隠れた分だけスクロールする', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {fabric, commands, fitKeyboard, last, list, geometry} = longForm();
+  geometry.height = 390;
+  geometry.offset = 44;
+  fabric.emit(last.handle, 'topFocus', {});
+  t.mock.timers.tick(500);
+  assert.deepEqual(commands, []);
+  geometry.height = 280;
+  fitKeyboard(350);
+  t.mock.timers.tick(500);
+  assert.deepEqual(commands, [[list, 'scrollTo', [0, 86, false]]]);
+  geometry.offset = 86;
+  fabric.emit(last.handle, 'topChange', {text:'東京', eventCount:1});
+  fitKeyboard(350);
+  fitKeyboard(null);
+  t.mock.timers.tick(500);
+  assert.equal(commands.length, 1);
+});
+
+test('iOSで選択を外した欄や、別画面に移った後は一覧を動かさない', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {fabric, render, commands, first, last} = longForm();
+  fabric.emit(last.handle, 'topFocus', {});
+  fabric.emit(last.handle, 'topBlur', {});
+  t.mock.timers.tick(500);
+  fabric.emit(last.handle, 'topFocus', {});
+  fabric.emit(first.handle, 'topFocus', {});
+  t.mock.timers.tick(500);
+  fabric.emit(last.handle, 'topFocus', {});
+  render([1, 3, 1, 0, 0, 16, ...string('次の画面')]);
+  t.mock.timers.tick(500);
+  assert.deepEqual(commands, []);
+});
+
+for (const platform of ['ios', 'android']) {
+  test(platform + 'で最上位の列を伸ばしたとき、短い入力例でも欄に画面幅を使う', () => {
+    const {render, frames} = sample(platform);
+    const field = [5, 2, 0, 0, 16, 0, ...string('名')];
+    const draw = (kind, align) => {
+      render([1, kind, 1, 18, 12, 16, 0, align, -1, -1, -1, 0, 0,
+        ...(kind === 72 || kind === 73 ? [97] : []), 1, ...field]);
+      return frames.at(-1).children[0];
+    };
+    for (const kind of [11, 72]) {
+      assert.equal(draw(kind, 0).props.alignSelf, undefined);
+      assert.equal(draw(kind, 1).props.alignSelf, undefined);
+      const column = draw(kind, 2);
+      assert.equal(column.props.alignSelf, 'stretch');
+      assert.equal(column.props.alignItems, 'stretch');
+      assert.equal(column.props.flex, undefined);
+      assert.equal(column.props.padding, 18);
+      assert.equal(column.children[0].props.placeholder, '名');
+      assert.equal(draw(kind, 0).props.alignSelf, null);
+    }
+    for (const kind of [12, 73]) assert.equal(draw(kind, 2).props.alignSelf, undefined);
+  });
+
+  test(platform + 'で子の列だけを伸ばしたとき、外側の配置に従う', () => {
+    const {render, frames} = sample(platform);
+    render([1, 2, 1, 0, 0, 16, 1,
+      11, 2, 0, 0, 16, 0, 2, -1, -1, -1, 0, 0, 1, 5, 3, 0, 0, 16, 0, ...string('名')]);
+    const nested = frames.at(-1).children[0].children[0];
+    assert.equal(nested.props.alignItems, 'stretch');
+    assert.equal(nested.props.alignSelf, undefined);
+  });
+}

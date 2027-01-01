@@ -2,7 +2,7 @@
 
 [English](README.en.md) | **日本語**
 
-[Catima](https://github.com/CatimaLoyalty/Android)の会員証管理を[oxide-native](../../README.ja.md)で作り直した非公式アプリです。npmとcrates.ioの公開版0.2.18を使います。
+[Catima](https://github.com/CatimaLoyalty/Android)の会員証管理を[oxide-native](../../README.ja.md)で作り直した非公式アプリです。npmとcrates.ioの公開版0.2.19を使います。
 
 [Androidの操作動画(34秒、MP4)](docs/demo.mp4?raw=true) | [横画面で絞り込みとQR提示(18秒、MP4)](docs/demo-wide.mp4?raw=true)
 
@@ -88,6 +88,8 @@ Code 39は読み取り機の設定で同じバーが標準の`+X`にも拡張の
 ## 開発
 
 [画面と操作](src/lib.rs)、[レイアウト](src/ui.rs)、[カード管理](src/wallet.rs)はRustで実装しています。[端末との連携](lib/device.js)と[コードの描画](lib/presentation.js)にはExpoとFabricを使います。oxide-nativeの内部APIを参照しているため、更新時は互換性を確認してください。
+
+開発中の再読み込みで会員証や下書きを引き継げないときは、元の画面で編集を続けられます。変更を保存し、復元処理を直してから再度読み込んでください。
 
 ```sh
 npm run check

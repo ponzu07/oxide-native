@@ -32,8 +32,8 @@ pub use runtime::{Runtime, responsive_runtime, runtime, themed_runtime};
 pub mod prelude {
     pub use crate::runtime::{ColorScheme, Response, Update, Window};
     pub use crate::view::{
-        Ellipsis, View, button, col, identifier_input, image, input, row, scroll, search_input,
-        text, text_area,
+        Ellipsis, KeyboardType, View, button, col, identifier_input, image, input, row, scroll,
+        search_input, text, text_area,
     };
 }
 

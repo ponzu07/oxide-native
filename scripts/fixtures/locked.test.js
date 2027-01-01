@@ -40,6 +40,7 @@ for (const platform of ['android', 'ios']) {
     renderer.render(1, app.start());
     const first = fields.get('Number');
     assert.equal(first.props.maxLength, 6);
+    assert.equal(first.props.keyboardType, 'number-pad');
     assert.equal(fields.get('Name').props.maxLength, 8);
     assert.equal(fields.get('Memo').props.maxLength, 16);
     submit(fields.get('Name'), '図書館');
@@ -52,12 +53,14 @@ for (const platform of ['android', 'ios']) {
     assert.equal(locked.value, '0007');
     assert.equal(button.props.accessibilityLabel, 'Edit number');
     assert.equal(locked.props.maxLength, 6);
+    assert.equal(locked.props.keyboardType, 'number-pad');
     assert.equal(fields.get('Name').props.maxLength, 4);
     submit(fields.get('Name'), '図書館A');
     submit(locked, '1');
     assert.deepEqual(moves, ['Number', 'Memo', 'Memo']);
     tap();
     assert.equal(fields.get('Number').props.editable, true);
+    assert.equal(fields.get('Number').props.keyboardType, 'number-pad');
     submit(first, '2');
     submit(locked, '3');
     const saved = () => JSON.parse(new TextDecoder().decode(app.save()));

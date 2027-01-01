@@ -5,10 +5,13 @@
 let running;
 
 exports.register = function register(registry, engine, start) {
-  running?.controller.replace(engine);
-  registry.registerRunnable('main', ({rootTag}) => {
-    if (rootTag === running?.rootTag) return;
-    const previous = running?.close();
-    running = start(rootTag, previous);
-  });
+  function accept() {
+    registry.registerRunnable('main', ({rootTag}) => {
+      if (rootTag === running?.rootTag) return;
+      const previous = running?.close();
+      running = start(rootTag, previous);
+    });
+  }
+  if (running) running.controller.replace(engine, accept);
+  else accept();
 };

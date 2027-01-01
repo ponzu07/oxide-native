@@ -259,6 +259,7 @@ impl Theme {
         };
         let heading = row([
             self.label(title)
+                .heading()
                 .size(if s.archived { 21. } else { 29. })
                 .bold()
                 .grow(),
@@ -424,7 +425,7 @@ impl Theme {
     fn heading(&self, title: &str) -> V {
         row([
             self.action("戻る", Msg::Back).background(self.base),
-            self.label(title).grow().bold().size(22.),
+            self.label(title).heading().grow().bold().size(22.),
         ])
         .gap(8.)
     }
@@ -582,7 +583,7 @@ impl Theme {
         let fg = contrast(color);
         let mut rows = vec![
             col([
-                self.label(&c.store).color(fg).size(24.).bold(),
+                self.label(&c.store).heading().color(fg).size(24.).bold(),
                 self.label(&c.cardid).size(20.).color(fg),
             ])
             .stretch()
@@ -818,6 +819,7 @@ impl Theme {
                     s,
                     vec![
                         text("カード共有用QRコード")
+                            .heading()
                             .bold()
                             .size(19.)
                             .color(self.ink),
@@ -831,7 +833,7 @@ impl Theme {
                 list(
                     s,
                     vec![
-                        text(&c.store).bold().size(22.).color(self.ink),
+                        text(&c.store).heading().bold().size(22.).color(self.ink),
                         text(if c.barcodeid.is_empty() {
                             &c.cardid
                         } else {
@@ -1007,7 +1009,7 @@ impl Theme {
         match s.page {
             Page::Home => self.home(s),
             Page::Recovery => vec![
-                self.label("Catima").size(29.).bold(),
+                self.label("Catima").heading().size(29.).bold(),
                 list(
                     s,
                     vec![
@@ -1092,7 +1094,7 @@ impl Theme {
         };
         if !progress.is_empty() {
             return col([
-                text("Catima").size(28.).bold().color(self.accent),
+                text("Catima").heading().size(28.).bold().color(self.accent),
                 text(progress).size(17.).color(self.ink),
             ])
             .grow()

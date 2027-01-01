@@ -49,6 +49,33 @@ test('公開版でカードの登録、再起動、提示、残高、グルー�
 });
 
 for (const platform of ['ios', 'android']) {
+  test(platform + 'で画面ごとに見出しを1つ伝え、カード詳細と提示では店名を読む', async () => {
+    const app = await boot({value: JSON.stringify(fixture())}, undefined, {}, platform);
+    const title = label => assert.deepEqual(app.headings(), [label]);
+    title('Catima');
+    app.tap('★ こもれび書店');
+    title('こもれび書店');
+    app.tap('QRコード を表示');
+    title('こもれび書店');
+    app.tap('閉じる');
+    title('こもれび書店');
+    app.tap('編集');
+    title('カードを編集');
+    app.tap('残高・期限・グループ');
+    title('カードを編集');
+    app.tap('カード');
+    app.type('店名', '港の書店📚');
+    app.tap('保存');
+    title('港の書店📚');
+    app.tap('戻る');
+    title('Catima');
+    app.tap('メニュー');
+    title('メニュー');
+    app.tap('戻る');
+    app.tap('＋ カードを追加');
+    title('カードを追加');
+  });
+
   test(platform + 'で絞り込みと編集中のタブの選択状態を読み上げに伝える', async () => {
     const app = await boot({value: JSON.stringify(fixture())}, undefined, {}, platform);
     assert.equal(app.selected('すべて'), true);
@@ -1454,3 +1481,182 @@ for (const platform of ['android', 'ios']) {
     assert.equal(app.errors.length, 0);
   });
 }
+
+// 変更の前後でRustのメモリが混ざらないように、毎回別のコードとして読み込む。
+let revision = 0;
+async function recompiled() {
+  const {converted} = require('oxide-native/src/converted');
+  return converted(await import('../generated/app.mjs?revision=' + ++revision));
+}
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'でRustの再読み込みが中断しても元の欄で追記し、保存できる', async () => {
+    const db = {};
+    let fail = false;
+    const app = await boot(db, undefined, {}, platform, undefined, manager => ({
+      ...manager,
+      completeRoot(...args) {
+        if (fail) throw new Error('描画中断');
+        return manager.completeRoot(...args);
+      },
+      registerEventHandler: handler => manager.registerEventHandler(handler),
+    }));
+    app.tap('＋ カードを追加');
+    app.type('店名', '図書館');
+    app.type('会員番号', '0001');
+    const original = app.field('会員番号').handle;
+    const bad = await recompiled();
+    app.replace({...bad, load() { throw new Error('復元失敗'); }});
+    assert.equal(app.errors.length, 1);
+    app.type('会員番号', '00012');
+    fail = true;
+    app.replace(await recompiled());
+    fail = false;
+    assert.equal(app.errors.length, 2);
+    assert.equal(app.field('会員番号').handle, original);
+    assert.equal(original.value, '00012');
+    app.type('会員番号', '000123');
+    assert.equal(db.value, undefined);
+    const next = await recompiled();
+    app.replace(next);
+    assert.equal(app.field('会員番号').handle, original);
+    assert.equal(JSON.parse(next.store()).draft.cardid, '000123');
+    app.type('会員番号', '0001234');
+    app.tap('保存');
+    assert.equal(JSON.parse(db.value).cards[0].cardid, '0001234');
+  });
+}
+
+test('Rustの再読み込みだけでは保存済みカードを変更しない', async () => {
+  const saved = JSON.stringify(fixture());
+  const db = {value: saved};
+  const app = await boot(db);
+  const bad = await recompiled();
+  app.replace({...bad, store() {
+    const value = JSON.parse(bad.store());
+    value.wallet.cards = [];
+    return JSON.stringify(value);
+  }});
+  assert.equal(db.value, saved);
+  assert.equal(app.errors.length, 1);
+  app.tap('★ こもれび書店');
+  assert.equal(app.state().page, 'Detail');
+});
+
+test('写真の選択中は最後のRustの再読み込みだけを選択後に反映する', async () => {
+  const db = {};
+  let send;
+  let calls = 0;
+  const pick = () => new Promise(resolve => { calls++; send = resolve; });
+  const app = await boot(db, pick);
+  app.tap('＋ カードを追加');
+  app.type('店名', '書店');
+  app.type('会員番号', '0001');
+  app.tap('写真・アイコン');
+  app.tap('写真を選ぶ');
+  await tick();
+  let applied = [];
+  app.replace(await recompiled(), () => applied.push(1));
+  const next = await recompiled();
+  app.replace(next, () => applied.push(2));
+  assert.deepEqual(applied, []);
+  const photo = makePhoto('FRONT');
+  send(photo);
+  await tick();
+  assert.deepEqual(applied, [2]);
+  assert.equal(calls, 1);
+  assert.equal(JSON.parse(next.store()).draft.photos.front, photo.key);
+  assert.equal(db.images, undefined);
+  app.tap('閉じる');
+  app.tap('編集に戻る');
+  app.tap('保存');
+  assert.equal(JSON.parse(db.value).cards[0].photos.front, photo.key);
+  assert.deepEqual(db.images.get(photo.key), photo.images.get(photo.key));
+});
+
+test('写真の選択中に元の画面を閉じたら待機中の再読み込みは反映しない', async () => {
+  let send;
+  const db = {};
+  const app = await boot(db, () => new Promise(resolve => { send = resolve; }));
+  app.tap('＋ カードを追加');
+  app.tap('写真・アイコン');
+  app.tap('写真を選ぶ');
+  await tick();
+  let applied = false;
+  app.replace(await recompiled(), () => { applied = true; });
+  app.close();
+  send(makePhoto('LATE'));
+  await tick();
+  assert.equal(applied, false);
+  assert.equal(db.images, undefined);
+  assert.equal(db.value, undefined);
+});
+
+test('復元で編集中の番号や並び順が変わる場合は切り替えを止めて元の下書きに戻る', async () => {
+  const db = {order: 2};
+  const app = await boot(db);
+  app.tap('＋ カードを追加');
+  app.type('店名', '書店');
+  app.type('会員番号', '009');
+  const handle = app.field('会員番号').handle;
+  let accepted = 0;
+  const accept = () => accepted++;
+  const next = await recompiled();
+  for (const change of [
+    state => { state.draft.cardid = '9'; },
+    state => { state.order = 1; },
+  ]) {
+    app.replace({...next, load(value) {
+      const state = JSON.parse(value);
+      change(state);
+      return next.load(JSON.stringify(state));
+    }}, accept);
+    assert.equal(accepted, 0);
+    assert.equal(app.field('会員番号').handle, handle);
+    assert.equal(app.field('会員番号').handle.value, '009');
+    assert.equal(db.value, undefined);
+    assert.equal(db.order, 2);
+  }
+  app.replace({...next, load() { return []; }}, accept);
+  app.replace({...next, store() { return '{'; }}, accept);
+  assert.equal(accepted, 0);
+  assert.equal(app.errors.length, 4);
+  app.type('会員番号', '0091');
+  app.replace(await recompiled(), accept);
+  assert.equal(accepted, 1);
+  app.tap('保存');
+  assert.equal(JSON.parse(db.value).cards[0].cardid, '0091');
+  assert.equal(db.order, 2);
+});
+
+test('写真選択後にRustの復元が失敗しても写真を選び直さずに保存できる', async () => {
+  let selected;
+  const photo = makePhoto('DRAFT');
+  const db = {};
+  const app = await boot(db, () => new Promise(resolve => { selected = resolve; }));
+  app.tap('＋ カードを追加');
+  app.type('店名', '写真店');
+  app.type('会員番号', '000012');
+  app.tap('写真・アイコン');
+  app.tap('写真を選ぶ');
+  await tick();
+  let calls = 0;
+  let registered = false;
+  const next = await recompiled();
+  app.replace({...next, load() { calls++; throw new Error('復元中断'); }}, () => { registered = true; });
+  assert.equal(calls, 0);
+  selected(photo);
+  await tick();
+  assert.equal(calls, 1);
+  assert.equal(registered, false);
+  assert.equal(app.errors.length, 1);
+  assert.equal(db.images, undefined);
+  assert.equal(db.value, undefined);
+  app.tap('閉じる');
+  app.tap('編集に戻る');
+  app.tap('保存');
+  const saved = JSON.parse(db.value).cards[0];
+  assert.equal(saved.cardid, '000012');
+  assert.equal(saved.photos.front, photo.key);
+  assert.deepEqual(db.images, photo.images);
+});

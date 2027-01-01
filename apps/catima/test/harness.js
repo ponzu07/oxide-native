@@ -57,6 +57,7 @@ async function boot(
   };
   const app = createController(counted, {
     capabilities,
+    refresh: renderer.refresh,
     defer: db.defer,
     displaySettings: () => ({dark: !!db.dark, wide: !!db.wide, search_only: !!db.searchOnly}),
     storage: {
@@ -105,6 +106,7 @@ async function boot(
   }
   return {
     field,
+    replace: app.replace,
     touch,
     focus(label, active = true) {
       manager.emit(field(label).handle, active ? 'topFocus' : 'topBlur', {});
@@ -148,6 +150,9 @@ async function boot(
     },
     state: () => JSON.parse(engine.store()),
     snapshots: () => snapshots,
+    headings: () => nodes(screen)
+      .filter(n => n.props.accessible && n.props.accessibilityRole === 'header')
+      .map(n => n.props.accessibilityLabel ?? n.children[0].props.text),
     selectableText: () => nodes(screen).filter(n => n.props.selectable).map(n => n.children[0].props.text),
     labels: () =>
       nodes(screen)

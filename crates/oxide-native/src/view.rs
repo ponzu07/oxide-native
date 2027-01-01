@@ -26,8 +26,28 @@ enum Kind<M> {
         submit: Submit<M>,
         inline: bool,
         max_length: u16,
+        keyboard: KeyboardType,
         disabled: bool,
     },
+}
+
+/// 1行の入力欄を開いたときに端末へ求めるキーボード。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum KeyboardType {
+    /// 欄の種類に合わせる。
+    #[default]
+    Default = 0,
+    /// 0から9の数字。
+    NumberPad = 1,
+    /// 小数点付きの数字。
+    DecimalPad = 2,
+    /// 電話番号。
+    PhonePad = 3,
+    /// メールアドレス。
+    EmailAddress = 4,
+    /// ウェブアドレス。Androidでは自動訂正を切った文字キーを使う。
+    Url = 5,
 }
 
 #[derive(PartialEq)]
@@ -317,6 +337,7 @@ fn input_field<M>(
         submit: Submit::Blur,
         inline: false,
         max_length: 0,
+        keyboard: KeyboardType::Default,
         disabled: false,
     })
 }
@@ -359,6 +380,7 @@ impl<M> Node<M> {
                 submit,
                 inline,
                 max_length,
+                keyboard,
                 disabled,
                 ..
             } => {
@@ -371,6 +393,7 @@ impl<M> Node<M> {
                 };
                 // 無効な欄は種類と装飾だけを送り、決定キーの操作は登録しない。
                 let tag = f64::from(code + if *disabled { 120 } else { submit.code() });
+                let tag = tag + f64::from(*keyboard as u8) * 7680.;
                 let tag = if *inline { tag + 240.0 } else { tag };
                 let tag = if !disabled && focus.is_some() {
                     tag + 960.0
@@ -518,6 +541,7 @@ impl<M> View<M> {
                         auto_focus,
                         inline,
                         max_length,
+                        keyboard,
                         submit,
                         disabled,
                     } => {
@@ -540,6 +564,7 @@ impl<M> View<M> {
                             auto_focus,
                             inline,
                             max_length,
+                            keyboard,
                             submit,
                             disabled,
                         }
@@ -639,6 +664,24 @@ impl<M> View<M> {
     pub fn on_submit(mut self, message: M) -> Self {
         if let Kind::Input { submit, .. } = &mut self.0[0].kind {
             *submit = Submit::Message(message);
+        }
+        self
+    }
+
+    /// 1行入力のキーボードを指定する。入力できる文字や貼り付けの内容は端末によって異なる。
+    /// 保存前にアプリで値を確認する。複数行の入力欄では指定を無視する。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    /// let contact = input("", "メールアドレス", |s| s).keyboard_type(KeyboardType::EmailAddress);
+    /// ```
+    pub fn keyboard_type(mut self, kind: KeyboardType) -> Self {
+        if let Kind::Input {
+            field, keyboard, ..
+        } = &mut self.0[0].kind
+            && !matches!(field, Field::Multiline(_))
+        {
+            *keyboard = kind;
         }
         self
     }
@@ -895,6 +938,7 @@ impl<M> View<M> {
     }
 
     /// 配置方向と直交する方向に子要素を伸ばす。
+    /// 最上位の列に指定すると、列自体も画面の幅まで伸ばす。
     pub fn stretch(mut self) -> Self {
         self.0[0].style.extra.align = Align::Stretch;
         self
@@ -1132,6 +1176,7 @@ impl<M> View<M> {
                         auto_focus,
                         inline,
                         max_length,
+                        keyboard,
                         submit,
                         disabled,
                         ..
@@ -1144,6 +1189,7 @@ impl<M> View<M> {
                         auto_focus: old_auto_focus,
                         inline: old_inline,
                         max_length: old_max_length,
+                        keyboard: old_keyboard,
                         submit: old_submit,
                         disabled: old_disabled,
                         ..
@@ -1152,6 +1198,7 @@ impl<M> View<M> {
                     && field == old_field
                     && inline == old_inline
                     && max_length == old_max_length
+                    && keyboard == old_keyboard
                     && disabled == old_disabled
                     && (*disabled
                         || (submit.code() == old_submit.code()
