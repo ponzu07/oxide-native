@@ -2001,6 +2001,61 @@ fn keyboard_choice_is_independent_of_input_value_and_length() {
 }
 
 #[test]
+fn test_ids_preserve_actions_and_leave_unmarked_nodes_unchanged() {
+    let plain = button("A", 2);
+    let mut out = vec![];
+    plain.encode(None, &mut out);
+    let original = out.clone();
+    let tagged = button("A", 2).test_id(" ok ").map(|n| n + 1);
+    tagged.encode(None, &mut out);
+    assert_eq!(&out[..5], &[1., 0., 2., 111., 107.]);
+    assert_eq!(&out[5..], &original[1..]);
+    assert_eq!(tagged.message(1), Some(&3));
+
+    let reset = button("A", 2).test_id("ok").test_id("   ");
+    reset.encode(None, &mut out);
+    assert_eq!(out, original);
+    reset.encode(Some(&tagged), &mut out);
+    assert_eq!(out, original);
+}
+
+#[test]
+fn test_ids_on_inputs_leave_value_patches_and_keyboard_settings_intact() {
+    let mut out = vec![];
+    let view = |name: &str, value: &str| {
+        input(value, "入力", |s| s)
+            .keyboard_type(KeyboardType::PhonePad)
+            .max_length(6)
+            .test_id(name)
+    };
+    let old = view("a", "001");
+    let next = view("a", "0012");
+    next.encode(Some(&old), &mut out);
+    assert_eq!(out, [3., 1., 4., 48., 48., 49., 50.]);
+    let moved = view("b", "0012");
+    moved.encode(Some(&next), &mut out);
+    assert_eq!(&out[..6], &[1., 0., 1., 98., 26885., 1.]);
+    assert_eq!(out.last(), Some(&6.));
+}
+
+#[test]
+fn test_ids_follow_leaf_patches_and_scroll_pages() {
+    let page = |name: &str| {
+        col([
+            text("A").test_id(name),
+            button("+", 1).selected(true).test_id("add"),
+        ])
+    };
+    let mut out = vec![];
+    page("📚").encode(Some(&page("title")), &mut out);
+    assert_eq!(out, [5., 0., 1., 128218., 3., 2., 0., 0., 16., 1., 65.]);
+
+    let rows = |end| scroll((0..end).map(|i| text(i).test_id(format!("r{i}")))).on_end_reached(1);
+    assert!(rows(2).append_rows(&rows(1), 1, &mut out));
+    assert!(out.ends_with(&[0., 2., 114., 49., 3., 3., 0., 0., 16., 1., 49.]));
+}
+
+#[test]
 fn draft_actions_compare_against_the_visible_text() {
     #[derive(Clone)]
     enum Msg {

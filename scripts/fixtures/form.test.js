@@ -51,6 +51,9 @@ for (const platform of ['android', 'ios']) {
       emit(field, 'topSubmitEditing', platform === 'ios' ? event : {text});
     };
     assert.deepEqual([...fields.keys()], ['Card name', 'Card number', 'Note']);
+    const ids = ['card-name', 'card-number', 'card-note'];
+    assert.deepEqual([...fields.values()].map(item => item.props.testID), ids);
+    assert.equal(button.props.testID, 'card-preview');
     for (const [name, {props}] of fields) {
       const background = luminance(props.backgroundColor) + 0.05;
       for (const color of [props.placeholderTextColor, props.color]) {
@@ -68,6 +71,7 @@ for (const platform of ['android', 'ios']) {
     submit('Note', 'カードA');
     assert.equal(button.props.accessibilityLabel, 'Edit');
     assert.equal(title.children[0].props.text, '図書館📚');
+    assert.equal(button.props.testID, 'card-edit');
     const saved = JSON.parse(new TextDecoder().decode(app.save()));
     assert.deepEqual(saved, {name: '図書館📚', number: '000314159', note: 'カードA', preview: true});
     fields.clear();
@@ -79,6 +83,7 @@ for (const platform of ['android', 'ios']) {
     }
     assert.equal(button.props.accessibilityLabel, 'Preview');
     assert.deepEqual([...fields.values()].map(field => field.value), ['図書館📚', '000314159', 'カードA']);
+    assert.deepEqual([...fields.values()].map(item => item.props.testID), ids);
     assert.equal(title.children[0].props.text, 'New card');
 
     const tap = {identifier: 1, pageX: 10, pageY: 8};

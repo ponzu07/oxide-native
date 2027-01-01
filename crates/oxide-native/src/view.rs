@@ -1,3 +1,5 @@
+pub mod testing;
+
 /// 画面の要素を深さ優先で並べ、1から始まる通し番号で操作と更新の対象を指定する。
 pub struct View<M>(Vec<Node<M>>, Option<M>, Option<Receiver<M>>);
 
@@ -154,6 +156,7 @@ impl ButtonOptions {
 
 #[derive(PartialEq)]
 struct Style {
+    test_id: Option<Box<str>>,
     horizontal: f64,
     vertical: f64,
     gap: f64,
@@ -347,6 +350,7 @@ impl<M> Node<M> {
         Self {
             kind,
             style: Style {
+                test_id: None,
                 horizontal: 0.0,
                 vertical: 0.0,
                 gap: 0.0,
@@ -409,6 +413,11 @@ impl<M> Node<M> {
             }
         };
         let style = &self.style;
+        // IDを付けた要素だけ、種類の前に0とIDを送る。
+        if let Some(id) = &style.test_id {
+            out.push(0.);
+            encode_string(id, out);
+        }
         let extended = style.extra != ExtraStyle::default();
         // 上下と左右の余白が同じなら、従来の形式で送る。
         let split = style.horizontal != style.vertical;
@@ -732,6 +741,20 @@ impl<M> View<M> {
         if let Kind::Input { submit, .. } = &mut self.0[0].kind {
             *submit = Submit::Next;
         }
+        self
+    }
+
+    /// 表示や読み上げ名を変えずに、UIテストで使うIDを指定する。
+    /// 前後の空白を除き、空文字なら解除する。入力内容や個人情報は含めない。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    ///
+    /// let save = button("保存", ()).test_id("save-card");
+    /// ```
+    pub fn test_id(mut self, id: impl AsRef<str>) -> Self {
+        let id = id.as_ref().trim();
+        self.0[0].style.test_id = (!id.is_empty()).then(|| id.into());
         self
     }
 

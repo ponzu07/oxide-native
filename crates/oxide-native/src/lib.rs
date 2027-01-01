@@ -24,6 +24,7 @@ mod runtime;
 #[cfg(test)]
 mod tests;
 mod view;
+pub use view::testing;
 
 #[doc(hidden)]
 pub use runtime::{Runtime, responsive_runtime, runtime, themed_runtime};
