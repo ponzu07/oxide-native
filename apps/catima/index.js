@@ -28,6 +28,7 @@ const engine = __DEV__
 function start(rootTag, previous) {
   const display = presentation(globalThis.nativeFabricUIManager);
   const ios = Platform.OS === 'ios';
+  let keyboardHeight = Keyboard.metrics?.()?.height ?? 0;
   const renderer = createRenderer(
     (...args) => {
       if (args[1] === 0) cancelScan();
@@ -41,8 +42,10 @@ function start(rootTag, previous) {
     storage: createStorage(openDatabaseSync, legacy),
     capabilities,
     displaySettings() {
-      const {width, height} = Dimensions.get('window');
-      return {dark: Appearance.getColorScheme() === 'dark', wide: width >= 500 && width > height};
+      const {width, height, fontScale = 1} = Dimensions.get('window');
+      const wide = width >= 500 && width > height;
+      const search_only = wide && keyboardHeight > 0 && height - keyboardHeight < 240 * fontScale;
+      return {dark: Appearance.getColorScheme() === 'dark', wide, search_only};
     },
     // 大きなバックアップでも先に処理中の画面を表示する。
     defer: fn => requestAnimationFrame(() => setTimeout(fn, 0)),
@@ -75,17 +78,18 @@ function start(rootTag, previous) {
     subscriptions.push(Linking.addEventListener('url', checkShare));
     checkShare();
   }
-  if (ios || !__DEV__) {
-    subscriptions.push(
-      Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', ({endCoordinates: c}) => {
-        const height = ios ? c.screenY : Dimensions.get('screen').height - c.height;
-        renderer.fitKeyboard(rootTag, height > 0 ? height : null);
-      }),
-      Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () =>
-        renderer.fitKeyboard(rootTag, null),
-      ),
-    );
+  function adjustKeyboard(coords) {
+    keyboardHeight = coords?.height ?? 0;
+    if (ios || !__DEV__) {
+      const bottom = !coords ? 0 : ios ? coords.screenY : Dimensions.get('screen').height - keyboardHeight;
+      renderer.fitKeyboard(rootTag, bottom > 0 ? bottom : null);
+    }
+    controller.refresh();
   }
+  subscriptions.push(
+    Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', event => adjustKeyboard(event.endCoordinates)),
+    Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => adjustKeyboard(null)),
+  );
   return {
     rootTag,
     controller,

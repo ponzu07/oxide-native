@@ -307,8 +307,9 @@ function createController(
     },
     refresh() {
       if (closed || !state || busy) return;
-      const {dark, wide} = displaySettings();
-      if (state.today !== clock().today || state.dark !== dark || state.wide !== wide) {
+      const {dark, wide, search_only} = displaySettings();
+      if (state.today !== clock().today || state.dark !== dark || state.wide !== wide ||
+          state.search_only !== search_only) {
         syncInput();
         load(state);
       }

@@ -58,7 +58,7 @@ async function boot(
   const app = createController(counted, {
     capabilities,
     defer: db.defer,
-    displaySettings: () => ({dark: !!db.dark, wide: !!db.wide}),
+    displaySettings: () => ({dark: !!db.dark, wide: !!db.wide, search_only: !!db.searchOnly}),
     storage: {
       read: () => db.value,
       readOrder: () => db.order,
@@ -104,7 +104,11 @@ async function boot(
     manager.emit(handle, cancel ? 'topTouchCancel' : 'topTouchEnd', point);
   }
   return {
+    field,
     touch,
+    buttonText: label => button(label).children[0],
+    buttonProps: label => button(label).props,
+    pageProps: () => screen.children[0].props,
     selected: label => button(label).props.accessibilityState.selected,
     tap(label) {
       if (platform !== 'ios') return touch(label);

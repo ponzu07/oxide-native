@@ -20,7 +20,7 @@ test('Rustの変更を2回反映しても画面は1つで、再作成時に下�
     'react-native': {
       AppRegistry: {registerRunnable(name, run) { mount = run; }},
       Platform: {OS: 'android'}, AppState: events, Appearance: events,
-      Dimensions: events, BackHandler: events, Linking: events,
+      Dimensions: events, BackHandler: events, Linking: events, Keyboard: {addListener: listen},
     },
     'expo-sqlite': {},
     'expo-sqlite/kv-store': {},
@@ -65,3 +65,61 @@ test('Rustの変更を2回反映しても画面は1つで、再作成時に下�
   assert.deepEqual(starts, [[1, undefined], [3, draft]]);
   assert.equal(listeners, initial);
 });
+
+for (const [os, dev] of [['android', true], ['android', false], ['ios', true], ['ios', false]]) {
+  test(os + (dev ? 'のExpo Go' : 'の通常版') + 'でキーボードの高さと回転に合わせて操作欄を戻す', () => {
+    const events = new Map();
+    const listen = (name, fn) => {
+      events.set(name, fn);
+      return {remove: () => events.delete(name)};
+    };
+    const extra = {addChangeListener: fn => listen('appearance', fn), addEventListener: listen};
+    const ios = os === 'ios';
+    let dimensions = {width: 840, height: 390, fontScale: 1};
+    let screen, display;
+    const boundaries = [];
+    const dependencies = {
+      'react-native': {
+        Platform: {OS: os}, AppState: extra, BackHandler: extra, Linking: extra,
+        Appearance: {...extra, getColorScheme: () => 'light'},
+        Dimensions: {get: () => dimensions, addEventListener: (_, fn) => listen('resize', fn)},
+        Keyboard: {addListener: listen, metrics: () => ({height: 220})},
+      },
+      'expo-sqlite': {}, 'expo-sqlite/kv-store': {}, './lib/barcode': {},
+      'oxide-native/src/converted': {converted() {}},
+      './generated/app.mjs': {}, 'oxide-native/android/specs/NativeOxide': {},
+      'oxide-native/src/fabric': {createRenderer: () => ({
+        fitKeyboard: (root, height) => boundaries.push([root, height]),
+      })},
+      './lib/storage': {createStorage() {}},
+      './lib/device': {takeShare() {}, cancelScan() {}, listenForDocuments() {}},
+      './lib/presentation': {presentation: () => ({close() {}})},
+      './lib/register': {register: (_registry, _engine, start) => { screen = start(11); }},
+      './lib/controller': {createController(_engine, adapter) {
+        const refresh = () => { display = adapter.displaySettings(); };
+        return {start: refresh, offer() {}, refresh, close() {}};
+      }},
+    };
+    runInNewContext(readFileSync(require.resolve('../index'), 'utf8'), {
+      __DEV__: dev, module: {}, require: name => dependencies[name],
+    });
+    assert.equal(display.search_only, true);
+    dimensions = {width: 390, height: 840};
+    events.get('resize')();
+    assert.equal(display.search_only, false);
+    dimensions = {width: 1150, height: 720};
+    events.get('resize')();
+    assert.equal(display.search_only, false);
+    dimensions = {width: 840, height: 500, fontScale: 2};
+    events.get('resize')();
+    assert.equal(display.search_only, true);
+    const key = ios ? 'keyboardWill' : 'keyboardDid';
+    events.get(key + 'Hide')();
+    assert.equal(display.search_only, false);
+    events.get(key + 'Show')({endCoordinates: {height: 220, screenY: 276}});
+    assert.equal(display.search_only, true);
+    assert.deepEqual(boundaries, !ios && dev ? [] : [[11, null], [11, ios ? 276 : 280]]);
+    screen.close();
+    assert.equal(events.size, 0);
+  });
+}

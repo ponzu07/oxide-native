@@ -475,6 +475,132 @@ for (const platform of ['android', 'ios']) {
     assert.equal(app.state().page, 'Detail');
   });
 
+  test(platform + 'で回転中も同じ欄に検索語を入力できる', async () => {
+    const db = {value: JSON.stringify(fixture())};
+    const app = await boot(db, undefined, {}, platform);
+    const search = '店名・番号・メモを検索';
+    const first = app.field(search);
+    app.type(search, 'こも');
+    for (const wide of [true, false]) {
+      db.wide = wide;
+      app.refresh();
+      assert.equal(app.field(search).handle === first.handle, true);
+      app.type(search, wide ? 'こもれ' : 'こもれび');
+    }
+    assert.equal(app.state().query, 'こもれび');
+    assert.ok(app.labels().includes('1件  クリア'));
+    assert.equal(first.props.returnKeyType, 'search');
+    assert.equal(first.props.submitBehavior, 'blurAndSubmit');
+    assert.equal(first.props.disableFullscreenUI, platform === 'android' ? true : undefined);
+    app.tap('1件  クリア');
+    assert.equal(app.state().query, '');
+    assert.ok(app.labels().includes('8件'));
+  });
+
+  test(platform + 'の横画面で入力中は検索欄と結果を残し、入力後に操作を戻す', async () => {
+    const db = {value: JSON.stringify(fixture()), wide: true};
+    const app = await boot(db, undefined, {}, platform);
+    const search = '店名・番号・メモを検索';
+    const handle = app.field(search).handle;
+    app.type(search, 'こも');
+    db.searchOnly = true;
+    app.refresh();
+    assert.equal(app.field(search).handle === handle, true);
+    assert.equal(app.state().query, 'こも');
+    assert.equal(app.scrollAreas(), 1);
+    for (const label of ['並べ替え', 'メニュー', '＋ カードを追加']) assert.ok(!app.labels().includes(label));
+    app.type(search, '該当なし');
+    assert.ok(app.labels().includes('0件  クリア'));
+    app.tap('0件  クリア');
+    app.type(search, '000314');
+    assert.ok(app.labels().includes('★ こもれび書店'));
+    db.searchOnly = false;
+    app.refresh();
+    assert.equal(app.field(search).handle === handle, true);
+    assert.equal(app.scrollAreas(), 2);
+    assert.ok(app.labels().includes('＋ カードを追加'));
+    assert.equal(app.state().query, '000314');
+    db.searchOnly = true;
+    app.refresh();
+    app.tap('★ こもれび書店');
+    assert.equal(app.state().page, 'Detail');
+    assert.ok(app.labels().includes('000314159'));
+  });
+
+  test(platform + 'で横向きの検索中だけ上下の余白を減らし、入力先とタップ領域を保つ', async () => {
+    const db = {value: JSON.stringify(fixture()), wide: true};
+    const app = await boot(db, undefined, {}, platform);
+    const search = '店名・番号・メモを検索';
+    const field = app.field(search).handle;
+    assert.equal(app.pageProps().padding, 14);
+    app.type(search, 'こも');
+    db.searchOnly = true;
+    app.refresh();
+    assert.equal(app.pageProps().paddingHorizontal, 14);
+    assert.equal(app.pageProps().paddingVertical, 7);
+    const card = app.buttonProps('★ こもれび書店');
+    assert.equal(card.paddingHorizontal, 10);
+    assert.equal(card.paddingVertical, 4);
+    assert.equal(card.minHeight, 48);
+    assert.equal(app.field(search).handle, field);
+    db.searchOnly = false;
+    app.refresh();
+    assert.equal(app.field(search).handle, field);
+    assert.equal(app.pageProps().padding, 14);
+    assert.ok(app.pageProps().paddingVertical == null);
+    assert.equal(app.state().query, 'こも');
+  });
+
+  test(platform + 'で同じ名前から始まる会員証を支店名で選べる', async () => {
+    const prefix = 'あおば書店📚'.repeat(7);
+    const cards = ['東京駅', '大阪駅'].map((station, i) => ({
+      ...fixture().cards[0], id: i + 1, groups: [], starstatus: false,
+      store: prefix + station, cardid: '00012345' + i,
+    }));
+    const db = {value: JSON.stringify({cards, groups: []})};
+    const app = await boot(db, undefined, {}, platform);
+    for (const {store} of cards) {
+      const name = app.buttonText(store);
+      assert.ok(name.children[0].props.text.includes('…'));
+      assert.ok(name.children[0].props.text.endsWith(store.slice(-3)));
+    }
+    db.wide = db.searchOnly = true;
+    app.refresh();
+    app.type('店名・番号・メモを検索', '書店');
+    for (const {store, cardid} of cards) {
+      const name = app.buttonText(store);
+      assert.equal(name.props.numberOfLines, 1);
+      assert.equal(name.props.ellipsizeMode, 'middle');
+      assert.equal(name.children[0].props.text, store);
+      app.tap(store);
+      assert.ok(app.labels().includes(cardid));
+      app.back();
+    }
+    assert.equal(app.state().query, '書店');
+  });
+
+  test(platform + 'で検索中に次のページの会員証を開き、入力後も同じページに戻る', async () => {
+    const card = fixture().cards[0];
+    const cards = Array.from({length: 25}, (_, i) => ({
+      ...card, id: i + 1, store: '支店' + (10 + i), starstatus: false, groups: [],
+    }));
+    const db = {value: JSON.stringify({cards, groups: []}), wide: true, searchOnly: true};
+    const app = await boot(db, undefined, {}, platform);
+    app.type('店名・番号・メモを検索', '支店');
+    assert.ok(app.labels().includes('25件  クリア'));
+    app.tap('次へ');
+    const name = app.labels().find(label => label.startsWith('支店'));
+    assert.ok(name);
+    app.tap(name);
+    assert.equal(app.state().page, 'Detail');
+    db.searchOnly = false;
+    app.refresh();
+    app.back();
+    assert.ok(app.labels().includes(name));
+    assert.ok(app.labels().includes('前へ'));
+    assert.equal(app.state().query, '支店');
+  });
+
   test(platform + 'の横画面で操作欄と一覧を別々にスクロールでき、回転後も検索を維持する', async () => {
     const db = {value: JSON.stringify(fixture())};
     const app = await boot(db, undefined, {}, platform);
@@ -1070,8 +1196,9 @@ test('長い店名も一覧の高さを抑え、検索と詳細には全文を�
   wallet.cards[0].store = title;
   const app = await boot({value: JSON.stringify(wallet)});
   app.type('店名・番号・メモを検索', '末尾');
-  const tile = '★ ' + 'あ'.repeat(32) + '...';
+  const tile = '★ ' + 'あ'.repeat(48) + '…' + 'あ'.repeat(46) + '末尾';
   assert.ok(app.labels().includes(tile));
+  assert.ok(app.labels().includes('★ ' + 'あ'.repeat(16) + '…' + 'あ'.repeat(14) + '末尾'));
   assert.ok(!app.labels().includes(title));
   app.tap(tile);
   assert.ok(app.labels().includes(title));

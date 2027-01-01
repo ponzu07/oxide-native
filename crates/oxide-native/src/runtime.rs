@@ -13,6 +13,7 @@ const APPEARANCE: u32 = 9;
 const WINDOW: u32 = 10;
 const COMMAND: u32 = 12;
 const KEYBOARD: u32 = 13;
+const FOCUS: u32 = 14;
 const HANDLED: f64 = 8.0;
 const KEEP_PRESS: f64 = 11.0;
 const SKIP_STORE: f64 = 4.0;
@@ -293,6 +294,27 @@ impl<S, M, D, R> App<S, M, D, R> {
             .then(|| self.view.build(&self.state, self.window))
     }
 
+    fn notify(&mut self, msg: M, draft: Option<View<M>>) -> u32
+    where
+        M: Clone,
+        R: Into<Response>,
+    {
+        // 同じ表示のまま対象が入れ替わっても、最初の通知より前の操作を送る。
+        if let Some(press) = &mut self.press
+            && press.action.is_none()
+        {
+            press.action = draft
+                .as_ref()
+                .or(self.screen.as_ref())
+                .and_then(|view| view.message(press.id))
+                .cloned();
+        }
+        if self.apply(msg, Cause::Notification) == 0 {
+            self.output.push(HANDLED);
+        }
+        self.output.len() as u32
+    }
+
     fn apply(&mut self, msg: M, cause: Cause) -> u32
     where
         R: Into<Response>,
@@ -396,6 +418,20 @@ where
             self.press = None;
             return self.render(Cause::Other);
         }
+        if phase == FOCUS {
+            if id == 0 || !matches!(x, 0.0 | 1.0) {
+                return 0;
+            }
+            let draft = self.draft_actions();
+            let Some(msg) = draft
+                .as_ref()
+                .or(self.screen.as_ref())
+                .and_then(|view| view.focus_message(id, x == 1.0))
+            else {
+                return 0;
+            };
+            return self.notify(msg, draft);
+        }
         let press = self.press.take();
         if id == 0 && phase == REMOUNT {
             // 保存用の変換ができなくても、現在の状態から新しい画面を作り直せる。
@@ -474,16 +510,7 @@ where
             let Some(msg) = screen.receive(value) else {
                 return 0;
             };
-            // 同じ表示のまま対象が入れ替わっても、最初の通知より前の操作を送る。
-            if let Some(press) = &mut self.press
-                && press.action.is_none()
-            {
-                press.action = screen.message(press.id).cloned();
-            }
-            if self.apply(msg, Cause::Notification) == 0 {
-                self.output.push(HANDLED);
-            }
-            return self.output.len() as u32;
+            return self.notify(msg, draft);
         }
         let Some(msg) = self
             .screen

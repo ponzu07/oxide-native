@@ -13,6 +13,7 @@ exports.BACK = 8;
 exports.APPEARANCE = 9;
 exports.WINDOW = 10;
 exports.KEYBOARD = 13;
+exports.FOCUS = 14;
 
 // 保存対象に変更がない場合だけ描画差分の先頭に付く。空の差分でも保存内容は変わり得る。
 exports.SKIP_STORE = 4;

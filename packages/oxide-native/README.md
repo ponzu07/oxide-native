@@ -7,7 +7,7 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 Start in a new or empty directory with Node.js, npm and rustup installed.
 
 ```sh
-npx oxide-native@0.2.15 init my-app
+npx oxide-native@0.2.16 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -24,7 +24,9 @@ Use `search_input(&state.query, "Search", Msg::Query)` to filter as you type. It
 
 Call `.disabled(true)` to keep an input’s value visible and prevent editing. `.focus_next()` skips disabled fields.
 
-For a three-field form with keyboard navigation, use `npx oxide-native@0.2.15 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
+Use `.on_focus_change(Msg::Focus)` to receive `true` when a field gains focus and `false` when it loses focus. To [check required fields on blur](https://github.com/ponzu07/oxide-native/blob/main/scripts/fixtures/focus.rs), keep the value from each edit. Removing or disabling the field can skip the blur event.
+
+For a card form that checks required fields as you move through them, use `npx oxide-native@0.2.16 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
 
 Use `--template notes` for a [multiline editor](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.rs) that saves the title and body on the device with [Expo SQLite](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.js).
 
@@ -34,13 +36,15 @@ Use `text(path).single_line(Ellipsis::Start)` to show the end of a path or `butt
 
 Use `button(title, Msg::Open).padding(12.).padding_vertical(4.)` for 12 units on each side and 4 above and below. `padding_horizontal` changes just the sides. `padding` sets all four edges.
 
+Use `text("30 pt").accessibility_label("30 points")` to set a spoken label. The visible text and the text copied from a selectable paragraph stay `30 pt`. A blank label restores the default.
+
 ## Add to an Expo app
 
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.15
-cargo add oxide-native@=0.2.15
+npm install --save-exact oxide-native@0.2.16
+cargo add oxide-native@=0.2.16
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.
@@ -81,7 +85,7 @@ For a large collection, pass `{images: name => photos.get(name)}`. Return a bund
 
 ## Accessible buttons
 
-The [ToDo example](https://github.com/ponzu07/oxide-native#accessible-buttons-in-a-list) shows how to give each action a distinct screen reader label and expose checkbox and selection states from Rust. Use `.disabled(true)` to prevent activation.
+The [ToDo example](https://github.com/ponzu07/oxide-native#accessible-buttons-in-a-list) shows how to give each action a distinct screen reader label and expose checkbox and selection states from Rust. Use `.disabled(true)` to prevent activation. The button dims its background and adjusts the text color for contrast.
 
 ## Hot reload
 

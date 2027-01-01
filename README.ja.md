@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.15 init my-app
+npx oxide-native@0.2.16 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -32,7 +32,7 @@ QRコードをExpo Goで開きます。+ボタンを押してから`src/lib.rs`�
 
 | オプション | ひな形 | 試せる操作 |
 | --- | --- | --- |
-| `--template form` | [カード入力](packages/oxide-native/scripts/template/form.rs) | 「次へ」でカード名から番号、メモへ移動し、決定キーでプレビューを開く |
+| `--template form` | [カード入力](packages/oxide-native/scripts/template/form.rs) | 「次へ」で未入力のカード名と番号を確認し、メモの決定キーでプレビューを開く |
 | `--template notes` | [メモ](packages/oxide-native/scripts/template/notes.rs) | 複数行の本文を入力し、[端末に自動保存](packages/oxide-native/scripts/template/notes.js)した続きを再起動後に書く |
 
 Androidのデモ(MP4) | [カード入力と再編集(19秒)](docs/assets/card-form.mp4?raw=true) | [メモの保存、再起動と追記(21秒)](docs/assets/notes.mp4?raw=true)
@@ -114,10 +114,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.15
+npm install --save-exact oxide-native@0.2.16
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.15
+cargo add oxide-native@=0.2.16
 cargo add serde --features derive
 ```
 
@@ -157,6 +157,8 @@ identifier_input(&s.number, "会員番号", "例 0012-AB", Msg::Number)
 
 `.disabled(true)`を付けると値を表示したまま編集を無効にします。`.focus_next()`は無効な欄を飛ばします。
 
+`.on_focus_change(Msg::Focus)`は入力欄に移ると`true`、離れると`false`を渡します。[欄を離れてから必須項目を確認する例](scripts/fixtures/focus.rs)では、編集中に受け取った値を使います。欄を削除または無効化したときは通知されないことがあります。
+
 複数行のメモには`text_area(&state.note, "メモを入力", Msg::Note)`を使います。改行キーで行を追加でき、変更のたびに改行を含む全文を受け取ります。`.focus_next()`や`.on_submit(...)`を指定すると、改行キーの動作が切り替わります。
 
 ### 長い文章を表示する
@@ -175,6 +177,8 @@ col([
 `button(title, Msg::Open).single_line(Ellipsis::Middle)`は中央を省略し、店名の先頭と末尾の支店名を残します。ファイル名など末尾を優先したい文章には`text(path).single_line(Ellipsis::Start)`を使います。
 
 `button(title, Msg::Open).padding(12.).padding_vertical(4.)`で左右に12、上下に4の余白を取ります。左右だけを変えるには`padding_horizontal`を使います。`padding`は上下左右をまとめて設定します。
+
+`text("30 pt").accessibility_label("30ポイント")`で本文に読み上げ名を付けられます。画面の文字とコピーする内容は`30 pt`のままです。空白だけの読み上げ名を指定すると本文に戻ります。
 
 行数を制限しても元の文章は残ります。表示したくない情報はあらかじめ除いてください。
 
@@ -410,13 +414,13 @@ button("削除", Msg::Delete(index))
     .accessibility_label(format!("{}を削除", task.title))
 ```
 
-`.checked(task.done)`を付けると、チェックボックスとして完了状態を伝えます。絞り込みには`.selected(active)`を使います。`.disabled(true)`はボタンを薄く表示し、タップ、キーボード、読み上げからの操作を無効にします。
+`.checked(task.done)`を付けると、チェックボックスとして完了状態を伝えます。絞り込みには`.selected(active)`を使います。`.disabled(true)`はタップ、キーボード、読み上げからの操作を無効にします。無効なボタンは背景を薄くし、文字が読みにくいときは指定した文字色も調整します。
 
 [TalkBackで完了を切り替えて一覧を絞り込む動画(44秒、読み上げ文の表示あり、音声なし)](docs/assets/todo-talkback.mp4?raw=true)
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.14で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.15で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

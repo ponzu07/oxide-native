@@ -199,7 +199,7 @@ for (const platform of ['android', 'ios']) {
   });
 }
 
-function editingRows(platform, mixed = false) {
+function editingRows(platform, kind = 5, mixed = false) {
   const {render, frames, fabric, commands, events} = sample(platform);
   function show(...keys) {
     let id = 1;
@@ -207,7 +207,7 @@ function editingRows(platform, mixed = false) {
       // キーのない見出しをまたぐ場合は、画面から外れた入力欄を選び直す。
       ...(mixed && key === 1 ? [2, ++id, 0, 0, 16, 1] : [63, ++id, 0, 0, 16, key, 1]),
       62, ++id, 0, 0, 16, 0, 1,
-      5, ++id, 0, 0, 16, ...string('本'), ...string('名前'),
+      kind, ++id, 0, 0, 16, ...string('本'), ...string('名前'),
     ])]);
     return frames.at(-1).children[0].children.map(row => row.children[0].children[0]);
   }
@@ -217,7 +217,7 @@ function editingRows(platform, mixed = false) {
 
 for (const platform of ['android', 'ios']) {
   test(platform + 'で行を前に移した直後に入力先が外れたら、元の欄に一度だけ戻す', () => {
-    const {show, emit, commands, events} = editingRows(platform, true);
+    const {show, emit, commands, events} = editingRows(platform, 5, true);
     const [a, b] = show(1, 2);
     emit(b, 'topFocus');
     const [, kept] = show(0, 2, 1);
@@ -250,7 +250,7 @@ for (const platform of ['android', 'ios']) {
   test(platform + 'で行を移した後に別の欄を選んだら入力先を戻さない', t => {
     t.mock.timers.enable({apis: ['setTimeout']});
     for (const action of ['touch', 'edit', 'other', 'timeout', 'remove']) {
-      const {show, emit, commands} = editingRows(platform, true);
+      const {show, emit, commands} = editingRows(platform, 5, true);
       const [a, b] = show(1, 2);
       emit(b, 'topFocus');
       const [kept] = show(2, 1);
@@ -480,6 +480,52 @@ for (const platform of ['android', 'ios']) {
     assert.equal(body().children[0].props.text, full);
   });
 
+  test(platform + 'で本文と読み上げ名を独立して更新し、読み上げ名を解除できる', () => {
+    const {render, frames} = sample(platform);
+    const label = () => frames.at(-1).children[0];
+    render([1, 69, 1, 0, 0, 16, ...string('30 pt'), ...string('30ポイント'), 0, 0, 2]);
+    const initial = label();
+    assert.equal(initial.props.accessible, true);
+    assert.equal(initial.props.accessibilityLabel, '30ポイント');
+    assert.equal(initial.props.numberOfLines, 2);
+    assert.equal(initial.children[0].props.text, '30 pt');
+    render([5, 69, 1, 0, 0, 16, ...string('30 pt'), ...string('残り30ポイント📚'), 1, 1, 2]);
+    assert.equal(label().tag, initial.tag);
+    assert.equal(label().props.accessibilityLabel, '残り30ポイント📚');
+    assert.equal(label().props.selectable, true);
+    assert.equal(label().props.ellipsizeMode, 'middle');
+    assert.equal(label().children[0].props.text, '30 pt');
+    render([2, 1, ...string('30pt')]);
+    assert.equal(label().children[0].props.text, '30pt');
+    assert.equal(label().props.accessibilityLabel, '残り30ポイント📚');
+    render([5, 3, 1, 0, 0, 16, ...string('30pt')]);
+    assert.equal(label().tag, initial.tag);
+    assert.equal(label().props.accessibilityLabel, null);
+    assert.equal(label().props.selectable, null);
+    assert.equal(label().props.numberOfLines, null);
+    assert.equal(label().props.accessible, platform === 'ios' ? true : null);
+    assert.equal(label().children[0].props.text, '30pt');
+  });
+
+  test(platform + 'で読み上げ名を外してもコピーできる本文のフォーカスを保つ', () => {
+    const {render, frames} = sample(platform);
+    const current = () => frames.at(-1).children[0];
+    render([1, 69, 1, 0, 0, 16, ...string('30 pt'), ...string('残り30ポイント'), 0, 1, 0]);
+    const tag = current().tag;
+    assert.equal(current().props.accessible, true);
+    render([5, 61, 1, 0, 0, 16, ...string('30 pt'), 1, 0]);
+    assert.equal(current().tag, tag);
+    assert.equal(current().props.selectable, true);
+    assert.equal(current().props.accessibilityLabel, null);
+    assert.equal(current().props.accessible, true);
+    render([5, 69, 1, 0, 0, 16, ...string('31 pt'), ...string('残り31ポイント'), 0, 1, 0]);
+    assert.equal(current().tag, tag);
+    assert.equal(current().props.accessible, true);
+    assert.equal(current().props.selectable, true);
+    assert.equal(current().props.accessibilityLabel, '残り31ポイント');
+    assert.equal(current().children[0].props.text, '31 pt');
+  });
+
   test(platform + 'で上下と左右の余白を分け、再描画で元に戻す', () => {
     const {render, frames} = sample(platform);
     const root = () => frames.at(-1).children[0];
@@ -654,6 +700,55 @@ for (const platform of ['android', 'ios']) {
     }
   });
 
+  test(platform + 'で無効なボタンの文字を親の背景に合わせ、再開時に指定色を戻す', () => {
+    const {render, frames} = sample(platform);
+    const brightness = color => {
+      const [r, g, b] = [16, 8, 0].map(shift => {
+        const n = ((color >>> shift) & 255) / 255;
+        return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+    };
+    const over = (top, bottom) => {
+      const a = (top >>> 24) / 255;
+      let rgb = 0;
+      for (const shift of [16, 8, 0]) {
+        const channel = c => (c >>> shift) & 255;
+        rgb |= Math.round(a * channel(top) + (1 - a) * channel(bottom)) << shift;
+      }
+      return rgb;
+    };
+    for (const [panel, tint, fill, ink] of [
+      [0xffffffff, 0, 0xff006b59, -1],
+      [0xff102120, 0, 0xffeab487, 0xff333333],
+      [0xff080910, 0x66988990, 0x88006b59, 0xfffaffff],
+      [0xff737373, 0, 0x00000000, 0xff757575],
+      [0xff68777f, 0x44000000, 0x77999999, 0xff808080],
+    ]) {
+      const group = (id, color) => [11, id, 12, 0, 18, 0, 0, -1, color, -1, 0, 0, 1];
+      const button = flag => [18, 3, 12, 0, 18, 0, 0, ink, fill, 8, 0, 1,
+        ...string('確認'), ...string('確認'), -1, -1, flag];
+      const last = () => frames.at(-1).children[0].children[0].children[0];
+      render([1, ...group(1, panel), ...group(2, tint), ...button(1)]);
+      const disabled = last();
+      const background = disabled.props.backgroundColor;
+      const text = disabled.children[0].props.color;
+      assert.equal(disabled.props.opacity ?? 1, 1);
+      assert.equal(text >>> 24, 255);
+      assert.ok((background >>> 24) <= (fill >>> 24));
+      const a = brightness(over(background, over(tint, panel)));
+      const b = brightness(text);
+      assert.ok(Math.max(a, b) / Math.min(a, b) >= 4.5);
+      render([5, ...button(0)]);
+      assert.equal(last().tag, disabled.tag);
+      assert.equal(last().props.backgroundColor, fill | 0);
+      assert.equal(last().children[0].props.color, ink | 0);
+      render([5, ...button(1)]);
+      assert.equal(last().props.backgroundColor, background);
+      assert.equal(last().children[0].props.color, text);
+    }
+  });
+
   test(platform + 'で押しているボタンの無効化と再開を同じ要素に反映する', () => {
     const {render, frames, fabric, events, commands} = sample(platform);
     const plain = [4, 1, 0, 0, 16, ...string('保存')];
@@ -671,7 +766,8 @@ for (const platform of ['android', 'ios']) {
     render([5, ...plain]);
     const restored = frames[2].children[0];
     assert.equal(restored.tag, button.tag);
-    assert.equal(restored.props.opacity, null);
+    assert.equal(restored.props.backgroundColor, button.props.backgroundColor);
+    assert.equal(restored.children[0].props.color, button.children[0].props.color);
     assert.deepEqual(restored.props.accessibilityState, {selected: false, disabled: false});
     fabric.emit(button.handle, 'topTouchEnd', press);
     assert.deepEqual(events, [[1, 0, 30, 12]]);
@@ -699,7 +795,7 @@ for (const platform of ['android', 'ios']) {
     assert.equal(remove.props.accessibilityState.disabled, true);
     assert.equal(remove.props.onAccessibilityTap, undefined);
     assert.equal(remove.props.nativeForegroundAndroid, undefined);
-    assert.ok(remove.props.opacity < 1);
+    assert.ok((remove.props.backgroundColor >>> 24) < 255);
     const activate = platform === 'ios' ? 'topAccessibilityTap' : 'topClick';
     for (const type of ['topTouchStart', 'topTouchEnd', activate]) {
       fabric.emit(remove.handle, type, {identifier: 0, pageX: 12, pageY: 10});
@@ -1578,6 +1674,87 @@ for (const platform of ['android', 'ios']) {
   });
 }
 
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で入力先の変更を1回ずつ伝え、入力値と決定キーに干渉しない', () => {
+    const {render, frames, events, fabric, commands} = sample(platform);
+    const draw = (first = 1005) => {
+      render([1, 1, 1, 0, 0, 16, 2,
+        first, 2, 0, 0, 16, ...string('本'), ...string('店名'),
+        969, 3, 0, 0, 16, ...string(''), ...string('任意'), ...string('メモ')]);
+      return frames.at(-1).children[0].children;
+    };
+    const [a, b] = draw();
+    assert.equal(a.props.onFocus, true);
+    assert.equal(a.props.onBlur, true);
+    const fire = (field, type) => fabric.emit(field.handle, type, {});
+    fire(a, 'topFocus');
+    fire(a, 'topFocus');
+    fabric.emit(a.handle, 'topChange', {text: '本店', eventCount: 1});
+    fabric.emit(a.handle, 'topSubmitEditing', {text: '本店', eventCount: 1});
+    assert.equal(commands.filter(([, cmd]) => cmd === 'focus').length, 1);
+    fire(a, 'topBlur');
+    fire(a, 'topBlur');
+    fire(b, 'topFocus');
+    assert.deepEqual(events, [[2, 14, 1, 0], [2, 4, '本店'], [2, 14, 0, 0], [3, 14, 1, 0]]);
+    const [plain, same] = draw(45);
+    assert.equal(same.tag, b.tag);
+    assert.equal(plain.tag, a.tag);
+    assert.ok(!plain.props.onFocus && !plain.props.onBlur);
+    fire(plain, 'topFocus');
+    fire(b, 'topBlur');
+    assert.deepEqual(events.slice(4), [[3, 14, 0, 0]]);
+    const [locked] = draw(125);
+    assert.notEqual(locked.tag, a.tag);
+    fire(locked, 'topFocus');
+    fire(a, 'topBlur');
+    assert.equal(events.length, 5);
+  });
+
+  test(platform + 'でフォーカス通知先の消えた画面に遅れた入力を渡さない', () => {
+    const {render, frames, fabric, events} = sample(platform);
+    render([1, 965, 1, 0, 0, 16, 0, 0]);
+    const old = frames.at(-1).children[0];
+    fabric.emit(old.handle, 'topFocus', {});
+    render([1, 3, 1, 0, 0, 16, ...string('別画面')]);
+    fabric.emit(old.handle, 'topBlur', {});
+    fabric.emit(old.handle, 'topFocus', {});
+    assert.deepEqual(events, [[1, 14, 1, 0]]);
+    for (const bad of [961, 1085, 1925]) {
+      assert.throws(() => render([1, bad, 1, 0, 0, 16, 0, 0]), /Unknown oxide-native view/);
+    }
+  });
+
+  test(platform + 'で行の入れ替え中に入力先を戻してもフォーカスの通知を増やさない', t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const {show, emit, commands, events} = editingRows(platform, 965, true);
+    const [a, b] = show(1, 2);
+    emit(b, 'topFocus');
+    const [kept] = show(2, 1);
+    assert.equal(kept.tag, b.tag);
+    emit(b, 'topBlur');
+    emit(a, 'topFocus');
+    emit(a, 'topBlur');
+    emit(b, 'topFocus');
+    t.mock.timers.tick(1000);
+    assert.deepEqual(commands, [[kept, 'focus', []]]);
+    assert.deepEqual(events, [[7, 14, 1, 0]]);
+    emit(b, 'topBlur');
+    assert.deepEqual(events.at(-1), [4, 14, 0, 0]);
+  });
+
+  test(platform + 'で入力先を元に戻せなければ実際の移動先を通知する', t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const {show, emit, events} = editingRows(platform, 965, true);
+    const [a, b] = show(1, 2);
+    emit(b, 'topFocus');
+    show(2, 1);
+    emit(b, 'topBlur');
+    emit(a, 'topFocus');
+    t.mock.timers.tick(1000);
+    assert.deepEqual(events, [[7, 14, 1, 0], [4, 14, 0, 0], [7, 14, 1, 0]]);
+  });
+}
+
 function delayedFrame(t) {
   t.mock.timers.enable({apis: ['setTimeout']});
   const old = globalThis.requestAnimationFrame;
@@ -1591,9 +1768,25 @@ function delayedFrame(t) {
 }
 
 for (const platform of ['android', 'ios']) {
+  test(platform + 'で並べ替え後の入力先が約0.5秒後に戻っても通知は増えない', t => {
+    const paint = delayedFrame(t);
+    const {show, emit, events} = editingRows(platform, 965, true);
+    const [, field] = show(1, 2);
+    emit(field, 'topFocus');
+    show(2, 1);
+    paint();
+    t.mock.timers.tick(227);
+    emit(field, 'topBlur');
+    paint();
+    t.mock.timers.tick(537);
+    emit(field, 'topFocus');
+    t.mock.timers.tick(2000);
+    assert.deepEqual(events, [[7, 14, 1, 0]]);
+  });
+
   test(platform + 'で行の移動後に画面更新が遅れても同じ入力欄に一度だけ戻す', t => {
     const paint = delayedFrame(t);
-    const {show, emit, commands, events} = editingRows(platform, true);
+    const {show, emit, commands, events} = editingRows(platform, 965, true);
     const [, field] = show(1, 2);
     emit(field, 'topFocus');
     const [kept] = show(2, 1);
@@ -1604,27 +1797,56 @@ for (const platform of ['android', 'ios']) {
     paint();
     t.mock.timers.tick(2000);
     emit(field, 'topBlur');
-    assert.deepEqual(events, []);
+    assert.deepEqual(events, [[7, 14, 1, 0], [4, 14, 0, 0]]);
     assert.equal(commands.length, 1);
   });
 
-  test(platform + 'で画面の更新が済んだら別の操作で離れた入力先を戻さない', t => {
+  test(platform + 'で入力先を戻す画面更新が遅れても同じ欄への通知を増やさない', t => {
     const paint = delayedFrame(t);
-    const {show, emit, commands} = editingRows(platform, true);
+    const {show, emit, commands, events} = editingRows(platform, 965, true);
     const [, field] = show(1, 2);
     emit(field, 'topFocus');
     const [kept] = show(2, 1);
-    assert.deepEqual(commands.splice(0), platform === 'ios' ? [[kept, 'focus', []]] : []);
+    emit(field, 'topBlur');
+    t.mock.timers.tick(2000);
+    emit(field, 'topFocus');
+    paint();
+    t.mock.timers.tick(2000);
+    assert.deepEqual(commands, [[kept, 'focus', []]]);
+    assert.deepEqual(events, [[7, 14, 1, 0]]);
+  });
+
+  test(platform + 'で入力先が戻らなければ画面更新後に欄を離れたことを知らせる', t => {
+    const paint = delayedFrame(t);
+    const {show, emit, events} = editingRows(platform, 965, true);
+    const [, field] = show(1, 2);
+    emit(field, 'topFocus');
+    show(2, 1);
+    emit(field, 'topBlur');
     paint();
     t.mock.timers.tick(1000);
-    emit(field, 'topBlur');
-    assert.deepEqual(commands, []);
+    assert.deepEqual(events, [[7, 14, 1, 0], [4, 14, 0, 0]]);
+  });
+
+  test(platform + 'で画面更新を待つ間に別の欄に触れたら選び直した入力先を通知する', t => {
+    const paint = delayedFrame(t);
+    const {show, emit, events} = editingRows(platform, 965, true);
+    const [a, b] = show(1, 2);
+    emit(b, 'topFocus');
+    show(2, 1);
+    emit(b, 'topBlur');
+    emit(a, 'topTouchStart');
+    emit(a, 'topFocus');
+    assert.deepEqual(events, [[7, 14, 1, 0], [4, 14, 0, 0], [7, 14, 1, 0]]);
+    paint();
+    t.mock.timers.tick(2000);
+    assert.equal(events.length, 3);
   });
 }
 
 test('iOSで入れ替え後の通知が1秒以上遅れても移動直後に入力先を一度だけ戻す', t => {
   const paint = delayedFrame(t);
-  const {show, emit, commands} = editingRows('ios', true);
+  const {show, emit, commands} = editingRows('ios', 5, true);
   const [a, b] = show(1, 2);
   emit(b, 'topFocus');
   const [kept] = show(2, 1);
@@ -1648,7 +1870,7 @@ function* orders(keys) {
 }
 
 test('iOSで編集中の行が追い越した行だけを作り直す', () => {
-  const {show, emit, commands, events} = editingRows('ios');
+  const {show, emit, commands, events} = editingRows('ios', 965);
   const [a, b, c, d] = show(1, 2, 3, 4);
   emit(c, 'topFocus');
   const [p, q, r, s] = show(2, 3, 1, 4);
@@ -1659,7 +1881,7 @@ test('iOSで編集中の行が追い越した行だけを作り直す', () => {
   emit(a, 'topChange', {eventCount: 1, text: '移動前'});
   emit(c, 'topChange', {eventCount: 1, text: '本屋'});
   assert.deepEqual(commands, []);
-  assert.deepEqual(events, [[7, 4, '本屋']]);
+  assert.deepEqual(events, [[10, 14, 1, 0], [7, 4, '本屋']]);
   const [u, v, w, x] = show(2, 3, 1, 4);
   assert.deepEqual([u.tag, v.tag, w.tag, x.tag], [p.tag, q.tag, r.tag, s.tag]);
   emit(r, 'topFocus');
@@ -1671,7 +1893,7 @@ test('iOSで編集中の行が追い越した行だけを作り直す', () => {
 test('iOSで挿入と削除を伴う行の交換でも選択中の欄を外さない', () => {
   for (const order of orders([0, 1, 2, 3, 4])) {
     for (const current of [1, 2, 3, 4]) {
-      const {show, emit, commands, events} = editingRows('ios');
+      const {show, emit, commands, events} = editingRows('ios', 965);
       const old = show(1, 2, 5, 3, 4);
       const active = old[[1, 2, 5, 3, 4].indexOf(current)];
       emit(active, 'topFocus');
@@ -1684,7 +1906,7 @@ test('iOSで挿入と削除を伴う行の交換でも選択中の欄を外さ�
       emit(kept, 'topChange', {eventCount: 2, text: '本屋'});
       assert.deepEqual(commands, []);
       assert.deepEqual(events.at(-1), [4 + 3 * order.indexOf(current), 4, '本屋']);
-      assert.equal(events.length, 1);
+      assert.equal(events.length, 2);
     }
   }
 });
