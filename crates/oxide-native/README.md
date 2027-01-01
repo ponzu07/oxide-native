@@ -2,7 +2,7 @@
 
 Define views and state transitions in Rust. The companion JavaScript package renders the views through React Native Fabric on Android and iOS.
 
-To [create a starter app](https://github.com/ponzu07/oxide-native#create-an-app), run `npx oxide-native@0.2.23 init my-app`.
+To [create a starter app](https://github.com/ponzu07/oxide-native#create-an-app), run `npx oxide-native@0.2.24 init my-app`.
 
 Add `--template form` to try [a card form that checks each required field on blur](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs). Use `.focus_next()` to move between fields and `.on_submit(message)` to submit the form.
 
@@ -41,8 +41,8 @@ Display a [registered image](https://github.com/ponzu07/oxide-native#display-an-
 Install matching versions of this crate and the [npm package](https://www.npmjs.com/package/oxide-native) in your Expo app.
 
 ```sh
-cargo add oxide-native@=0.2.23
-npm install --save-exact oxide-native@0.2.23
+cargo add oxide-native@=0.2.24
+npm install --save-exact oxide-native@0.2.24
 ```
 
 See the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) or try the [counter](https://github.com/ponzu07/oxide-native/tree/main/examples/counter) and [ToDo app](https://github.com/ponzu07/oxide-native/tree/main/examples/todo).

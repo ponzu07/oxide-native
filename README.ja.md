@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.23 init my-app
+npx oxide-native@0.2.24 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -24,7 +24,9 @@ npm start
 
 QRコードをExpo Goで開きます。+ボタンを押してから`src/lib.rs`の文字サイズを変更して保存すると、カウントを保ったまま数字の大きさが変わります。
 
-最初のコマンドに`--app-id jp.example.notes`を付けると、AndroidとiOSに同じ識別子を設定できます。同名のアプリを1台で試すときは別々の識別子を使います。省略時は配布前に`app.json`の識別子を変更してください。
+最初のコマンドに`--name "読書 メモ📚"`を付けると、ディレクトリ名を変えずに端末での表示名を指定できます。アプリIDと保存先は変わりません。
+
+`--app-id jp.example.notes`を付けると、AndroidとiOSに同じ識別子を設定できます。同名のアプリを1台で試すときは別々の識別子を使います。省略時は配布前に`app.json`の識別子を変更してください。
 
 作成したディレクトリで`npm test`を実行すると、端末を起動せずに`src/lib.rs`の処理をテストできます。
 
@@ -48,7 +50,7 @@ containers/expo init ../my-app
 containers/expo start ../my-app 192.168.1.20
 ```
 
-上の表のひな形と`--app-id`は最初のコマンドにも指定できます。PCとスマートフォンを信頼できる同じネットワークにつなぎ、`192.168.1.20`をPCのIPv4アドレスに変えてください。Expo GoでQRコードを開き、`../my-app/src/lib.rs`を編集します。Ctrl+Cで終了し、次回は2行目だけで起動できます。
+最初のコマンドには上の表のひな形、`--name`、`--app-id`を指定できます。PCとスマートフォンを信頼できる同じネットワークにつなぎ、`192.168.1.20`をPCのIPv4アドレスに変えてください。Expo GoでQRコードを開き、`../my-app/src/lib.rs`を編集します。Ctrl+Cで終了し、次回は2行目だけで起動できます。
 
 8081番を使っている場合は、起動コマンドの末尾に`--port 8082`を付けます。
 
@@ -115,10 +117,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.23
+npm install --save-exact oxide-native@0.2.24
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.23
+cargo add oxide-native@=0.2.24
 cargo add serde --features derive
 ```
 
@@ -435,7 +437,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.21で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.22で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

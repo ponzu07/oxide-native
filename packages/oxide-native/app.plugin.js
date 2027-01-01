@@ -1,5 +1,6 @@
 const {
-  AndroidConfig, withAndroidManifest, withAndroidStyles, withAppBuildGradle, withXcodeProject,
+  AndroidConfig, withAndroidManifest, withAndroidStyles, withAppBuildGradle,
+  withSettingsGradle, withStringsXml, withXcodeProject,
 } = require('expo/config-plugins');
 const { configureProject } = require('./scripts/ios');
 const { rustTargets } = require('./scripts/android');
@@ -50,10 +51,40 @@ const withRustAndroid = (config) => withAppBuildGradle(config, (mod) => {
   return mod;
 });
 
+function withAppName(config) {
+  config = withSettingsGradle(config, (mod) => {
+    const gradle = mod.modResults;
+    if (gradle.language !== 'groovy' || !mod.name || !/^[a-z0-9-]+$/.test(mod.slug ?? '')) return mod;
+    const name = AndroidConfig.Name.sanitizeNameForGradle(mod.name);
+    // 表示名をGradleに使えない場合や、置換時に$が展開される場合はディレクトリ由来の名前を使う。
+    if (name.trim() && !/^\.|\.$|\$/.test(name)) return mod;
+    const start = gradle.contents.search(/^rootProject\.name\s*=/m);
+    if (start < 0) return mod;
+    const prefix = gradle.contents.slice(0, start);
+    let rest = gradle.contents.slice(start);
+    // Expoの置換で$`が設定ファイルの先頭部分に展開される。
+    const repeats = name.replaceAll('$$', '').split('$`').length - 1;
+    for (let i = 0; i < repeats && prefix.includes('\n'); i++) {
+      const at = rest.indexOf(prefix);
+      if (at < 0 || at > rest.indexOf('\n')) break;
+      rest = rest.slice(at + prefix.length);
+    }
+    gradle.contents = prefix + rest.replace(/^.*/, `rootProject.name = '${mod.slug}'`);
+    return mod;
+  });
+  return withStringsXml(config, (mod) => {
+    // 表示名に複数の%があってもAndroidの書式指定として扱わない。
+    const label = mod.modResults.resources.string?.find(item => item.$?.name === 'app_name');
+    if (label?._?.includes('%')) label.$.formatted ??= 'false';
+    return mod;
+  });
+}
+
 module.exports = (config) => {
   config = withArchitectures(config);
   config = withSystemBars(config);
   config = withDisplayChanges(config);
+  config = withAppName(config);
   config = withRustAndroid(config);
   return withXcodeProject(config, (mod) => {
     configureProject(mod.modResults);
