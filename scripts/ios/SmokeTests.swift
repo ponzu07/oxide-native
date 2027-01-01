@@ -54,7 +54,7 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(save.isHittable, app.debugDescription)
         XCTAssertFalse(frame.isEmpty)
         XCTAssertEqual(frame, save.frame)
-        print("RETRY_READY", mode, NSStringFromCGRect(frame))
+        print("RETRY_READY", mode, frame.origin.x, frame.origin.y, frame.width, frame.height)
         attachScreenshot()
         save.tap()
         find("Saving paused")
