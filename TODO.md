@@ -1,12 +1,13 @@
-# v0.2.17の確認項目
+# v0.2.18の確認項目
 
-[v0.2.16の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.16)
+[v0.2.17の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.17)
 
-## 編集の開始と入力案内
+## ToDoのひな形
 
-- [x] [編集ボタンから直接入力](examples/todo/test/converted.test.js)
-- [x] [入力先を変えた後の再描画](packages/oxide-native/test/fabric.test.js)
-- [x] [会員証のカード名と番号の入力案内](apps/catima/test/app.test.js)
+- [x] [アプリ名と保存先の分離](packages/oxide-native/test/init.test.js)
+- [x] [タスク名の編集と削除の取り消し](packages/oxide-native/scripts/template/todo.rs)
+- [x] [入力途中の再起動と完了状態の復元](scripts/fixtures/todo.test.js)
+- [x] [Podmanでの作成](containers/expo.test.mjs)
 
 ## 継続して確認する項目
 

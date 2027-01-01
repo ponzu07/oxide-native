@@ -18,8 +18,8 @@ const reserved = new Set(`
 `.trim().split(/\s+/));
 
 exports.init = function init(destination, example = 'counter', appId) {
-  if (!['counter', 'form', 'notes'].includes(example)) {
-    throw new Error('Choose --template counter, --template form or --template notes.');
+  if (!['counter', 'form', 'notes', 'todo'].includes(example)) {
+    throw new Error('Choose --template counter, --template form, --template notes or --template todo.');
   }
   if (appId !== undefined && (appId.length > 223 || !/^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)+$/.test(appId) ||
       appId.split('.').some(part => reserved.has(part)))) {
@@ -38,6 +38,7 @@ exports.init = function init(destination, example = 'counter', appId) {
     ? (words.slice(0, 32).replace(/-$/, '') || 'app') + '-' + suffix
     : words;
   const identifier = appId ?? 'com.example.app' + suffix;
+  const storage = example === 'notes' || example === 'todo';
   const files = {
     'package.json': json({
       name: slug,
@@ -53,7 +54,7 @@ exports.init = function init(destination, example = 'counter', appId) {
       },
       dependencies: {
         expo: '58.1.5',
-        ...(example === 'notes' && {'expo-sqlite': '58.0.20'}),
+        ...(storage && {'expo-sqlite': '58.0.20'}),
         'oxide-native': version,
         react: '19.3.0',
         'react-native': '0.88.2',
@@ -90,8 +91,8 @@ panic = "abort"
 strip = "debuginfo"
 `,
     'src/lib.rs': template(example === 'counter' ? 'lib.rs' : example + '.rs'),
-    'index.js': example === 'notes'
-      ? template('notes.js').replace('__APP_KEY__', appId ?? slug + '.' + suffix)
+    'index.js': storage
+      ? template(example + '.js').replace('__APP_KEY__', appId ?? slug + '.' + suffix)
       : template('index.js'),
     '.gitignore': 'node_modules/\ntarget/\ngenerated/\n.expo/\ndist/\n/android/\n/ios/\n*.log\n.env*.local\n',
   };

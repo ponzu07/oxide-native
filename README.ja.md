@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.17 init my-app
+npx oxide-native@0.2.18 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -34,8 +34,9 @@ QRコードをExpo Goで開きます。+ボタンを押してから`src/lib.rs`�
 | --- | --- | --- |
 | `--template form` | [カード入力](packages/oxide-native/scripts/template/form.rs) | 「次へ」で未入力のカード名と番号を確認し、メモの決定キーでプレビューを開く |
 | `--template notes` | [メモ](packages/oxide-native/scripts/template/notes.rs) | 複数行の本文を入力し、[端末に自動保存](packages/oxide-native/scripts/template/notes.js)した続きを再起動後に書く |
+| `--template todo` | [ToDo](packages/oxide-native/scripts/template/todo.rs) | タスクの追加と編集、完了、削除の取り消し。アプリを開き直して[保存したタスク](packages/oxide-native/scripts/template/todo.js)を確認 |
 
-Androidのデモ(MP4) | [カード入力と再編集(19秒)](docs/assets/card-form.mp4?raw=true) | [メモの保存、再起動と追記(21秒)](docs/assets/notes.mp4?raw=true)
+Androidのデモ(MP4) | [カード入力と再編集(19秒)](docs/assets/card-form.mp4?raw=true) | [メモの保存、再起動と追記(21秒)](docs/assets/notes.mp4?raw=true) | [タスクの編集、完了と削除の取り消し(20秒)](docs/assets/tasks-template.mp4?raw=true)
 
 <details>
 <summary>Podmanで作成してExpo Goで開く(x86_64 Linux)</summary>
@@ -47,7 +48,7 @@ containers/expo init ../my-app
 containers/expo start ../my-app 192.168.1.20
 ```
 
-最初のコマンドに`--template form`を付けるとカード入力、`--template notes`を付けるとメモを作れます。`--app-id`も指定できます。PCとスマートフォンを信頼できる同じネットワークにつなぎ、`192.168.1.20`をPCのIPv4アドレスに変えてください。Expo GoでQRコードを開き、`../my-app/src/lib.rs`を編集します。Ctrl+Cで終了し、次回は2行目だけで起動できます。
+上の表のひな形と`--app-id`は最初のコマンドにも指定できます。PCとスマートフォンを信頼できる同じネットワークにつなぎ、`192.168.1.20`をPCのIPv4アドレスに変えてください。Expo GoでQRコードを開き、`../my-app/src/lib.rs`を編集します。Ctrl+Cで終了し、次回は2行目だけで起動できます。
 
 8081番を使っている場合は、起動コマンドの末尾に`--port 8082`を付けます。
 
@@ -114,10 +115,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.17
+npm install --save-exact oxide-native@0.2.18
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.17
+cargo add oxide-native@=0.2.18
 cargo add serde --features derive
 ```
 
