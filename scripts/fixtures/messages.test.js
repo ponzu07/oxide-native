@@ -17,10 +17,24 @@ function screen(t, platform) {
     delete globalThis.__DEV__;
     delete globalThis.nativeFabricUIManager;
   });
+  const alerts = [];
+  const listeners = new Set();
+  const AppState = {
+    currentState: 'active',
+    addEventListener(event, handle) {
+      assert.equal(event, 'change');
+      listeners.add(handle);
+      return {remove: () => listeners.delete(handle)};
+    },
+  };
+  const state = value => {
+    AppState.currentState = value;
+    for (const handle of [...listeners]) handle(value);
+  };
   const events = {addEventListener() { return {remove() {}}; }};
   require.cache[rn] = {loaded: true, exports: {
     AppRegistry: {registerRunnable(_, run) { launch = run; }},
-    AppState: events,
+    AppState, Alert: {alert: title => alerts.push(title)},
     BackHandler: events,
     Keyboard: {addListener: events.addEventListener},
     Platform: {OS: platform},
@@ -50,13 +64,40 @@ function screen(t, platform) {
     emit(button, 'topTouchEnd', {...touch, timestamp: 62});
   };
   return {
-    register, launch: args => launch(args), emit: (...args) => emit(...args),
+    alerts, state, register, launch: args => launch(args), emit: (...args) => emit(...args),
     change: (text, eventCount) => emit(field(), 'topChange', {text, eventCount}),
     title, field, ask, storage, writes, button: index => page.children[index],
   };
 }
 
 for (const platform of ['android', 'ios']) {
+  test(platform + 'で再読み込みと画面の再作成をまたいで復帰時に保存を再試行する', async t => {
+    const {alerts, state, register, launch, change, field, storage, writes} = screen(t, platform);
+    const {showStorageError} = require('oxide-native');
+    const write = storage.write;
+    let send;
+    const subscribe = notify => { send = notify; };
+    storage.key = 'calendar';
+    storage.write = () => { throw new Error('空き容量不足'); };
+    storage.onError = action => showStorageError(action, '予定');
+    register(await import('../generated/app.mjs?pause-' + platform), storage, {subscribe});
+    launch({rootTag: 1});
+    change('メモ📚', 1);
+    state('background');
+    send('予定/朝');
+    send('予定/夜🌙');
+    await Promise.resolve();
+    register(await import('../generated/app.mjs?resume-' + platform), storage, {subscribe});
+    launch({rootTag: 2});
+    assert.deepEqual(writes, []);
+    storage.write = write;
+    state('active');
+    await Promise.resolve();
+    assert.deepEqual(writes.map(JSON.parse), ['夜🌙']);
+    assert.deepEqual(alerts, []);
+    assert.equal(field().value, 'メモ📚');
+  });
+
   test(platform + 'の通知を順に反映し、再読み込みしたら古い通知元を切り離す', async t => {
     const {register, launch, emit, title, field, ask, storage, writes, button: at} = screen(t, platform);
     const stops = [];

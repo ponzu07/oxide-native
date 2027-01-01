@@ -10,7 +10,7 @@ register(__DEV__ ? require('./generated/app.mjs') : null, {
     if (action === 'read') {
       showStorageError('Could not open your tasks', 'Saving is paused to protect your saved tasks. Unsaved changes will be lost if you close the app.');
     } else {
-      showStorageError('Could not save your tasks', 'Check your free space and edit again to retry.');
+      showStorageError('Could not save your tasks', 'Check your free space, then return to the app to retry.');
     }
   },
 });

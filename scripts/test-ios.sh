@@ -45,13 +45,34 @@ esac
 bundle_id=$(node -p 'require("./app.json").expo.ios.bundleIdentifier')
 npx expo prebuild --platform ios --no-clean --no-install
 (cd ios && pod install)
-xcodebuild -workspace "ios/$scheme.xcworkspace" -scheme "$scheme" \
-  -configuration Release -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath "$out" -jobs 3 ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO build >"$out/build.log" 2>&1 || {
+
+# Expoのモジュール検出だけが時間切れになった場合に限り、同じビルドを1回だけやり直す。
+scan_timed_out() {
+  awk '
+    /`ExpoModulesMacros scan-modules` timed out after [0-9]+ ms/ { timeout = 1 }
+    /error: Scanning for @ExpoModule classes .*missing from the modules provider/ { missing = 1; next }
+    /error:|error\[|Undefined symbols|fatal:/ { other = 1 }
+    END { exit !(timeout && missing && !other) }
+  ' "$out/build.log"
+}
+
+for attempt in 1 2; do
+  if xcodebuild -workspace "ios/$scheme.xcworkspace" -scheme "$scheme" \
+    -configuration Release -destination 'generic/platform=iOS Simulator' \
+    -derivedDataPath "$out" -jobs 3 ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO build >"$out/build.log" 2>&1; then
+    break
+  else
+    status=$?
+  fi
+  if [[ $attempt == 1 && $status == 65 ]] && scan_timed_out; then
+    mv "$out/build.log" "$out/scan-timeout.log"
+    echo 'Expo module scan timed out. Retrying the build once.' >&2
+    continue
+  fi
   grep -E 'error:|^error\[|Undefined symbols|ld: |fatal:' "$out/build.log" | tail -60 || true
   tail -50 "$out/build.log"
   exit 1
-}
+done
 app="$out/Build/Products/Release-iphonesimulator/$scheme.app"
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"

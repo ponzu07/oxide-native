@@ -1,13 +1,14 @@
-# v0.2.22の確認項目
+# v0.2.23の確認項目
 
-[v0.2.21の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.21)
+[v0.2.22の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.22)
 
-## UIテスト
+## 保存の再試行
 
-- [x] [端末を使わないフォームの入力と再編集](packages/oxide-native/scripts/template/form.rs)
-- [x] [入力先と読み上げ名の保持](packages/oxide-native/test/fabric.test.js)
-- [x] [フォームの入力と編集への復帰](scripts/fixtures/form.test.js)
-- [x] [テスト用IDと差分更新](crates/oxide-native/src/tests.rs)
+- [x] [アプリ復帰時の再保存と警告](packages/oxide-native/test/foreground.test.js)
+- [x] [変換と書き込みの失敗後に確定した内容だけを再保存](packages/oxide-native/test/queued.test.js)
+- [x] [開発中の再読み込みと画面の再作成](scripts/fixtures/messages.test.js)
+- [x] [ToDoの再起動後の復元](examples/todo/test/input/InputTest.java)
+- [x] [タップを取り消した後も確定分だけを保存](examples/todo/test/converted.test.js)
 
 ## 継続して確認する項目
 

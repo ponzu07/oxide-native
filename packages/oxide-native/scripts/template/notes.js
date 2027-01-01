@@ -12,7 +12,7 @@ register(__DEV__ ? require('./generated/app.mjs') : null, {
     if (action === 'read') {
       showStorageError('Could not open your note', 'Saving is paused to protect your original note. Unsaved changes will be lost if you close the app.');
     } else {
-      showStorageError('Could not save your note', 'Check your free space and edit again to retry.');
+      showStorageError('Could not save your note', 'Check your free space, then return to the app to retry.');
     }
   },
 }, {
