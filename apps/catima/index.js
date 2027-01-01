@@ -42,6 +42,8 @@ function start(rootTag, previous) {
   const controller = createController(engine, {
     storage: createStorage(openDatabaseSync, legacy),
     capabilities,
+    refresh: renderer.refresh,
+    reloadError: message => console.warn(message),
     displaySettings() {
       const {width, height, fontScale = 1} = Dimensions.get('window');
       const wide = width >= 500 && width > height;

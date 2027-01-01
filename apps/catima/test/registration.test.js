@@ -25,7 +25,7 @@ test('Rustの変更を2回反映しても画面は1つで、再作成時に下�
     'expo-sqlite': {},
     'expo-sqlite/kv-store': {},
     'oxide-native/src/converted': {converted: code => code},
-    'oxide-native/src/fabric': {createRenderer() {}},
+    'oxide-native/src/fabric': {createRenderer: () => ({})},
     './lib/barcode': {},
     './lib/storage': {createStorage() {}},
     './lib/device': {cancelScan() {}, takeShare() {}},
@@ -34,7 +34,10 @@ test('Rustの変更を2回反映しても画面は1つで、再作成時に下�
       createController(code) {
         return {
           start(previous) { starts.push([code, previous]); },
-          replace(next) { changes.push(next); },
+          replace(next, accept) {
+            changes.push(next);
+            if (next !== 'failed') accept();
+          },
           offer() {},
           close() { return draft; },
         };
@@ -59,7 +62,8 @@ test('Rustの変更を2回反映しても画面は1つで、再作成時に下�
   assert.ok(initial > 0);
   load(2);
   load(3);
-  assert.deepEqual(changes, [2, 3]);
+  load('failed');
+  assert.deepEqual(changes, [2, 3, 'failed']);
   mount({rootTag: 1});
   mount({rootTag: 2});
   assert.deepEqual(starts, [[1, undefined], [3, draft]]);

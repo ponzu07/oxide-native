@@ -2,7 +2,7 @@
 
 **English** | [日本語](README.md)
 
-This unofficial [Catima](https://github.com/CatimaLoyalty/Android) port stores loyalty cards, balances and photos on your phone. The app uses the published npm and crates.io packages for [oxide-native 0.2.18](../../README.md). Its interface is in Japanese.
+This unofficial [Catima](https://github.com/CatimaLoyalty/Android) port stores loyalty cards, balances and photos on your phone. The app uses the published npm and crates.io packages for [oxide-native 0.2.19](../../README.md). Its interface is in Japanese.
 
 [Android demo (34s MP4)](docs/demo.mp4?raw=true) | [Filter cards and show a QR code in landscape (18s MP4)](docs/demo-wide.mp4?raw=true)
 
@@ -71,6 +71,8 @@ Images and PDFs can be up to 32 MB. Choose an unencrypted PDF with at most 20 pa
 ## Development
 
 Rust drives [navigation](src/lib.rs), [layout](src/ui.rs) and [card management](src/wallet.rs). JavaScript handles [device features](lib/device.js) and [presentation](lib/presentation.js). The app uses internal oxide-native APIs. Check compatibility when upgrading.
+
+If a hot reload cannot restore your cards or draft, you can keep editing on the current screen. Save your changes and fix the restore code before reloading.
 
 Run `npm run check` in this directory. Follow the [Android module checks](README.md#開発) for Kotlin changes. With an empty wallet on the emulator, run the matching UI test.
 

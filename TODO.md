@@ -1,16 +1,19 @@
-# v0.2.20の確認項目
+# v0.2.21の確認項目
 
-[v0.2.19の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.19)
+[v0.2.20の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.20)
 
-## 入力と貼り付けの上限
+## キーボードと入力
 
-- [x] [入力上限を切り替えた後の既存の値と削除](packages/oxide-native/test/fabric.test.js)
-- [x] [番号のロックと解除、名前とメモへの移動](scripts/fixtures/locked.test.js)
+- [x] [数字、小数、電話、メールとURLの入力](packages/oxide-native/test/fabric.test.js)
+- [x] [キーボードを変えた後の入力上限と次の欄への移動](crates/oxide-native/src/tests.rs)
 
-## iOSのキーボード
+## Catimaの再読み込み
 
-- [x] [変換中の表示領域と下書き、再読み込み、閉じた後の通知](examples/todo/test/converted.test.js)
-- [x] [Catimaの横向き検索と操作欄の復元](apps/catima/test/registration.test.js)
+- [x] [保存済みカード、編集中の番号と写真の保持](apps/catima/test/app.test.js)
+
+## 会員証の読み上げ
+
+- [x] [カードの詳細とコード提示で店名を見出しに指定](apps/catima/test/app.test.js)
 
 ## 継続して確認する項目
 

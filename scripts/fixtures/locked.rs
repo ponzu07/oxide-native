@@ -44,6 +44,7 @@ fn view(state: &State) -> View<Msg> {
             .focus_next(),
         identifier_input(&state.number, "Number", "Example 0012", Msg::Number)
             .focus_next()
+            .keyboard_type(KeyboardType::NumberPad)
             .max_length(6)
             .disabled(state.locked),
         text_area(&state.memo, "Memo", Msg::Memo)

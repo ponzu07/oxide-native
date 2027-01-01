@@ -28,13 +28,14 @@ function checkStoredWallet(wallet) {
 
 function createController(
   engine,
-  {storage, render, perform, barcodePng, error, dismiss, capabilities, displaySettings, defer = fn => fn()},
+  {storage, render, perform, barcodePng, error, dismiss, capabilities, displaySettings, refresh, reloadError = error, defer = fn => fn()},
 ) {
   let state;
   let saved;
   let source;
   let locked = false;
   let busy = false;
+  let waiting;
   let closed = false;
   let pendingInput = false;
   let picture;
@@ -98,6 +99,34 @@ function createController(
         notice: 'カードを読み込めません。データ保護のため保存を停止しています。',
       });
     }
+  }
+
+  // 切り替え中は保存や写真選択を行わず、同じ下書きを描画できたときだけ操作先を変える。
+  function replace(next, accept) {
+    if (closed) return;
+    if (busy) {
+      waiting = () => replace(next, accept);
+      return;
+    }
+    if (next !== engine && (!engine.memory || engine.memory !== next.memory)) {
+      try {
+        syncInput();
+        const frame = next.load(JSON.stringify(state)).slice();
+        if (!frame.length) throw new Error('画面を復元できません。');
+        const restored = JSON.parse(next.store());
+        for (const name of Object.keys(state)) {
+          if (JSON.stringify(restored[name]) !== JSON.stringify(state[name]))
+            throw new Error('編集内容を引き継げません。');
+        }
+        refresh(() => render(frame, picture, restored.dark));
+        engine = next;
+        state = restored;
+      } catch {
+        reloadError('変更を反映できませんでした。元の画面で編集を続けられます。');
+        return;
+      }
+    }
+    accept?.();
   }
 
   function reply(response, effect = state.effect) {
@@ -214,7 +243,12 @@ function createController(
       key = picture = undefined;
     }
     render(frame, picture, state.dark);
-    if (!state.effect) return;
+    if (!state.effect) {
+      const resume = waiting;
+      waiting = undefined;
+      resume?.();
+      return;
+    }
     if (state.effect === 'merge') {
       busy = true;
       defer(() => reply({type: 'Merge'}));
@@ -320,14 +354,11 @@ function createController(
         load(state);
       }
     },
-    replace(next) {
-      syncInput();
-      engine = next;
-      if (!busy) load({...state, effect: ''});
-    },
+    replace,
     close() {
       if (closed) return;
       closed = true;
+      waiting = undefined;
       try {
         if (locked || !state || state.incoming) return;
         if (!['Home', 'Editor', 'Format', 'Photos', 'PhotoDraft', 'Discard', 'Balance', 'GroupEdit'].includes(state.page)) return;

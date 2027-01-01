@@ -22,6 +22,9 @@ const LIMITED_BUTTON = 66;
 const SINGLE_TEXT = 67;
 const SINGLE_BUTTON = 68;
 const NAMED_TEXT = 69;
+const KEYBOARD_STEP = 7680;
+const keyboards = [null, 'number-pad', 'decimal-pad', 'phone-pad', 'email-address', 'url'];
+const pads = new Set(['number-pad', 'decimal-pad', 'phone-pad']);
 const LIMITED_INPUT = 3840;
 const AUTO_FOCUS = 1920;
 const FOCUS_INPUT = 960;
@@ -195,7 +198,9 @@ function readStyle(input, extended, split) {
 function readHeader(input) {
   // 決定キーと末尾へのスクロールは、操作を登録した要素だけが通知する。
   // 0から59までは従来の種類と装飾、決定キーの組み合わせ。
-  const encodedTag = input.number();
+  const tagWithKeyboard = input.number();
+  const keyboard = Math.floor(tagWithKeyboard / KEYBOARD_STEP);
+  const encodedTag = tagWithKeyboard - keyboard * KEYBOARD_STEP;
   const limited = encodedTag >= LIMITED_INPUT;
   const tagWithAutoFocus = limited ? encodedTag - LIMITED_INPUT : encodedTag;
   const autoFocus = tagWithAutoFocus >= AUTO_FOCUS;
@@ -217,12 +222,18 @@ function readHeader(input) {
   const kind = base + (extended ? code - 10 : code);
   const invalidAction = (advance || (action && kind !== 6)) && !isInput(kind);
   const invalidDisabled = disabled && (advance || action || !isInput(kind));
-  if (invalidAction || invalidDisabled || ((inline || limited) && !isInput(kind)) ||
+  const invalidKeyboard = keyboard < 0 || keyboard >= keyboards.length ||
+    (keyboard !== 0 && (kind === TEXT_AREA || !isInput(kind)));
+  if (invalidKeyboard || invalidAction || invalidDisabled || ((inline || limited) && !isInput(kind)) ||
       ((watchFocus || autoFocus) && (disabled || !isInput(kind)))) throw new Error('Unknown oxide-native view');
   const id = input.number();
   const style = readStyle(input, extended, split);
-  if (id === 1 && (style.layout.flex || kind === 6)) style.layout.alignSelf = 'stretch';
-  return {kind, id, action, inline, advance, disabled, extended, style, watchFocus, autoFocus, limited};
+  if (id === 1) {
+    // 中央に寄せた列では子を伸ばしても、入力欄の幅が短い入力例に縮む。
+    const wideColumn = (kind === 1 || kind === KEYED_COLUMN) && style.align === 2;
+    if (style.layout.flex || kind === 6 || wideColumn) style.layout.alignSelf = 'stretch';
+  }
+  return {kind, id, action, inline, advance, disabled, extended, style, watchFocus, autoFocus, limited, keyboardType: keyboards[keyboard]};
 }
 
 function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, platform = 'android', resolveImage) {
@@ -241,6 +252,35 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
   let moving;
   let restoring;
   let paste;
+
+  // Fabricから現在の画面上の位置を取得する。表示前や取り外した欄では移動しない。
+  function bounds(item) {
+    let box;
+    fabric.measure(item.node, (_x, _y, _width, height, _left, top) => {
+      if (height > 0 && Number.isFinite(top + height)) box = {top, height, bottom: top + height};
+    });
+    return box;
+  }
+
+  function revealField() {
+    const field = focused;
+    if (!ios || !field || !fabric.measure) return;
+    let list = field.parent;
+    while (list && list.kind !== 6) list = list.parent;
+    if (!list) return;
+    afterFrame(0, () => {
+      if (focused !== field || tree.inputs.get(field.id) !== field) return;
+      const box = bounds(field);
+      const area = bounds(list);
+      if (!box || !area || (box.top >= area.top && box.bottom <= area.bottom)) return;
+      if (box.top <= area.top && box.bottom >= area.bottom) return;
+      const content = bounds(list.children[0]);
+      if (!content || content.height <= area.height) return;
+      const start = box.top < area.top ? box.top : box.bottom - area.height;
+      const y = Math.max(0, Math.min(start - content.top, content.height - area.height));
+      fabric.dispatchCommand(list.node, 'scrollTo', [0, y, false]);
+    });
+  }
 
   function reportFocus() {
     if (reported === focused) return;
@@ -312,6 +352,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       if (type === 'topFocus') {
         focused = target;
         moving = undefined;
+        revealField();
         if (restoring && restoring.field !== target) return;
         restoring = undefined;
         reportFocus();
@@ -583,6 +624,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     let displaced;
     let editableCount = 0;
     let requested;
+    let refocus;
     const {texts, buttons, scrolls, inputs} = append ? tree : {
       texts: new Map(), buttons: new Map(), scrolls: new Set(), inputs: new Map(),
     };
@@ -688,6 +730,13 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       return item;
     }
 
+    function resetKeyboard(old, props) {
+      // Androidは切り替え前の小数点やメールの設定が残る。
+      if (!ios) return old.keyboardType !== props.keyboardType;
+      // iPhoneの数字キー上のボタンは初回の「次へ」や「完了」のまま残る。
+      return old.returnKeyType !== props.returnKeyType && pads.has(old.keyboardType) && pads.has(props.keyboardType);
+    }
+
     function attachFields() {
       // 行ごとに1欄だけのフォームでも、行の削除を入力先の変更と取り違えない。
       if (tree?.inputs.size) matchFields(tree.inputs.values(), inputs.values());
@@ -712,9 +761,13 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         // 表示時は端末に任せ、既存の欄へ切り替えるときは画面を更新してから選ぶ。
         const select = autoFocus && !requested &&
           (!previous?.autoFocus || (!kept && previous === focused));
+        const replace = kept && resetKeyboard(kept.props, props);
+        if (replace) kept = undefined;
         if (select && !kept) props.autoFocus = true;
         const field = create(parent, name, props, kind, undefined, kept, value);
         if (select) requested = field;
+        if (replace && previous === focused) refocus = field;
+        if (replace && previous === reported) reported = field;
         field.autoFocus = autoFocus;
         field.id = id;
         field.next = undefined;
@@ -806,6 +859,9 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         const value = input.string();
         const placeholder = input.string();
         const identifier = kind === IDENTIFIER;
+        // Androidのurl指定では文字入力の種別が欠ける。自動訂正を切った文字入力を使う。
+        const keyboardType = !ios && header.keyboardType === 'url' ? 'default' :
+          header.keyboardType ?? (ios && identifier ? 'numbers-and-punctuation' : undefined);
         const area = kind === TEXT_AREA;
         const search = kind === SEARCH;
         const accessibilityLabel = kind === INPUT ? placeholder : input.string();
@@ -821,19 +877,19 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
           ...(!ios && {underlineColorAndroid: 0, focusable: !header.disabled}),
           ...(!ios && header.inline && {disableFullscreenUI: true}),
           ...((ios || kind !== INPUT) && {accessibilityLabel}),
-          ...((ios || identifier || search) && {autoCapitalize: 'none'}),
-          ...(identifier && {autoCorrect: false}),
+          ...((ios || identifier || search || keyboardType) && {autoCapitalize: 'none'}),
+          ...((identifier || keyboardType) && {autoCorrect: false}),
           ...(area && {
             submitBehavior: 'newline',
             ...(ios ? {scrollEnabled: true, smartInsertDelete: false} : {textAlignVertical: 'top'}),
             maxHeight: 196,
           }),
           ...(submit && {onSubmitEditing: true}),
-          ...((submit || search) && {returnKeyType: search ? 'search' : 'done'}),
+          ...((submit || search || (ios && header.keyboardType)) && {returnKeyType: search ? 'search' : 'done'}),
           // iOSの1行入力も連続入力で文字が抜けないようにUITextViewで受け、改行キーで確定する。
           ...((submit || search || (ios && !area)) && {submitBehavior: 'blurAndSubmit'}),
-          ...(ios && identifier && {
-            keyboardType: 'numbers-and-punctuation',
+          ...(keyboardType && {keyboardType}),
+          ...(ios && keyboardType && {
             spellCheck: false,
             smartInsertDelete: false,
           }),
@@ -909,7 +965,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     readView(root, header);
     if (inputs.size) attachFields();
     if (reported && inputs.get(reported.id) !== reported) reported = undefined;
-    let refocus;
+    if (requested) refocus = undefined;
     if (focused) {
       if (inputs.get(focused.id) !== focused) {
         focused = moving = undefined;
@@ -1006,6 +1062,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     root.props = {...root.props, maxHeight: height};
     root.node = fabric.cloneNodeWithNewProps(root.node, {maxHeight});
     fabric.completeRoot(rootTag, [root.node]);
+    if (height) revealField();
   }
   // 開発中の差し替えでは同じ入力欄を引き継ぐ。描画が中断したら元の欄と操作先に戻す。
   function refresh(replace) {
