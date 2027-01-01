@@ -28,7 +28,8 @@ const engine = __DEV__
 function start(rootTag, previous) {
   const display = presentation(globalThis.nativeFabricUIManager);
   const ios = Platform.OS === 'ios';
-  let keyboardHeight = Keyboard.metrics?.()?.height ?? 0;
+  const opening = Keyboard.metrics?.();
+  let keyboardHeight = opening?.height ?? 0;
   const renderer = createRenderer(
     (...args) => {
       if (args[1] === 0) cancelScan();
@@ -72,6 +73,12 @@ function start(rootTag, previous) {
     }),
   ];
   if (ios) {
+    if (keyboardHeight > 0 && opening.screenY > 0) renderer.fitKeyboard(rootTag, opening.screenY);
+    subscriptions.push(Keyboard.addListener('keyboardDidChangeFrame', ({endCoordinates}) => {
+      const {height, screenY} = endCoordinates;
+      if (keyboardHeight && Number.isFinite(height) && height > 0 &&
+          screenY > 0 && screenY < Dimensions.get('window').height) adjustKeyboard(endCoordinates);
+    }));
     const documents = listenForDocuments(Linking, controller.offer);
     if (documents) subscriptions.push(documents);
   } else if (Platform.OS === 'android') {

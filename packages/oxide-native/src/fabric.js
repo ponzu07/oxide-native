@@ -22,6 +22,7 @@ const LIMITED_BUTTON = 66;
 const SINGLE_TEXT = 67;
 const SINGLE_BUTTON = 68;
 const NAMED_TEXT = 69;
+const LIMITED_INPUT = 3840;
 const AUTO_FOCUS = 1920;
 const FOCUS_INPUT = 960;
 const AXIS_PADDING = 480;
@@ -194,7 +195,9 @@ function readStyle(input, extended, split) {
 function readHeader(input) {
   // 決定キーと末尾へのスクロールは、操作を登録した要素だけが通知する。
   // 0から59までは従来の種類と装飾、決定キーの組み合わせ。
-  const tagWithAutoFocus = input.number();
+  const encodedTag = input.number();
+  const limited = encodedTag >= LIMITED_INPUT;
+  const tagWithAutoFocus = limited ? encodedTag - LIMITED_INPUT : encodedTag;
   const autoFocus = tagWithAutoFocus >= AUTO_FOCUS;
   const tagWithFocus = autoFocus ? tagWithAutoFocus - AUTO_FOCUS : tagWithAutoFocus;
   const watchFocus = tagWithFocus >= FOCUS_INPUT;
@@ -214,12 +217,12 @@ function readHeader(input) {
   const kind = base + (extended ? code - 10 : code);
   const invalidAction = (advance || (action && kind !== 6)) && !isInput(kind);
   const invalidDisabled = disabled && (advance || action || !isInput(kind));
-  if (invalidAction || invalidDisabled || (inline && !isInput(kind)) ||
+  if (invalidAction || invalidDisabled || ((inline || limited) && !isInput(kind)) ||
       ((watchFocus || autoFocus) && (disabled || !isInput(kind)))) throw new Error('Unknown oxide-native view');
   const id = input.number();
   const style = readStyle(input, extended, split);
   if (id === 1 && (style.layout.flex || kind === 6)) style.layout.alignSelf = 'stretch';
-  return {kind, id, action, inline, advance, disabled, extended, style, watchFocus, autoFocus};
+  return {kind, id, action, inline, advance, disabled, extended, style, watchFocus, autoFocus, limited};
 }
 
 function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, platform = 'android', resolveImage) {
@@ -237,6 +240,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
   let reported;
   let moving;
   let restoring;
+  let paste;
 
   function reportFocus() {
     if (reported === focused) return;
@@ -253,6 +257,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
 
   function onEvent(target, type, event) {
     if (type === 'topTouchStart') {
+      paste = undefined;
       moving = undefined;
       if (restoring) {
         restoring = undefined;
@@ -281,6 +286,29 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         return;
       }
       if (!target.props.editable) return;
+      if (ios && type === 'topSelectionChange') {
+        if (paste?.field !== target) return;
+        const {start, end, seen} = paste;
+        const position = event.selection?.start;
+        if (target.limit && target === focused && target.eventCount === event.eventCount &&
+            event.text === target.value && position === event.selection?.end) {
+          if (!seen && position === end) {
+            paste.seen = true;
+            return;
+          }
+          // 上限で切れた貼り付けの直後に、iOSが挿入前の位置を再通知することがある。
+          if (seen && position === start) {
+            fabric.dispatchCommand(target.node, 'setTextAndSelection', [event.eventCount, null, end, end]);
+          }
+        }
+        paste = undefined;
+        return;
+      }
+      if (ios && type === 'topKeyPress') {
+        target.keyAt = event.eventCount;
+        paste = undefined;
+        return;
+      }
       if (type === 'topFocus') {
         focused = target;
         moving = undefined;
@@ -291,6 +319,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       }
       if (type === 'topBlur') {
         if (target !== focused) return;
+        paste = undefined;
         focused = undefined;
         if (moving) {
           // 並べ替え中に一時的に入力先が外れても、同じ欄に戻れば通知しない。
@@ -318,15 +347,27 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       if (typeof event.text !== 'string' || event.eventCount < target.eventCount) return;
       const next = target.next;
       if (event.eventCount > target.eventCount) {
+        paste = undefined;
+        if (ios && target.limit && !submit && target === focused && target.keyAt !== target.eventCount) {
+          const end = event.selection?.end;
+          const start = end - (event.text.length - target.value.length);
+          if (start >= 0 && start < end && end <= event.text.length && end === event.selection?.start &&
+              target.value.slice(0, start) === event.text.slice(0, start) &&
+              target.value.slice(start) === event.text.slice(end)) {
+            const turn = paste = {field: target, start, end, seen: false};
+            afterFrame(0, () => { if (paste === turn) paste = undefined; });
+          }
+        }
         target.eventCount = event.eventCount;
         if (!submit || event.text !== target.value) {
           target.value = event.text;
           dispatch(target.id, CHANGE, event.text);
           // Rustが入力を整形しても、端末が整形前の文字で決定を通知することがある。
           target.unformatted = target.props.onSubmitEditing && target.value !== event.text ? event.text : undefined;
-          if (ios && tree.inputs.get(target.id) === target) {
+          if ((ios || target.limit) && tree.inputs.get(target.id) === target) {
             const patch = {};
-            if (updateInputLabel(target, patch)) {
+            const changed = updateLimit(target, patch);
+            if ((ios && updateInputLabel(target, patch)) || changed) {
               target.node = fabric.cloneNodeWithNewProps(target.node, patch);
               rebuildPath(target.parent);
               fabric.completeRoot(tree.rootTag, [tree.root.node]);
@@ -404,12 +445,22 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     return true;
   }
 
+  // 既存の値が上限より長い場合も削除できるようにし、短くなるたびに上限を戻す。
+  function updateLimit(item, patch) {
+    if (!item.limit) return false;
+    const next = Math.max(item.limit, item.value.length);
+    if (next === item.props.maxLength) return false;
+    patch.maxLength = item.props.maxLength = next;
+    return true;
+  }
+
   function setValue(item, text) {
     // 変換中の文字を書き戻すと、変換やカーソル位置が失われる。
     if (item.value === text) return false;
     item.unformatted = undefined;
     item.value = text;
     const props = {text, mostRecentEventCount: item.eventCount};
+    updateLimit(item, props);
     if (ios) updateInputLabel(item, props);
     item.node = fabric.cloneNodeWithNewProps(item.node, props);
     fabric.dispatchCommand(item.node, 'setTextAndSelection', [
@@ -585,6 +636,8 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     }
 
     function create(parent, name, props, kind, key, previous, value) {
+      const limit = props.maxLength;
+      if (limit) props.maxLength = Math.max(limit, value.length);
       let item;
       if (kind && previous?.kind === kind && previous.key === key) {
         item = previous;
@@ -593,13 +646,17 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         item.children = [];
         item.nextGroup = 0;
         setProps(item, props);
-        if (isInput(kind)) setValue(item, value);
+        if (isInput(kind)) {
+          item.limit = limit;
+          setValue(item, value);
+        }
       } else {
         // Fabric側はイベントの宛先を弱参照で持つ。表示中はJS側で保持する。
         item = {kind, key, tag: nextTag, parent, children: [], props};
         let initial = props;
         if (isInput(kind)) {
           item.value = value;
+          item.limit = limit;
           item.eventCount = 0;
           initial = {...props, text: value, mostRecentEventCount: 0};
           if (ios) updateInputLabel(item, initial);
@@ -752,9 +809,14 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         const area = kind === TEXT_AREA;
         const search = kind === SEARCH;
         const accessibilityLabel = kind === INPUT ? placeholder : input.string();
+        const maxLength = header.limited ? input.number() : 0;
+        if (header.limited && (!Number.isInteger(maxLength) || maxLength < 1 || maxLength > 65535)) {
+          throw new Error('Invalid oxide-native input length');
+        }
         const background = fieldBrightness(parent, layout.backgroundColor);
         const props = {
           placeholder,
+          ...(maxLength && {maxLength}),
           placeholderTextColor: inputHint(background),
           ...(!ios && {underlineColorAndroid: 0, focusable: !header.disabled}),
           ...(!ios && header.inline && {disableFullscreenUI: true}),

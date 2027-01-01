@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.19 init my-app
+npx oxide-native@0.2.20 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -115,10 +115,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.19
+npm install --save-exact oxide-native@0.2.20
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.19
+cargo add oxide-native@=0.2.20
 cargo add serde --features derive
 ```
 
@@ -147,8 +147,10 @@ Rustとnpmの版が異なると、ビルドが成功しても新しい入力欄�
 `identifier_input`は先頭の0や英字、記号を文字列のまま受け取り、自動修正を無効にします。iOSでは数字と記号のキーボードで始まります。
 
 ```rust
-identifier_input(&s.number, "会員番号", "例 0012-AB", Msg::Number)
+identifier_input(&s.number, "会員番号", "例 0012-AB", Msg::Number).max_length(12)
 ```
+
+`.max_length(12)`で入力と貼り付けの上限を指定します。UTF-16の単位で数えるため、`本📚`は3単位です。既存の値は切り捨てません。`.max_length(0)`で解除できます。
 
 読み上げ名は欄ごとに異なる固定の名前にし、空欄に表示する入力例は別に指定します。書式はアプリ側で検証してください。
 
@@ -245,7 +247,7 @@ oxide_native::app!((), update, responsive = view);
 
 `width`と`height`は[アプリのウィンドウ](https://reactnative.dev/docs/dimensions)の大きさで、取得前は0です。`color_scheme`で配色も分かります。文字の拡大はOSに任せ、`font_scale`は配置の判断に使います。Androidでは設定画面からアプリに戻ると文字倍率が反映されます。
 
-`keyboard_height`は[ソフトキーボードの高さ](https://reactnative.dev/docs/keyboard)です。非表示のときや通知を受け取れない環境では0です。ToDoでは横向きや入力中に高さが足りないとき、見出しを隠し、タスクと絞り込みを一緒にスクロールできます。
+`keyboard_height`は[ソフトキーボードの高さ](https://reactnative.dev/docs/keyboard)です。非表示のときや通知を受け取れない環境では0です。iOSではキーボードを表示したまま高さが変わったときも反映します。ToDoでは横向きや入力中に高さが足りないとき、見出しを隠し、タスクと絞り込みを一緒にスクロールできます。
 
 Androidで入力欄の隣にボタンを残したいときは、その欄に`.disable_fullscreen_input()`を付けます。キーボードによっては全画面表示になることがあります。iOSの動作は変わりません。
 
@@ -425,7 +427,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.17で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.18で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

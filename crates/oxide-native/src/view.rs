@@ -25,6 +25,7 @@ enum Kind<M> {
         auto_focus: bool,
         submit: Submit<M>,
         inline: bool,
+        max_length: u16,
         disabled: bool,
     },
 }
@@ -315,6 +316,7 @@ fn input_field<M>(
         auto_focus: false,
         submit: Submit::Blur,
         inline: false,
+        max_length: 0,
         disabled: false,
     })
 }
@@ -356,6 +358,7 @@ impl<M> Node<M> {
                 auto_focus,
                 submit,
                 inline,
+                max_length,
                 disabled,
                 ..
             } => {
@@ -374,6 +377,7 @@ impl<M> Node<M> {
                 } else {
                     tag
                 };
+                let tag = if *max_length > 0 { tag + 3840.0 } else { tag };
                 if !disabled && *auto_focus {
                     tag + 1920.0
                 } else {
@@ -436,6 +440,7 @@ impl<M> Node<M> {
                 value,
                 placeholder,
                 field,
+                max_length,
                 ..
             } => {
                 encode_string(value, out);
@@ -446,6 +451,9 @@ impl<M> Node<M> {
                 | Field::Search(label) = field
                 {
                     encode_string(label, out);
+                }
+                if *max_length > 0 {
+                    out.push(f64::from(*max_length));
                 }
             }
         }
@@ -509,6 +517,7 @@ impl<M> View<M> {
                         focus,
                         auto_focus,
                         inline,
+                        max_length,
                         submit,
                         disabled,
                     } => {
@@ -530,6 +539,7 @@ impl<M> View<M> {
                             focus,
                             auto_focus,
                             inline,
+                            max_length,
                             submit,
                             disabled,
                         }
@@ -629,6 +639,21 @@ impl<M> View<M> {
     pub fn on_submit(mut self, message: M) -> Self {
         if let Kind::Input { submit, .. } = &mut self.0[0].kind {
             *submit = Submit::Message(message);
+        }
+        self
+    }
+
+    /// キーボードからの入力と貼り付けに上限を設ける。0で解除する。
+    /// UTF-16の単位で数える。たとえば「本📚」は3単位。
+    /// 既存の値は切り捨てない。保存できる内容はアプリでも確認する。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    /// let field = identifier_input("", "会員番号", "例 001234", |s| s).max_length(6);
+    /// ```
+    pub fn max_length(mut self, length: u16) -> Self {
+        if let Kind::Input { max_length, .. } = &mut self.0[0].kind {
+            *max_length = length;
         }
         self
     }
@@ -1106,6 +1131,7 @@ impl<M> View<M> {
                         focus,
                         auto_focus,
                         inline,
+                        max_length,
                         submit,
                         disabled,
                         ..
@@ -1117,6 +1143,7 @@ impl<M> View<M> {
                         focus: old_focus,
                         auto_focus: old_auto_focus,
                         inline: old_inline,
+                        max_length: old_max_length,
                         submit: old_submit,
                         disabled: old_disabled,
                         ..
@@ -1124,6 +1151,7 @@ impl<M> View<M> {
                 ) if placeholder == hint
                     && field == old_field
                     && inline == old_inline
+                    && max_length == old_max_length
                     && disabled == old_disabled
                     && (*disabled
                         || (submit.code() == old_submit.code()

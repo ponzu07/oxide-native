@@ -88,7 +88,7 @@ for (const platform of ['android', 'ios']) {
     assert.equal(other.handle, memo.handle);
     assert.deepEqual(commands, []);
     assert.deepEqual(events, [[2, 14, 1, 0], [2, 14, 0, 0]]);
-    for (const bad of [1921, 2045, 3005, 3845]) {
+    for (const bad of [1921, 2045, 3005, 7685]) {
       assert.throws(() => render([1, bad, 1, 0, 0, 16, 0, 0]), /Unknown oxide-native view/);
     }
   });
@@ -2065,3 +2065,125 @@ for (const platform of ['ios', 'android']) {
     assert.equal(heading().children[0].props.text, '住所');
   });
 }
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で文字、番号、メモ、検索に入力上限を指定し、解除しても入力先を保つ', () => {
+    const {render, frames, commands, fabric, events} = sample(platform);
+    function draw(max) {
+      const fields = [5, 7, 9, 60, 65].flatMap((kind, i) => [
+        (max ? 3840 : 0) + kind, i + 2, 0, 0, 16,
+        ...string(''), ...string('欄' + i), ...(kind === 5 ? [] : string('名前' + i)),
+        ...(max ? [max + i] : []),
+      ]);
+      render([1, 1, 1, 0, 0, 16, 5, ...fields]);
+      return frames.at(-1).children[0].children;
+    }
+    const fields = draw(0);
+    assert.ok(fields.every(item => item.props.maxLength === undefined));
+    fabric.emit(fields[1].handle, 'topFocus', {});
+    for (const n of [4, 1, 0]) {
+      const current = draw(n);
+      assert.deepEqual(current.map(item => item.tag), fields.map(item => item.tag));
+      assert.deepEqual(current.map(item => item.props.maxLength), fields.map((_, i) => n ? n + i : null));
+    }
+    assert.deepEqual(commands, []);
+    assert.deepEqual(events, []);
+  });
+
+  test(platform + 'で既存の値が入力上限を超えても切り捨てず、削除に合わせて上限を戻す', () => {
+    const {render, frames, commands, fabric, events} = sample(platform);
+    const draw = (n, value) => render([1, 3845, 1, 0, 0, 16, ...string(value), ...string('番号'), n]);
+    const field = () => frames.at(-1).children[0];
+    draw(3, '東京📚1');
+    const original = field();
+    assert.equal(original.props.text, '東京📚1');
+    assert.equal(original.props.maxLength, 5);
+    const edit = (text, eventCount) => fabric.emit(original.handle, 'topChange', {text, eventCount});
+    edit('東京📚', 1);
+    assert.equal(field().props.maxLength, 4);
+    draw(2, '東京📚');
+    assert.equal(field().props.maxLength, 4);
+    edit('東京', 2);
+    assert.equal(field().props.maxLength, 2);
+    assert.deepEqual(events, [[1, 4, '東京📚'], [1, 4, '東京']]);
+    assert.deepEqual(commands, []);
+    render([3, 1, ...string('01234')]);
+    assert.equal(field().props.maxLength, 5);
+    render([3, 1, ...string('01')]);
+    assert.equal(field().props.maxLength, 2);
+    assert.equal(field().tag, original.tag);
+    assert.deepEqual(commands.map(c => c[2]), [[2, '01234', 5, 5], [2, '01', 2, 2]]);
+  });
+
+  test(platform + 'で入力欄以外や範囲外の入力上限を退ける', () => {
+    const {render} = sample(platform);
+    const draw = (kind, n) => render([1, 3840 + kind, 1, 0, 0, 16, 0, 0, n]);
+    for (const n of [-1, 0, 1.5, NaN, 65536]) {
+      assert.throws(() => draw(5, n), /Invalid oxide-native input length/);
+    }
+    assert.throws(() => draw(3, 8), /Unknown oxide-native view/);
+    assert.throws(() => render([1, 3845, 1, 0, 0, 16, 0, 0]), /Incomplete oxide-native changes/);
+  });
+}
+
+function pasteField(platform, value, limit, replace) {
+  const {render, frames, commands, fabric, events} = sample(platform, replace);
+  const draw = (max, text) => render([1, max ? 3845 : 5, 1, 0, 0, 16, ...string(text), ...string('店名'), ...(max ? [max] : [])]);
+  draw(limit, value);
+  const item = frames.at(-1).children[0];
+  const send = (name, data = {}) => fabric.emit(item.handle, name, data);
+  send('topFocus');
+  const change = (text, start, eventCount = 1, end = start) => {
+    const update = {eventCount, text, selection: {start, end}};
+    send('topChange', update);
+    send('topSelectionChange', update);
+    return (pos, finish = pos) => send('topSelectionChange', {...update, selection: {start: pos, end: finish}});
+  };
+  return {change, draw, commands, events, send, render};
+}
+
+test('iOSで上限付きの欄に貼り付けた直後だけ、挿入前に戻されたカーソルを直す', () => {
+  for (const [old, text, start, end] of [['', '東京📚本店A', 0, 7], ['朝夜', '朝東京📚夜', 1, 5]]) {
+    const {change, commands, events} = pasteField('ios', old, 8);
+    const move = change(text, end);
+    assert.deepEqual(commands, []);
+    move(start);
+    move(start);
+    assert.deepEqual(commands.map(c => c.slice(1)), [['setTextAndSelection', [1, null, end, end]]]);
+    assert.deepEqual(events, [[1, 4, text]]);
+  }
+});
+
+test('入力後のタップ、選択、変換、フォーカス移動ではカーソルを戻さない', () => {
+  for (const mode of ['tap', 'select', 'middle', 'typing', 'mark', 'blur', 'clear', 'draft', 'disableLimit']) {
+    const {change, commands, send, draw, render} = pasteField('ios', '', 6);
+    if (mode === 'typing') send('topKeyPress', {eventCount: 0, key: '東京'});
+    const move = change('東京', 2, 1, mode === 'mark' ? 1 : 2);
+    if (mode === 'tap') send('topTouchStart');
+    if (mode === 'select') move(0, 2);
+    if (mode === 'middle') move(1);
+    if (mode === 'blur') { send('topBlur'); send('topFocus'); }
+    if (mode === 'draft') change('東京1', 3, 2);
+    if (mode === 'clear') render([3, 1, ...string('')]);
+    if (mode === 'disableLimit') draw(0, '東京');
+    const before = commands.length;
+    move(0);
+    assert.equal(commands.length, before, mode);
+  }
+});
+
+test('iOSの入力上限がない欄とAndroidの欄では、貼り付け後の移動を変えない', () => {
+  for (const [os, max] of [['android', 6], ['ios', 0]]) {
+    const {change, commands} = pasteField(os, '', max);
+    change('東京', 2)(0);
+    assert.deepEqual(commands, []);
+  }
+});
+
+test('iOSで前の編集や後から届いた選択の通知では位置を直さない', async () => {
+  const {change, commands} = pasteField('ios', '', 6);
+  const move = change('東京', 2);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  move(0);
+  assert.deepEqual(commands, []);
+});

@@ -15,7 +15,7 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.19 init my-app
+npx oxide-native@0.2.20 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -113,10 +113,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.19
+npm install --save-exact oxide-native@0.2.20
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.19
+cargo add oxide-native@=0.2.20
 cargo add serde --features derive
 ```
 
@@ -145,8 +145,10 @@ For release builds, install the [iOS targets](#run-on-ios) on a Mac or run `rust
 Use `identifier_input` for codes such as `0012-AB`. It keeps leading zeros and disables autocorrection. On iOS, the keyboard opens with numbers and punctuation.
 
 ```rust
-identifier_input(&s.number, "Member ID", "e.g. 0012-AB", Msg::Number)
+identifier_input(&s.number, "Member ID", "e.g. 0012-AB", Msg::Number).max_length(12)
 ```
+
+Use `.max_length(12)` to limit typing and pasting. Limits count UTF-16 code units, so `A📚` uses three. Existing values stay intact. Set `.max_length(0)` to remove the limit.
 
 Give each field a unique, stable label for screen readers and a separate hint for empty fields. Validate the format in your app.
 
@@ -243,7 +245,7 @@ oxide_native::app!((), update, responsive = view);
 
 `width` and `height` use React Native's [window dimensions](https://reactnative.dev/docs/dimensions) and default to zero until available. The window also provides `color_scheme`. Let the OS scale text and use `font_scale` to choose a layout. Android reports the new font scale when you return to the app from Settings.
 
-`keyboard_height` is the height reported by the [on-screen keyboard](https://reactnative.dev/docs/keyboard). It defaults to zero when the keyboard is hidden or events are unavailable. When space is tight in landscape or while typing, ToDo hides the heading and scrolls the filters with the tasks.
+`keyboard_height` is the height reported by the [on-screen keyboard](https://reactnative.dev/docs/keyboard). It defaults to zero when the keyboard is hidden or events are unavailable. On iOS the layout also follows height changes while the keyboard stays open. When space is tight in landscape or while typing, ToDo hides the heading and scrolls the filters with the tasks.
 
 Use `.disable_fullscreen_input()` on an Android input to keep nearby buttons visible while typing in landscape. Keyboards may ignore this request. It has no effect on iOS.
 
@@ -423,7 +425,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.17 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.18 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">
