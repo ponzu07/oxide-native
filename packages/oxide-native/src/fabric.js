@@ -508,10 +508,12 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
       paragraph.accessibilityLabel = input.string();
       kind = input.number() ? SINGLE_TEXT : PARAGRAPH;
     }
-    if ((kind === PARAGRAPH || kind === SINGLE_TEXT) && input.number()) {
-      // Androidで読み上げ名を外しても、長押しで本文にフォーカスを移せるようにする。
-      paragraph.accessible = true;
-      paragraph.selectable = true;
+    if (kind === PARAGRAPH || kind === SINGLE_TEXT) {
+      const flags = input.number();
+      // Androidで読み上げ名を外しても、コピーできる本文や見出しにフォーカスを移せるようにする。
+      if (flags) paragraph.accessible = true;
+      if (flags & 1) paragraph.selectable = true;
+      if (flags & 2) paragraph.accessibilityRole = 'header';
     }
     if (kind === SINGLE_TEXT || kind === SINGLE_BUTTON) {
       const position = input.number();

@@ -1846,6 +1846,51 @@ fn losing_focus_during_a_press_keeps_the_original_button_action() {
 }
 
 #[test]
+fn headings_keep_text_and_labels_when_updated() {
+    let mut out = vec![];
+    let plain = text::<()>("A");
+    let heading = text::<()>("A").heading();
+    heading.encode(None, &mut out);
+    assert_eq!(out, [1., 61., 1., 0., 0., 16., 1., 65., 2., 0.]);
+    heading.encode(Some(&plain), &mut out);
+    assert_eq!(out, [1., 61., 1., 0., 0., 16., 1., 65., 2., 0.]);
+    text("B").heading().encode(Some(&heading), &mut out);
+    assert_eq!(out, [2., 1., 1., 66.]);
+    plain.encode(Some(&heading), &mut out);
+    assert_eq!(out, [1., 3., 1., 0., 0., 16., 1., 65.]);
+
+    let named = text::<u32>("B")
+        .selectable()
+        .heading()
+        .accessibility_label("📚")
+        .single_line(Ellipsis::Middle)
+        .heading()
+        .map(|_| ());
+    named.encode(Some(&heading), &mut out);
+    assert_eq!(&out[..3], &[1., 69., 1.]);
+    assert_eq!(&out[6..], &[1., 66., 1., '📚' as u32 as f64, 1., 3., 2.]);
+    heading.encode(Some(&named), &mut out);
+    assert_eq!(&out[6..], &[1., 65., 2., 0.]);
+
+    let page = |title| col([title, button("ok", ()).selected(true)]);
+    let old = page(plain);
+    let new = page(heading);
+    new.encode(Some(&old), &mut out);
+    assert_eq!(out, [5., 61., 2., 0., 0., 16., 1., 65., 2., 0.]);
+    old.encode(Some(&new), &mut out);
+    assert_eq!(out, [5., 3., 2., 0., 0., 16., 1., 65.]);
+}
+
+#[test]
+fn marking_a_control_as_a_heading_preserves_its_action() {
+    let mut out = vec![];
+    let control = button("A", 7).heading();
+    control.encode(None, &mut out);
+    assert_eq!(out, [1., 4., 1., 0., 0., 16., 1., 65.]);
+    assert_eq!(control.message(1), Some(&7));
+}
+
+#[test]
 fn draft_actions_compare_against_the_visible_text() {
     #[derive(Clone)]
     enum Msg {

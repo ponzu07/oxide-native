@@ -89,7 +89,7 @@ fn view(state: &State) -> View<Msg> {
     let content = if state.preview {
         vec![
             col([
-                text(state.name.trim()).bold().size(22.),
+                text(state.name.trim()).heading().bold().size(22.),
                 text(&state.number).selectable().bold().size(28.),
                 text(state.note.trim()),
             ])
@@ -102,7 +102,12 @@ fn view(state: &State) -> View<Msg> {
     } else {
         let (name_missing, number_missing) = state.missing();
         vec![
-            text("New card").size(26.).bold().align_start().color(INK),
+            text("New card")
+                .heading()
+                .size(26.)
+                .bold()
+                .align_start()
+                .color(INK),
             required(
                 input(&state.name, "Card name", Msg::Name)
                     .accessibility_label("Card name")

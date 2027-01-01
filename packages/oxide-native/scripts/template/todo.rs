@@ -113,6 +113,7 @@ fn view(state: &State, window: Window) -> View<Msg> {
     let wide = window.width >= 280. * window.font_scale;
     if window.height == 0. || (!short && wide) {
         let title = text(if editing { "Edit task" } else { "Tasks" })
+            .heading()
             .size(30.)
             .bold()
             .align_start()

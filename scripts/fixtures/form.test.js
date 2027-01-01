@@ -21,10 +21,12 @@ for (const platform of ['android', 'ios']) {
     const moves = [];
     let emit;
     let button;
+    let title;
     const fabric = {
       createNode(tag, name, root, props, handle) {
         if (props.editable) fields.set(props.accessibilityLabel ?? props.placeholder, handle);
         if (props.accessibilityRole === 'button') button = handle;
+        if (props.accessibilityRole === 'header') title = handle;
         return {tag, handle};
       },
       registerEventHandler(handler) { emit = handler; },
@@ -41,6 +43,7 @@ for (const platform of ['android', 'ios']) {
     const renderer = createRenderer((...args) => session.dispatch(...args), fabric, platform);
     const session = createSession(app, null, changes => renderer.render(1, changes));
     session.start();
+    assert.equal(title.children[0].props.text, 'New card');
     const submit = (label, text) => {
       const field = fields.get(label);
       const event = {text, eventCount: field.eventCount + 1};
@@ -64,6 +67,7 @@ for (const platform of ['android', 'ios']) {
     assert.equal(button.props.accessibilityState.disabled, false);
     submit('Note', 'カードA');
     assert.equal(button.props.accessibilityLabel, 'Edit');
+    assert.equal(title.children[0].props.text, '図書館📚');
     const saved = JSON.parse(new TextDecoder().decode(app.save()));
     assert.deepEqual(saved, {name: '図書館📚', number: '000314159', note: 'カードA', preview: true});
     fields.clear();
@@ -75,6 +79,7 @@ for (const platform of ['android', 'ios']) {
     }
     assert.equal(button.props.accessibilityLabel, 'Preview');
     assert.deepEqual([...fields.values()].map(field => field.value), ['図書館📚', '000314159', 'カードA']);
+    assert.equal(title.children[0].props.text, 'New card');
 
     const tap = {identifier: 1, pageX: 10, pageY: 8};
     const change = (label, text) => {
