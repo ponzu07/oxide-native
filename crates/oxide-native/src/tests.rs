@@ -645,6 +645,41 @@ fn buttons_cannot_be_made_selectable() {
 }
 
 #[test]
+fn text_can_have_a_spoken_label_without_changing_the_visible_value() {
+    let mut out = vec![];
+    let title = text::<()>("P")
+        .accessibility_label("📚Z")
+        .selectable()
+        .single_line(Ellipsis::Middle);
+    title.encode(None, &mut out);
+    assert_eq!(&out[..9], &[1., 69., 1., 0., 0., 16., 1., 80., 2.]);
+    assert_eq!(&out[9..], &['📚' as u32 as f64, 90., 1., 1., 2.]);
+    let mut plain = vec![];
+    text::<()>("P")
+        .selectable()
+        .single_line(Ellipsis::Middle)
+        .encode(None, &mut plain);
+    title.accessibility_label("  ").encode(None, &mut out);
+    assert_eq!(out, plain);
+
+    let row = |value: &str, label: &str| {
+        col([
+            text(value).max_lines(2).accessibility_label(label),
+            button("A", ()).checked(false),
+        ])
+    };
+    let old = row("P", "B");
+    let new = row("P", "C");
+    new.encode(Some(&old), &mut out);
+    assert_eq!(&out[..8], &[5., 69., 2., 0., 0., 16., 1., 80.]);
+    assert_eq!(&out[8..], &[1., 67., 0., 0., 2.]);
+    row("Q", "C").encode(Some(&new), &mut out);
+    assert_eq!(out, [2., 2., 1., 81.]);
+    row("P", "").encode(Some(&new), &mut out);
+    assert_eq!(&out[..3], &[5., 61., 2.]);
+}
+
+#[test]
 fn padding_updates_one_axis_and_can_be_reset() {
     let mut out = vec![];
     let uniform = text::<()>("A").padding(6.);
@@ -1050,7 +1085,11 @@ fn button_labels_and_states_are_optional() {
         .checked(true)
         .disabled(true)
         .selected(true)
-        .encode(Some(&text("A")), &mut output);
+        .encode(Some(&text("A").accessibility_label("B")), &mut output);
+    assert!(output.is_empty());
+    col::<()>([])
+        .accessibility_label("B")
+        .encode(Some(&col([])), &mut output);
     assert!(output.is_empty());
 }
 
@@ -1657,6 +1696,114 @@ fn disabling_the_same_field_rebuilds_it_but_new_text_is_a_patch() {
     assert_eq!(&output[..2], &[1., 55.]);
     field("b", true).encode(Some(&locked), &mut output);
     assert_eq!(output, [3., 1., 1., 98.]);
+}
+
+#[test]
+fn focus_events_survive_mapping_and_use_the_current_draft() {
+    #[derive(Clone)]
+    enum Field {
+        Edit(String),
+        Focus(bool, String),
+    }
+    let mut app = runtime::<[String; 2], (usize, Field), (), _>(
+        |rows, (i, msg)| match msg {
+            Field::Edit(value) => {
+                rows[i] = value;
+                Update::Draft
+            }
+            Field::Focus(active, value) => {
+                rows[1 - i] = format!("{active}:{value}");
+                Update::Render
+            }
+        },
+        |rows| {
+            col(rows.iter().enumerate().map(|(i, value)| {
+                let current = value.clone();
+                input(value, "店名", Field::Edit)
+                    .on_focus_change(move |active| Field::Focus(active, current.clone()))
+                    .map(move |event| (i, event))
+            }))
+        },
+        None,
+    );
+    app.start();
+    assert_eq!(app.event(3, 14, 2., 0.), 0);
+    assert_eq!(app.event(7, 14, 1., 0.), 0);
+    assert_eq!(app.event(1, 14, 0., 0.), 0);
+    app.event(3, 14, 1., 0.);
+    app.save();
+    assert_eq!(app.state(), br#"["true:",""]"#);
+    for edited in ["書", "書店📚"] {
+        let len = edited.len() as u32;
+        app.input(len).copy_from_slice(edited.as_bytes());
+        app.change(3, len);
+    }
+    app.event(3, 14, 0., 0.);
+    app.save();
+    assert_eq!(app.state(), r#"["false:書店📚","書店📚"]"#.as_bytes());
+}
+
+#[test]
+fn focus_events_are_opt_in_and_disabled_fields_ignore_them() {
+    let simple = input("本店", "店名", |_| true);
+    let watched = input("本店", "店名", |_| true).on_focus_change(|active| active);
+    let locked = input("本店", "店名", |_| true)
+        .on_focus_change(|active| active)
+        .disabled(true);
+    let mut buf = Vec::new();
+    simple.encode(None, &mut buf);
+    assert_eq!(buf[1], 5.);
+    assert_eq!(simple.focus_message(1, true), None);
+    watched.encode(Some(&simple), &mut buf);
+    assert_eq!(&buf[..2], &[1., 965.]);
+    assert_eq!(watched.focus_message(1, false), Some(false));
+    assert_eq!(watched.focus_message(1, true), Some(true));
+    simple.encode(Some(&watched), &mut buf);
+    assert_eq!(&buf[..2], &[1., 5.]);
+    locked.encode(Some(&watched), &mut buf);
+    assert_eq!(&buf[..2], &[1., 125.]);
+    assert_eq!(locked.focus_message(1, true), None);
+    assert_eq!(locked.focus_message(1, false), None);
+    search_input("", "検索", |_| true)
+        .on_focus_change(|active| active)
+        .on_submit(false)
+        .padding_horizontal(9.)
+        .encode(None, &mut buf);
+    assert_eq!(buf[1], 960. + 480. + 240. + 65. + 20.);
+}
+
+#[test]
+fn losing_focus_during_a_press_keeps_the_original_button_action() {
+    #[derive(Clone)]
+    enum Msg {
+        Focus(bool),
+        Pick(bool),
+    }
+    let mut app = runtime::<(bool, Option<bool>), Msg, (), _>(
+        |state, msg| {
+            match msg {
+                Msg::Focus(active) => state.0 = active,
+                Msg::Pick(active) => state.1 = Some(active),
+            }
+            Update::Render
+        },
+        |state| {
+            col([
+                input("", "店名", |_| Msg::Focus(true)).on_focus_change(Msg::Focus),
+                text(state.0),
+                button("追加", Msg::Pick(state.0)),
+            ])
+        },
+        None,
+    );
+    app.start();
+    app.event(2, 14, 1., 0.);
+    app.event(4, 0, 0., 0.);
+    app.event(2, 14, 0., 0.);
+    assert_eq!(app.output()[0], 11.);
+    app.event(4, 2, 0., 0.);
+    app.save();
+    assert_eq!(app.state(), b"[false,true]");
 }
 
 #[test]

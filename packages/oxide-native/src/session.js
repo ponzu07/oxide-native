@@ -1,7 +1,7 @@
 'use strict';
 
-const {UP, CHANGE, SUBMIT, END_REACHED, REMOUNT, BACK, HANDLED, SKIP_STORE, COMMAND, reader} = require('./protocol');
-const updates = new Set([UP, CHANGE, SUBMIT, END_REACHED, BACK]);
+const {UP, CHANGE, SUBMIT, END_REACHED, FOCUS, REMOUNT, BACK, HANDLED, SKIP_STORE, COMMAND, reader} = require('./protocol');
+const updates = new Set([UP, CHANGE, SUBMIT, END_REACHED, BACK, FOCUS]);
 const unreadable = Symbol();
 
 exports.createSession = function createSession(app, storage, render, onCommand) {
@@ -185,7 +185,7 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
       // 旧版のRustや戻る処理の指定がない画面ではOSに任せる。
       if (phase === BACK && !changes.length) return false;
       const external = phase === CHANGE && id === 0;
-      if (external && !changes.length) return;
+      if ((external || phase === FOCUS) && !changes.length) return;
       // 保存処理でもRustのメモリが移動するので、先に画面の変更を読み切る。
       let command;
       if (changes[0] === COMMAND) {

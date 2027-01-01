@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {converted} = require('oxide-native/src/converted');
+const {createSession} = require('oxide-native/src/session');
 const {createRenderer} = require('oxide-native/src/fabric');
 
 function luminance(color) {
@@ -37,10 +38,9 @@ for (const platform of ['android', 'ios']) {
       },
       completeRoot() {},
     };
-    const renderer = createRenderer((id, phase, value, y) => {
-      renderer.render(1, phase === 4 ? app.change(id, value) : app.event(id, phase, value, y));
-    }, fabric, platform);
-    renderer.render(1, app.start());
+    const renderer = createRenderer((...args) => session.dispatch(...args), fabric, platform);
+    const session = createSession(app, null, changes => renderer.render(1, changes));
+    session.start();
     const submit = (label, text) => {
       const field = fields.get(label);
       const event = {text, eventCount: field.eventCount + 1};
@@ -96,5 +96,69 @@ for (const platform of ['android', 'ios']) {
     const latest = JSON.parse(new TextDecoder().decode(app.save()));
     assert.equal(latest.number, '000314159');
     assert.equal(latest.preview, true);
+  });
+
+  test(platform + 'のカード入力で空欄を離れてから警告し、修正中のカーソルを保つ', async () => {
+    const app = converted(await import('../generated/app.mjs?validation-' + platform));
+    let emit;
+    let root;
+    const moves = [];
+    const fabric = {
+      createNode(tag, name, root, props, handle) { return {handle}; },
+      registerEventHandler(handler) { emit = handler; },
+      appendChild() {},
+      cloneNodeWithNewProps(node) { return node; },
+      cloneNodeWithNewChildren(node) { return node; },
+      dispatchCommand(node, command) { moves.push([node.handle, command]); },
+      completeRoot(tag, [node]) { root = node.handle; },
+    };
+    const renderer = createRenderer((...args) => session.dispatch(...args), fabric, platform);
+    const session = createSession(app, null, changes => renderer.render(1, changes));
+    session.start();
+    function nodes(node = root) {
+      return [node, ...node.children.flatMap(item => nodes(item))];
+    }
+    const fields = () => nodes().filter(n => n.props.editable);
+    const [name, number, note] = fields();
+    const check = (...errors) => {
+      const current = fields();
+      assert.equal(current.length, 3);
+      for (const [i, field] of [name, number, note].entries()) assert.equal(current[i], field);
+      assert.deepEqual(nodes().map(n => n.props.text).filter(text => text?.startsWith('Enter ')), errors);
+    };
+    const change = (field, text) => emit(field, 'topChange', {text, eventCount: field.eventCount + 1});
+    const submit = field => emit(field, 'topSubmitEditing', {text: field.value, eventCount: field.eventCount});
+    check();
+    emit(name, 'topFocus', {});
+    change(name, '　');
+    check();
+    submit(name);
+    assert.equal(moves[0][0], number);
+    emit(name, 'topBlur', {});
+    emit(number, 'topFocus', {});
+    check('Enter a card name');
+    submit(number);
+    assert.equal(moves[1][0], note);
+    emit(note, 'topFocus', {});
+    emit(number, 'topBlur', {});
+    check('Enter a card name', 'Enter a card number');
+    emit(number, 'topFocus', {});
+    check('Enter a card name');
+    change(number, '000314159');
+    emit(number, 'topBlur', {});
+    emit(name, 'topFocus', {});
+    check();
+    change(name, 'としょ');
+    change(name, '図書館📚');
+    emit(name, 'topBlur', {});
+    check();
+    assert.equal(moves.length, 2);
+    assert.equal(nodes().find(n => n.props.accessibilityLabel === 'Preview').props.accessibilityState.disabled, false);
+    submit(note);
+    const current = JSON.parse(new TextDecoder().decode(app.save()));
+    assert.equal(current.number, '000314159');
+    assert.equal(current.name, '図書館📚');
+    assert.equal(current.preview, true);
+    assert.deepEqual(Object.keys(current).sort(), ['name', 'note', 'number', 'preview']);
   });
 }

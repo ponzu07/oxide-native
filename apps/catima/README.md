@@ -2,7 +2,7 @@
 
 [English](README.en.md) | **日本語**
 
-[Catima](https://github.com/CatimaLoyalty/Android)の会員証管理を[oxide-native](../../README.ja.md)で作り直した非公式アプリです。npmとcrates.ioの公開版0.2.14を使います。
+[Catima](https://github.com/CatimaLoyalty/Android)の会員証管理を[oxide-native](../../README.ja.md)で作り直した非公式アプリです。npmとcrates.ioの公開版0.2.15を使います。
 
 [Androidの操作動画(34秒、MP4)](docs/demo.mp4?raw=true) | [横画面で絞り込みとQR提示(18秒、MP4)](docs/demo-wide.mp4?raw=true)
 
@@ -25,6 +25,8 @@ npm run android
 ```
 
 「カードを追加」で店名とカード番号を入力し、バーコード形式を選んで保存します。[カメラ](docs/camera.png)、画像、保存した写真からも読み取れます。コードの提示中は最長5分間、画面を明るくしてスリープを防ぎます。
+
+入力中に結果が絞り込まれます。検索キーを押すと、結果を残したままキーボードが閉じます。横向きでは検索欄の右に結果が並び、回転しても続けて入力できます。
 
 キーボードの「次へ」で入力欄を移動します。空行を含むメモを保存し、バックアップから復元できます。カードの詳細でメモを長押しすると、Androidでは選択した範囲、iOSではメモ全体をコピーできます。
 

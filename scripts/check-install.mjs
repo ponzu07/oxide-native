@@ -156,7 +156,7 @@ oxide_native::app!(Shops, update, view);
       run('cargo', 'check', '--lib', '--locked', '--target', 'wasm32-unknown-unknown');
     }
 
-    for (const sample of ['identifiers', 'rows', 'messages', 'locked', 'search']) {
+    for (const sample of ['identifiers', 'rows', 'focus', 'messages', 'locked', 'search']) {
       cpSync('scripts/fixtures/' + sample + '.rs', join(cwd, 'src/lib.rs'));
       const file = sample + '.test.js';
       cpSync('scripts/fixtures/' + file, join(cwd, 'test', file));

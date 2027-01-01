@@ -1,6 +1,7 @@
 /// 画面の要素を深さ優先で並べ、1から始まる通し番号で操作と更新の対象を指定する。
 pub struct View<M>(Vec<Node<M>>, Option<M>, Option<Receiver<M>>);
 
+type FocusChange<M> = Box<dyn Fn(bool) -> M + Send + Sync>;
 type Receiver<M> = Box<dyn Fn(&str) -> Option<M> + Send + Sync>;
 
 struct Node<M> {
@@ -20,6 +21,7 @@ enum Kind<M> {
         placeholder: String,
         field: Field,
         changed: Box<dyn Fn(String) -> M + Send + Sync>,
+        focus: Option<FocusChange<M>>,
         submit: Submit<M>,
         inline: bool,
         disabled: bool,
@@ -81,6 +83,7 @@ impl Lines {
 
 #[derive(Default, PartialEq)]
 struct TextOptions {
+    label: String,
     selectable: bool,
     lines: Lines,
 }
@@ -306,6 +309,7 @@ fn input_field<M>(
         placeholder,
         field,
         changed: Box::new(changed),
+        focus: None,
         submit: Submit::Blur,
         inline: false,
         disabled: false,
@@ -332,6 +336,7 @@ impl<M> Node<M> {
             Kind::Row(_, None) => 2.0,
             Kind::Column(_, Some(_)) => 62.0,
             Kind::Row(_, Some(_)) => 63.0,
+            Kind::Text(_, options) if !options.label.is_empty() => 69.0,
             Kind::Text(_, options) if options.lines.ellipsis != Ellipsis::End => 67.0,
             Kind::Text(_, options) if *options != TextOptions::default() => 61.0,
             Kind::Text(..) => 3.0,
@@ -344,6 +349,7 @@ impl<M> Node<M> {
             Kind::Scroll(_, _, None) => 6.0,
             Kind::Input {
                 field,
+                focus,
                 submit,
                 inline,
                 disabled,
@@ -358,7 +364,12 @@ impl<M> Node<M> {
                 };
                 // 無効な欄は種類と装飾だけを送り、決定キーの操作は登録しない。
                 let tag = f64::from(code + if *disabled { 120 } else { submit.code() });
-                if *inline { tag + 240.0 } else { tag }
+                let tag = if *inline { tag + 240.0 } else { tag };
+                if !disabled && focus.is_some() {
+                    tag + 960.0
+                } else {
+                    tag
+                }
             }
         };
         let style = &self.style;
@@ -394,6 +405,10 @@ impl<M> Node<M> {
             }
             Kind::Text(value, options) => {
                 encode_string(value, out);
+                if !options.label.is_empty() {
+                    encode_string(&options.label, out);
+                    out.push(f64::from(options.lines.ellipsis != Ellipsis::End));
+                }
                 if *options != TextOptions::default() {
                     out.extend([f64::from(options.selectable), options.lines.argument()]);
                 }
@@ -481,11 +496,16 @@ impl<M> View<M> {
                         placeholder,
                         field,
                         changed,
+                        focus,
                         inline,
                         submit,
                         disabled,
                     } => {
                         let convert = convert.clone();
+                        let focus = focus.map(|callback| {
+                            let convert = convert.clone();
+                            Box::new(move |active| convert(callback(active))) as FocusChange<N>
+                        });
                         let submit = match submit {
                             Submit::Blur => Submit::Blur,
                             Submit::Next => Submit::Next,
@@ -496,6 +516,7 @@ impl<M> View<M> {
                             placeholder,
                             field,
                             changed: Box::new(move |value| convert(changed(value))),
+                            focus,
                             inline,
                             submit,
                             disabled,
@@ -552,6 +573,22 @@ impl<M> View<M> {
         self.1.as_ref()
     }
 
+    /// 入力欄にフォーカスが移るとtrue、外れるとfalseを渡す。
+    /// 入力値は編集時のメッセージで受け取る。欄の削除や無効化では終了の通知を保証しない。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    ///
+    /// enum Msg { Edit(String), Focus(bool) }
+    /// let name = input("", "店名", Msg::Edit).on_focus_change(Msg::Focus);
+    /// ```
+    pub fn on_focus_change(mut self, changed: impl Fn(bool) -> M + Send + Sync + 'static) -> Self {
+        if let Kind::Input { focus, .. } = &mut self.0[0].kind {
+            *focus = Some(Box::new(changed));
+        }
+        self
+    }
+
     /// 入力欄でキーボードの決定キーを押したときに送るメッセージ。
     /// 変換中の文字の確定や、別の欄への移動だけでは送らない。
     ///
@@ -602,12 +639,13 @@ impl<M> View<M> {
         self
     }
 
-    /// ボタンや入力欄、画像に表示とは別の読み上げ名を付ける。
-    /// 空白だけの場合はボタンの表示や入力欄の案内文を使い、画像は読み上げない。
+    /// 文章やボタン、入力欄、画像に表示とは別の読み上げ名を付ける。
+    /// 空白だけの場合は文章やボタンの表示、入力欄の案内文を使い、画像は読み上げない。
     ///
     /// ```
     /// use oxide_native::prelude::*;
     ///
+    /// let points = text::<()>("30 pt").accessibility_label("30ポイント");
     /// let remove = button("削除", 1).accessibility_label("買い物を削除");
     /// let start = input("", "YYYY-MM-DD", |s| s).accessibility_label("開始日");
     /// ```
@@ -615,11 +653,10 @@ impl<M> View<M> {
         let label = label.to_string();
         let empty = label.trim().is_empty();
         match &mut self.0[0].kind {
-            Kind::Button(_, _, options) => {
-                options.label = if empty { String::new() } else { label };
-            }
-            Kind::Image(image) => {
-                image.label = if empty { String::new() } else { label };
+            Kind::Button(_, _, ButtonOptions { label: name, .. })
+            | Kind::Text(_, TextOptions { label: name, .. })
+            | Kind::Image(Image { label: name, .. }) => {
+                *name = if empty { String::new() } else { label };
             }
             Kind::Input {
                 field, placeholder, ..
@@ -846,6 +883,17 @@ impl<M> View<M> {
         button(self, id).is_some_and(|current| Some(current) == button(previous, id))
     }
 
+    pub(crate) fn focus_message(&self, id: u32, active: bool) -> Option<M> {
+        match &self.0.get(id.checked_sub(1)? as usize)?.kind {
+            Kind::Input {
+                focus: Some(change),
+                disabled: false,
+                ..
+            } => Some(change(active)),
+            _ => None,
+        }
+    }
+
     pub(crate) fn submit_message(&self, id: u32) -> Option<&M> {
         match &self.0.get(id.checked_sub(1)? as usize)?.kind {
             Kind::Input {
@@ -1013,6 +1061,7 @@ impl<M> View<M> {
                         value,
                         placeholder,
                         field,
+                        focus,
                         inline,
                         submit,
                         disabled,
@@ -1022,6 +1071,7 @@ impl<M> View<M> {
                         value: old,
                         placeholder: hint,
                         field: old_field,
+                        focus: old_focus,
                         inline: old_inline,
                         submit: old_submit,
                         disabled: old_disabled,
@@ -1031,7 +1081,9 @@ impl<M> View<M> {
                     && field == old_field
                     && inline == old_inline
                     && disabled == old_disabled
-                    && (*disabled || submit.code() == old_submit.code()) =>
+                    && (*disabled
+                        || (submit.code() == old_submit.code()
+                            && focus.is_some() == old_focus.is_some())) =>
                 {
                     if value == old {
                         continue;
