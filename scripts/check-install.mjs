@@ -87,7 +87,7 @@ function installPackage(cwd, pkg, output, {name, filename, integrity}, lock) {
 }
 
 function checkStarter(root, cli, output, tarball, lock, example = 'starter') {
-  const cwd = join(root, example);
+  const cwd = join(root, example === 'todo' ? 'starter-todo' : example);
   const run = (cmd, ...args) => execFileSync(cmd, args, {cwd, stdio: 'inherit'});
   const {name, version} = tarball;
   const flags = example === 'starter' ? [] : ['--template', example];
@@ -166,6 +166,7 @@ oxide_native::app!(Shops, update, view);
     checkStarter(root, cli, output, tarball, lock);
     checkStarter(root, cli, output, tarball, lock, 'form');
     checkStarter(root, cli, output, tarball, lock, 'notes');
+    checkStarter(root, cli, output, tarball, lock, 'todo');
     checkCatima(root, output, tarball);
   } finally {
     rmSync(root, {recursive: true, force: true});

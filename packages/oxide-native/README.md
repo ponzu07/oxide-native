@@ -7,7 +7,7 @@ Run a Rust UI in Expo Go and build it for Android or iOS. This package provides 
 Start in a new or empty directory with Node.js, npm and rustup installed.
 
 ```sh
-npx oxide-native@0.2.17 init my-app
+npx oxide-native@0.2.18 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -16,7 +16,7 @@ npm start
 
 Open the QR code in Expo Go and edit `src/lib.rs`.
 
-Add `--app-id org.example.notes` to `init` to set the Android application ID and iOS bundle ID. Use at least two dot-separated names. Start each with an ASCII letter and use only ASCII letters and digits. The notes template also uses this ID for storage. If you omit the flag, replace both example identifiers in `app.json` before distribution.
+Add `--app-id org.example.notes` to `init` to set the Android application ID and iOS bundle ID. Use at least two dot-separated names. Start each with an ASCII letter and use only ASCII letters and digits. The notes and todo templates also use this ID for storage. If you omit the flag, replace both example identifiers in `app.json` before distribution.
 
 Run `npm test` in the new directory to try the Rust test in `src/lib.rs`. No device or simulator is required.
 
@@ -28,9 +28,11 @@ Use `.auto_focus(editing)` to start typing when a field appears with `editing` s
 
 Use `.on_focus_change(Msg::Focus)` to receive `true` when a field gains focus and `false` when it loses focus. To [check required fields on blur](https://github.com/ponzu07/oxide-native/blob/main/scripts/fixtures/focus.rs), keep the value from each edit. Removing or disabling the field can skip the blur event.
 
-For a card form that checks required fields as you move through them, use `npx oxide-native@0.2.17 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
+For a card form that checks required fields as you move through them, use `npx oxide-native@0.2.18 init my-app --template form` for the first step. [View the Rust source](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs).
 
 Use `--template notes` for a [multiline editor](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.rs) that saves the title and body on the device with [Expo SQLite](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/notes.js).
+
+Use `--template todo` for a [task list](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/todo.rs). Tap Edit to rename or delete a task. You can undo the last deletion before you add or rename another task or close the app. Only saved tasks and their completion status persist on the device.
 
 In the reader, `text(&note.title).max_lines(2)` limits the heading to two lines. Long-press `text(&note.body).selectable()` to copy text. You can also limit a button label to one line with `button(title, Msg::Open).max_lines(1)`.
 
@@ -45,8 +47,8 @@ Use `text("30 pt").accessibility_label("30 points")` to set a spoken label. The 
 For Expo SDK 58 and React Native 0.88.2, install matching versions of this package and the [Rust crate](https://crates.io/crates/oxide-native).
 
 ```sh
-npm install --save-exact oxide-native@0.2.17
-cargo add oxide-native@=0.2.17
+npm install --save-exact oxide-native@0.2.18
+cargo add oxide-native@=0.2.18
 ```
 
 Follow the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) to configure the Rust library and platform targets.

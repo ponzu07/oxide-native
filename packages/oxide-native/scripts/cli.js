@@ -79,14 +79,14 @@ function start() {
 }
 
 const command = process.argv[2];
-const usage = 'Usage: oxide-native build | start [Expo options] | doctor [--platform android|ios] | init <directory> [--template counter|form|notes] [--app-id <id>]';
+const usage = 'Usage: oxide-native build | start [Expo options] | doctor [--platform android|ios] | init <directory> [--template counter|form|notes|todo] [--app-id <id>]';
 if (command === '--version' || command === '-v') {
   console.log(require('../package.json').version);
 } else if (command === '--help' || command === '-h' ||
            (['init', 'doctor'].includes(command) && ['--help', '-h'].includes(process.argv[3]))) {
   console.log(usage);
   console.log('  init    Create a Rust and Expo app in a new or empty directory. Defaults to counter.');
-  console.log('          Use form for keyboard navigation or notes for multiline editing with local storage.');
+  console.log('          Use form for keyboard navigation, notes for multiline editing, or todo for a saved task list.');
   console.log('          Use --app-id org.example.demo to set the Android and iOS application ID.');
   console.log('  doctor  Check installed versions, Expo configuration and Rust targets offline.');
   console.log('          Add --platform android or --platform ios to include native Rust targets.');

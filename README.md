@@ -15,7 +15,7 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.17 init my-app
+npx oxide-native@0.2.18 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -34,8 +34,9 @@ Add a template option to the first command to try a different app.
 | --- | --- | --- |
 | `--template form` | [Card form](packages/oxide-native/scripts/template/form.rs) | Tap Next to check the card name and number as you go, then Done to preview. |
 | `--template notes` | [Notebook](packages/oxide-native/scripts/template/notes.rs) | Write a few lines. Reopen the app to continue editing the [locally saved note](packages/oxide-native/scripts/template/notes.js). |
+| `--template todo` | [ToDo](packages/oxide-native/scripts/template/todo.rs) | Add and rename a task, mark it done, then reopen the app to see the [saved list](packages/oxide-native/scripts/template/todo.js). |
 
-Android demos (MP4) | [Fill in and edit a card (19s)](docs/assets/card-form.mp4?raw=true) | [Save a note, restart the app, and keep writing (21s)](docs/assets/notes.mp4?raw=true)
+Android demos (MP4) | [Fill in and edit a card (19s)](docs/assets/card-form.mp4?raw=true) | [Save a note, restart the app, and keep writing (21s)](docs/assets/notes.mp4?raw=true) | [Edit a task, mark one done and undo a deletion (20s)](docs/assets/tasks-template.mp4?raw=true)
 
 <details>
 <summary>Create an app and open it in Expo Go with Podman on x86_64 Linux</summary>
@@ -47,7 +48,7 @@ containers/expo init ../my-app
 containers/expo start ../my-app 192.168.1.20
 ```
 
-For the card form or notebook, append `--template form` or `--template notes` to the first command. You can combine either template with `--app-id`. Connect your phone and computer to the same trusted network and replace `192.168.1.20` with your computer's IPv4 address. Scan the QR code in Expo Go and edit `../my-app/src/lib.rs`. Press Ctrl+C to stop. Use the second command to start again.
+The first command also accepts the templates above and `--app-id`. Connect your phone and computer to the same trusted network and replace `192.168.1.20` with your computer's IPv4 address. Scan the QR code in Expo Go and edit `../my-app/src/lib.rs`. Press Ctrl+C to stop. Use the second command to start again.
 
 If port 8081 is busy, append `--port 8082` to the start command.
 
@@ -112,10 +113,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.17
+npm install --save-exact oxide-native@0.2.18
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.17
+cargo add oxide-native@=0.2.18
 cargo add serde --features derive
 ```
 

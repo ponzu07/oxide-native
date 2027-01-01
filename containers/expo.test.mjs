@@ -124,6 +124,7 @@ linuxTest('作成時に識別子とひな形を渡し、指定が不正なら起
   for (const options of [
     ['--app-id', 'jp.example.work1'],
     ['--app-id', 'jp.example.work1', '--template', 'notes'],
+    ['--template', 'todo', '--app-id', 'jp.example.tasks'],
     ['--template', 'form', '--app-id', 'jp.example.work1'],
   ]) {
     const [, init] = run(['init', app, ...options]);
