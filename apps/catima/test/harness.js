@@ -106,6 +106,9 @@ async function boot(
   return {
     field,
     touch,
+    focus(label, active = true) {
+      manager.emit(field(label).handle, active ? 'topFocus' : 'topBlur', {});
+    },
     buttonText: label => button(label).children[0],
     buttonProps: label => button(label).props,
     pageProps: () => screen.children[0].props,

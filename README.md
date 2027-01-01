@@ -15,7 +15,7 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.16 init my-app
+npx oxide-native@0.2.17 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -112,10 +112,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.16
+npm install --save-exact oxide-native@0.2.17
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.16
+cargo add oxide-native@=0.2.17
 cargo add serde --features derive
 ```
 
@@ -154,6 +154,8 @@ You can also name a regular text input with `.accessibility_label("Start date")`
 Use `search_input(&state.query, "Search", Msg::Query)` to filter as you type. It requests a Search key and keeps results visible on Android keyboards that support inline input. Add `.on_submit(Msg::Search)` to handle the key press.
 
 Call `.disabled(true)` to keep an input’s value visible and prevent editing. `.focus_next()` skips disabled fields.
+
+Use `.auto_focus(editing)` to start typing when a field appears with `editing` set to `true` or when it changes from `false` to `true`. Further renders leave the user's selection alone. If several editable fields request focus at once, the first one wins.
 
 Use `.on_focus_change(Msg::Focus)` to receive `true` when a field gains focus and `false` when it loses focus. To [check required fields on blur](scripts/fixtures/focus.rs), keep the value from each edit. Removing or disabling the field can skip the blur event.
 
@@ -418,7 +420,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.15 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.16 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

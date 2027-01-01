@@ -1,5 +1,6 @@
 'use strict';
 
+const {FOCUS} = require('oxide-native/src/protocol');
 const {photoKeys, photoSource} = require('./photos');
 const {shareUrl} = require('./transfer');
 
@@ -35,7 +36,7 @@ function createController(
   let locked = false;
   let busy = false;
   let closed = false;
-  let typing = false;
+  let pendingInput = false;
   let picture;
   let key;
   let preview;
@@ -53,10 +54,10 @@ function createController(
     return preview.source;
   }
 
-  // 文字入力は検索と下書きだけを変更する。次の操作の直前にまとめて取り出す。
+  // 入力とフォーカス移動で変わった下書きや案内を、次の操作の直前にまとめて取り出す。
   function syncInput() {
-    if (typing) state = JSON.parse(engine.store());
-    typing = false;
+    if (pendingInput) state = JSON.parse(engine.store());
+    pendingInput = false;
   }
 
   function load(next, sharedUri) {
@@ -286,7 +287,7 @@ function createController(
     dispatch(id, phase, value, y) {
       if (busy || closed) return;
       if (phase === 4) {
-        typing = true;
+        pendingInput = true;
         render(engine.change(id, value), picture, state.dark);
         return;
       }
@@ -294,6 +295,11 @@ function createController(
       const submit = phase === 2 || phase === 5;
       if (submit) syncInput();
       const changes = engine.event(id, phase, value, y);
+      // 欄を離れたときの警告は画面だけに反映し、保存前の全カードを取り出さない。
+      if (phase === FOCUS) {
+        pendingInput = true;
+        render(changes, picture, state.dark);
+      }
       if (submit) commit(changes);
     },
     back() {

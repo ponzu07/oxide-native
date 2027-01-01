@@ -420,9 +420,12 @@ public final class InputTest extends Instrumentation {
         tap("取消");
         await(TITLE + "を編集");
         verify("次の本", 3, -1, -1);
+        runOnMainSync(() -> field.clearFocus());
+        check(onMain(() -> !field.hasFocus()), "編集前に入力欄から離れられません");
         tap(TITLE + "を編集");
         await("編集中");
-        focus();
+        connectKeyboard();
+        verify(TITLE, TITLE.length(), -1, -1);
         check(onMain(() -> ime.setSelection(2, 3)), "文字を選択できません");
         onMain(() -> ime.commitText("室", 1));
         verify("図書室📚", 3, -1, -1);
@@ -455,6 +458,10 @@ public final class InputTest extends Instrumentation {
         // 別のキーボードを開くと、テストの変換を端末側が確定してしまう。
         runOnMainSync(() -> field.setShowSoftInputOnFocus(false));
         tap(null);
+        connectKeyboard();
+    }
+
+    private void connectKeyboard() throws Exception {
         long end = SystemClock.uptimeMillis() + 3000;
         while (!onMain(() -> field.hasFocus())) {
             check(SystemClock.uptimeMillis() < end, "入力欄にフォーカスが移りません");

@@ -49,6 +49,94 @@ function sample(platform, update, resolveImage) {
 }
 
 for (const platform of ['android', 'ios']) {
+  test(platform + 'で行と列を切り替えても、離れた欄を再び選ばない', () => {
+    const {render, frames, commands, fabric} = sample(platform);
+    const layout = kind => {
+      render([1, kind, 1, 0, 0, 16, 2,
+        1925, 2, 0, 0, 16, 0, ...string('検索'),
+        5, 3, 0, 0, 16, 0, ...string('メモ')]);
+      return frames.at(-1).children[0].children;
+    };
+    const [search, memo] = layout(1);
+    assert.equal(search.props.autoFocus, true);
+    fabric.emit(search.handle, 'topFocus', {});
+    fabric.emit(search.handle, 'topBlur', {});
+    fabric.emit(memo.handle, 'topFocus', {});
+    const [moved] = layout(2);
+    assert.notEqual(moved.tag, search.tag);
+    assert.ok(!moved.props.autoFocus);
+    assert.deepEqual(commands, []);
+  });
+
+  test(platform + 'で新しく表示した欄のうち最初に指定した入力先だけを選ぶ', () => {
+    const {render, frames, events, fabric, commands} = sample(platform);
+    const first = [1920 + 960 + 305, 2, 0, 0, 16, 0, 0, ...string('商品検索')];
+    const last = [1925, 3, 0, 0, 16, 0, ...string('メモ')];
+    const draw = () => {
+      render([1, 1, 1, 0, 0, 16, 2, ...first, ...last]);
+      return frames.at(-1).children[0].children;
+    };
+    const [search, memo] = draw();
+    assert.equal(search.props.autoFocus, true);
+    assert.ok(!memo.props.autoFocus);
+    assert.deepEqual(events, []);
+    fabric.emit(search.handle, 'topFocus', {});
+    fabric.emit(search.handle, 'topBlur', {});
+    fabric.emit(memo.handle, 'topFocus', {});
+    const [same, other] = draw();
+    assert.equal(same.handle, search.handle);
+    assert.equal(other.handle, memo.handle);
+    assert.deepEqual(commands, []);
+    assert.deepEqual(events, [[2, 14, 1, 0], [2, 14, 0, 0]]);
+    for (const bad of [1921, 2045, 3005, 3845]) {
+      assert.throws(() => render([1, bad, 1, 0, 0, 16, 0, 0]), /Unknown oxide-native view/);
+    }
+  });
+
+  test(platform + 'で編集中の欄は切り替え時だけ選び、再描画や解除で入力先を変えない', () => {
+    const {render, frames, events, fabric, commands, fitKeyboard} = sample(platform);
+    const draw = editing => {
+      render([1, editing ? 1925 : 5, 1, 0, 0, 16, ...string('本'), ...string(editing ? '編集' : '追加')]);
+      return frames.at(-1).children[0];
+    };
+    const field = draw(false);
+    assert.ok(!field.props.autoFocus);
+    const send = fabric.dispatchCommand;
+    fabric.dispatchCommand = (node, ...args) => {
+      assert.equal(node, frames.at(-1).children[0]);
+      send(node, ...args);
+    };
+    const edit = draw(true);
+    assert.equal(edit.handle, field.handle);
+    assert.deepEqual(commands, [[edit, 'focus', []]]);
+    fabric.emit(edit.handle, 'topFocus', {});
+    draw(false);
+    draw(true);
+    fitKeyboard(240);
+    fabric.emit(edit.handle, 'topBlur', {});
+    draw(true);
+    assert.equal(commands.length, 1);
+    draw(false);
+    const again = draw(true);
+    assert.deepEqual(commands, [[edit, 'focus', []], [again, 'focus', []]]);
+    assert.deepEqual(events, []);
+  });
+
+  test(platform + 'で既存欄と追加欄に同時に指定しても要求は1件に限る', () => {
+    const {render, frames, commands} = sample(platform);
+    render([1, 1, 1, 0, 0, 16, 1, 5, 2, 0, 0, 16, 0, ...string('店名')]);
+    const previous = frames.at(-1).children[0].children[0];
+    const fields = [1, 1, 1, 0, 0, 16, 2,
+      1925, 2, 0, 0, 16, 0, ...string('店名'),
+      1980, 3, 0, 0, 16, 0, 0, ...string('メモ')];
+    render(fields);
+    const [name, memo] = frames.at(-1).children[0].children;
+    assert.equal(name.handle, previous.handle);
+    assert.ok(!memo.props.autoFocus);
+    render(fields);
+    assert.deepEqual(commands, [[name, 'focus', []]]);
+  });
+
   test(platform + 'で入力中の配色変更は選択範囲を動かさず、iOSの既存の文字にも反映する', () => {
     const {render, frames, fabric, commands} = sample(platform);
     function draw(text, background) {
@@ -1719,7 +1807,7 @@ for (const platform of ['android', 'ios']) {
     fabric.emit(old.handle, 'topBlur', {});
     fabric.emit(old.handle, 'topFocus', {});
     assert.deepEqual(events, [[1, 14, 1, 0]]);
-    for (const bad of [961, 1085, 1925]) {
+    for (const bad of [961, 1085, 2881]) {
       assert.throws(() => render([1, bad, 1, 0, 0, 16, 0, 0]), /Unknown oxide-native view/);
     }
   });
@@ -1910,3 +1998,33 @@ test('iOSで挿入と削除を伴う行の交換でも選択中の欄を外さ�
     }
   }
 });
+
+for (const platform of ['android', 'ios']) {
+  for (const nested of [false, true]) {
+    test(platform + (nested ? 'で入れ子の行' : 'で並べ替えた行') + 'の初期選択が編集中の欄を奪わない', () => {
+      const {render, frames, commands, fabric} = sample(platform);
+      function draw(order, active = true) {
+        let id = 1;
+        render([1, 1, id, 0, 0, 16, order.length, ...order.flatMap(key => [
+          63, ++id, 0, 0, 16, key, 1,
+          ...(nested ? [62, ++id, 0, 0, 16, 0, 1] : []),
+          key === 1 && active ? 1925 : 5, ++id, 0, 0, 16, 0, ...string('名前'),
+        ])]);
+        return frames.at(-1).children[0].children.map(row =>
+          nested ? row.children[0].children[0] : row.children[0]);
+      }
+      const [first, second] = draw([1, 2]);
+      assert.equal(first.props.autoFocus, true);
+      fabric.emit(first.handle, 'topFocus', {});
+      fabric.emit(first.handle, 'topBlur', {});
+      fabric.emit(second.handle, 'topFocus', {});
+      const [editing, previous] = draw([2, 1]);
+      assert.equal(editing.tag, second.tag);
+      assert.ok(!previous.props.autoFocus);
+      assert.deepEqual(commands, []);
+      draw([2, 1], false);
+      const [, selected] = draw([2, 1]);
+      assert.deepEqual(commands, [[selected, 'focus', []]]);
+    });
+  }
+}

@@ -485,10 +485,26 @@ impl Theme {
             options
         } else {
             vec![
-                self.field("店名", &c.store, "店名またはカード名", Msg::Store),
                 self.labeled_field(
-                    "カード番号",
-                    identifier_input(&c.cardid, "会員番号", "例 0012-AB", Msg::Number).focus_next(),
+                    if s.check_store && c.store.trim().is_empty() {
+                        "店名が未入力です"
+                    } else {
+                        "店名"
+                    },
+                    input(&c.store, "店名またはカード名", Msg::Store)
+                        .accessibility_label("店名")
+                        .on_focus_change(Msg::StoreFocus)
+                        .focus_next(),
+                ),
+                self.labeled_field(
+                    if s.check_number && c.cardid.trim().is_empty() {
+                        "カード番号が未入力です"
+                    } else {
+                        "カード番号"
+                    },
+                    identifier_input(&c.cardid, "会員番号", "例 0012-AB", Msg::Number)
+                        .on_focus_change(Msg::NumberFocus)
+                        .focus_next(),
                 ),
                 self.action(
                     format!("バーコード形式    {}  ›", format_name(&c.barcodetype)),

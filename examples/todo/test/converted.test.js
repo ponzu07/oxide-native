@@ -10,6 +10,7 @@ const {createRenderer} = require('oxide-native/src/fabric');
 function screen(platform) {
   let frame;
   let emit;
+  const selections = [];
   const fabric = {
     createNode(tag, name, rootTag, props, handle) {
       return {tag, name, props, handle, children: []};
@@ -21,7 +22,9 @@ function screen(platform) {
     cloneNodeWithNewChildren(node, children) { return {...node, children}; },
     completeRoot(tag, [root]) { frame = root; },
     registerEventHandler(handler) { emit = handler; },
-    dispatchCommand() {},
+    dispatchCommand(node, cmd) {
+      if (cmd === 'focus') selections.push(node.tag);
+    },
   };
   const nodes = (node) => [node, ...node.children.flatMap(nodes)];
   const field = () => nodes(frame).find(n => n.props.editable).handle;
@@ -34,6 +37,7 @@ function screen(platform) {
   }
   return {
     fabric,
+    selections,
     root: () => frame,
     background: () => frame.props.backgroundColor,
     pendingChange(text) {
@@ -894,8 +898,12 @@ for (const platform of ['android', 'ios']) {
     assert.equal(app.field(), '');
     assert.ok(app.labels().includes('図書館📚'));
     app.type('次の本');
+    assert.deepEqual(app.selections, []);
+    const editor = app.editor().tag;
     app.tap('編集');
+    assert.deepEqual(app.selections, [editor]);
     app.type('図書室📚');
+    assert.deepEqual(app.selections, [editor]);
     app.replace(await import(`../generated/app.mjs?edit-${platform}`));
     assert.equal(app.field(), '図書室📚');
     app.submit();

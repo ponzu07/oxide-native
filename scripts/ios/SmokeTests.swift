@@ -195,10 +195,8 @@ final class SmokeTests: XCTestCase {
                 }
             }
 
-            func appendToField(_ text: String) {
-                focusField()
-                // 欄の中央をタップすると、文字数によっては先頭にカーソルが置かれる。
-                field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            func appendAfterEdit(_ text: String) {
+                XCTAssertTrue(focused.waitForExistence(timeout: 10), app.debugDescription)
                 field.typeText(text)
             }
 
@@ -286,9 +284,8 @@ final class SmokeTests: XCTestCase {
             find("13")
             find("13を編集").tap()
             find("保存")
-            focusField()
             rotate(.landscapeRight, value: "13", action: "保存")
-            appendToField("2")
+            appendAfterEdit("2")
             rotate(.portrait, value: "132", action: "保存")
             find("保存").tap()
             find("132")
@@ -307,7 +304,7 @@ final class SmokeTests: XCTestCase {
             find(title + "を編集").tap()
             find("保存")
             expectValue(title, in: field)
-            appendToField("2")
+            appendAfterEdit("2")
             title += "2"
             expectValue(title, in: field)
             submit()

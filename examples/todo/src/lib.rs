@@ -324,6 +324,7 @@ impl Palette {
             Msg::Type,
         )
         .on_submit(Msg::Submit)
+        .auto_focus(editing)
         .disable_fullscreen_input()
         .grow()
         .padding(12.0)

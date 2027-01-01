@@ -1391,3 +1391,66 @@ test('写真の選択中に画面を作り直したら以前の結果を破棄�
   assert.equal(db.images, undefined);
   assert.equal(db.value, undefined);
 });
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で空の店名と会員番号を離れたときだけ知らせ、修正して保存できる', async () => {
+    const db = {};
+    const app = await boot(db, undefined, {}, platform);
+    app.tap('＋ カードを追加');
+    const untouched = app.snapshots();
+    app.focus('店名');
+    app.focus('店名', false);
+    app.focus('会員番号');
+    app.focus('会員番号', false);
+    assert.equal(app.snapshots(), untouched);
+    db.dark = true;
+    app.refresh();
+    const warnings = () => app.labels().filter(s => s.endsWith('が未入力です'));
+    assert.deepEqual(warnings(), ['店名が未入力です', 'カード番号が未入力です']);
+    app.focus('店名');
+    db.dark = false;
+    app.refresh();
+    assert.deepEqual(warnings(), ['カード番号が未入力です']);
+    app.focus('会員番号');
+    assert.deepEqual(warnings(), ['店名が未入力です']);
+    assert.equal(db.value, undefined);
+    app.tap('戻る');
+    app.tap('＋ カードを追加');
+    assert.deepEqual(warnings(), []);
+
+    const store = app.field('店名').handle;
+    const number = app.field('会員番号').handle;
+    const check = (...errors) => {
+      assert.equal(app.field('店名').handle, store);
+      assert.equal(app.field('会員番号').handle, number);
+      assert.deepEqual(app.labels().filter(s => s.endsWith('が未入力です')), errors);
+    };
+    check();
+    const before = app.snapshots();
+    app.focus('店名');
+    app.type('店名', '　');
+    check();
+    assert.equal(app.enter('店名'), '会員番号');
+    app.focus('店名', false);
+    app.focus('会員番号');
+    check('店名が未入力です');
+    assert.equal(app.enter('会員番号'), 'バーコードの値');
+    app.focus('会員番号', false);
+    app.focus('バーコードの値');
+    check('店名が未入力です', 'カード番号が未入力です');
+    app.focus('会員番号');
+    check('店名が未入力です');
+    app.type('会員番号', '0', '0003', '000314159');
+    app.focus('店名');
+    check();
+    app.type('店名', 'と', 'としょかん', '図書館📚');
+    check();
+    assert.equal(app.snapshots(), before);
+    app.touch('保存', {beforeRelease: () => app.focus('店名', false)});
+    assert.equal(app.state().page, 'Detail');
+    const saved = JSON.parse(db.value).cards[0];
+    assert.equal(saved.store, '図書館📚');
+    assert.equal(saved.cardid, '000314159');
+    assert.equal(app.errors.length, 0);
+  });
+}
