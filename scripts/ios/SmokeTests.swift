@@ -81,59 +81,73 @@ final class SmokeTests: XCTestCase {
             XCTFail("タップできません \(label) \(previous)\n\(app.debugDescription)")
         }
 
-        let title = find("Catima", timeout: 140)
-        let library = find("図書館")
-        let second = find("書店新宿支店")
-        let sort = find("並べ替え")
-        let group = find("グループ")
-        let small = find("会員証")
-        let qr = find("QRコード")
-        find("2件")
+        find("Catima", timeout: 140)
+        let add = find("＋ カードを追加")
+        print("ENTRY_HOME", mode, add.frame)
         capture(2)
-        print("LARGE_HOME", mode, title.frame, sort.frame, group.frame, library.frame, small.frame, qr.frame)
-        XCTAssertLessThanOrEqual(title.frame.maxY, sort.frame.minY)
-        XCTAssertLessThanOrEqual(sort.frame.maxY, group.frame.minY)
-        XCTAssertLessThanOrEqual(group.frame.maxY, library.frame.minY)
-        for button in [library, second, small, qr] {
-            XCTAssertTrue(app.frame.contains(button.frame) && button.isHittable, app.debugDescription)
-        }
-        tapWhenReady("会員証")
-        find("001421356")
-        capture(3)
-        tapWhenReady("戻る")
-        let search = app.textViews.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 15), app.debugDescription)
-        let focused = app.textViews.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
-        search.tap()
-        XCTAssertTrue(focused.waitForExistence(timeout: 15), app.debugDescription)
-        search.typeText("000314")
-        expectValue("000314", in: search)
-        find("1件  クリア")
-        let only = find("書店新宿支店")
+        tapWhenReady("＋ カードを追加")
+        find("カードを追加")
+        find("バーコード形式    なし  ›").tap()
+        find("QRコード").tap()
+        find("カードを追加")
         let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(keyboard.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(sort.wait(for: \.exists, toEqual: false, timeout: 15), app.debugDescription)
-        XCTAssertFalse(library.exists)
-        XCTAssertLessThanOrEqual(only.frame.maxY, keyboard.frame.minY)
-        capture(4)
-        print("LARGE_SEARCH", mode, search.value ?? "", only.frame, keyboard.frame.minY)
-        tapWhenReady("書店新宿支店")
+        let name = ["店名", "店名 店名またはカード名"]
+        let number = ["会員番号", "会員番号 例 0012-AB"]
+        let code = ["バーコードの値", "バーコードの値 空欄ならカード番号と同じ"]
+        let memo = ["メモ", "メモ メモを入力"]
+
+        func target(_ names: [String], focused: Bool = false) -> XCUIElement {
+            let match = focused ? "label IN %@ AND hasKeyboardFocus == 1" : "label IN %@"
+            let field = app.textViews.matching(NSPredicate(format: match, names)).firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 20), "\(names)\n\(app.debugDescription)")
+            return field
+        }
+        func inspect(_ names: [String], _ index: Int) -> XCUIElement {
+            let field = target(names, focused: true)
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 15), app.debugDescription)
+            Thread.sleep(forTimeInterval: 0.8)
+            let frame = field.frame
+            let bottom = keyboard.frame.minY
+            let save = find("保存")
+            print("ENTRY_FIELD", mode, index, frame.minY, frame.maxY, save.frame.minY, save.frame.maxY, bottom, field.isHittable)
+            capture(index)
+            XCTAssertTrue(field.isHittable && frame.height > 0, app.debugDescription)
+            XCTAssertTrue(save.isHittable, app.debugDescription)
+            XCTAssertLessThanOrEqual(save.frame.maxY, bottom+1)
+            XCTAssertLessThanOrEqual(frame.maxY, save.frame.minY+1)
+            XCTAssertGreaterThanOrEqual(frame.minY, 0)
+            return field
+        }
+        target(name).tap()
+        var field = inspect(name, 3)
+        field.typeText("Bookshop")
+        expectValue("Bookshop", in: field)
+        field.typeText("\n")
+        field = inspect(number, 4)
+        field.typeText("000314159")
+        expectValue("000314159", in: field)
+        field.typeText("\n")
+        field = inspect(code, 5)
+        field.typeText("\n")
+        field = inspect(memo, 6)
+        field.typeText("314\n159")
+        expectValue("314\n159", in: field)
+        tapWhenReady("保存")
+        find("Bookshop")
         find("000314159")
-        capture(5)
+        find("314\n159")
+        print("ENTRY_SAVED", mode)
+        capture(7)
+        app.terminate()
+        try launch()
+        tapWhenReady("Bookshop", timeout: 140)
+        find("000314159")
+        find("314\n159")
         tapWhenReady("QRコード を表示")
         find("提示用バーコード")
         find("000314159")
+        Thread.sleep(forTimeInterval: 0.45)
         capture(1)
-        tapWhenReady("閉じる")
-        tapWhenReady("戻る")
-        XCTAssertTrue(search.waitForExistence(timeout: 15), app.debugDescription)
-        expectValue("000314", in: search)
-        tapWhenReady("1件  クリア")
-        find("2件")
-        find("図書館")
-        find("QRコード")
-        find("並べ替え")
-        capture(6)
-        print("LARGE_RESTORED", mode)
+        print("ENTRY_RESTORED", mode, "000314159")
     }
 }

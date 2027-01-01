@@ -113,48 +113,5 @@ function start(rootTag, previous) {
   };
 }
 
-
-// このシミュレーター用の2枚のカードを初期データとして使う。
-legacy?.setItemSync('catima-oxide.wallet.v1', JSON.stringify({
-  "cards": [
-    {
-      "id": 1,
-      "note": "",
-      "barcodeid": "",
-      "barcodetype": "",
-      "barcodeencoding": "UTF-8",
-      "balance": "0",
-      "balancetype": "",
-      "validfrom": "",
-      "expiry": "",
-      "headercolor": -16749978,
-      "starstatus": false,
-      "archive": false,
-      "lastused": 0,
-      "groups": [],
-      "store": "図書館",
-      "cardid": "001421356"
-    },
-    {
-      "id": 2,
-      "note": "",
-      "barcodeid": "",
-      "barcodetype": "QR_CODE",
-      "barcodeencoding": "UTF-8",
-      "balance": "0",
-      "balancetype": "",
-      "validfrom": "",
-      "expiry": "",
-      "headercolor": -12434878,
-      "starstatus": false,
-      "archive": false,
-      "lastused": 0,
-      "groups": [],
-      "store": "書店新宿支店",
-      "cardid": "000314159"
-    }
-  ],
-  "groups": []
-}));
 register(AppRegistry, engine, start);
 if (__DEV__ && module.hot) module.hot.accept();

@@ -294,21 +294,27 @@ impl<S, M, D, R> App<S, M, D, R> {
             .then(|| self.view.build(&self.state, self.window))
     }
 
-    fn notify(&mut self, msg: M, draft: Option<View<M>>) -> u32
+    fn remember_press(&mut self, draft: Option<&View<M>>)
     where
         M: Clone,
-        R: Into<Response>,
     {
         // 同じ表示のまま対象が入れ替わっても、最初の通知より前の操作を送る。
         if let Some(press) = &mut self.press
             && press.action.is_none()
         {
             press.action = draft
-                .as_ref()
                 .or(self.screen.as_ref())
                 .and_then(|view| view.message(press.id))
                 .cloned();
         }
+    }
+
+    fn notify(&mut self, msg: M, draft: Option<View<M>>) -> u32
+    where
+        M: Clone,
+        R: Into<Response>,
+    {
+        self.remember_press(draft.as_ref());
         if self.apply(msg, Cause::Notification) == 0 {
             self.output.push(HANDLED);
         }
@@ -410,13 +416,20 @@ where
             if self.window == next {
                 return 0;
             }
+            // 変換候補の高さだけが変わり、画面が変わらなければ押し始めた操作を保つ。
+            if phase == KEYBOARD && self.press.is_some() {
+                self.remember_press(self.draft_actions().as_ref());
+            }
             self.window = next;
             // 起動時は保存内容の復元後に初めて描画する。
             if self.screen.is_none() {
                 return 0;
             }
-            self.press = None;
-            return self.render(Cause::Other);
+            let changes = self.render(Cause::Other);
+            if phase != KEYBOARD || changes > 0 {
+                self.press = None;
+            }
+            return changes;
         }
         if phase == FOCUS {
             if id == 0 || !matches!(x, 0.0 | 1.0) {

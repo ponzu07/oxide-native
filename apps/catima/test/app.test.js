@@ -1453,6 +1453,71 @@ test('写真の選択中に画面を作り直したら以前の結果を破棄�
 });
 
 for (const platform of ['android', 'ios']) {
+  test(platform + 'で会員証の文字を拡大するときは追加ボタンと詳細の短い操作に合わせて行を整える', async () => {
+    const db = {largeText: true, value: JSON.stringify(fixture())};
+    const app = await boot(db, undefined, {}, platform);
+    const add = '＋ カードを追加';
+    assert.equal(app.buttonText(add).children[0].props.text, 'カード追加');
+    assert.equal(app.buttonProps(add).accessibilityLabel, add);
+    app.tap('★ こもれび書店');
+    assert.ok(app.headings().includes('こもれび書店'));
+    assert.ok(!app.labels().includes('カード'));
+    for (const label of ['共有', '削除']) assert.equal(app.buttonProps(label).flex, undefined);
+    assert.equal(app.buttonProps('番号をコピー').flex, 1);
+    db.largeText = false;
+    app.refresh();
+    assert.ok(app.labels().includes('カード'));
+    for (const label of ['共有', '削除']) assert.equal(app.buttonProps(label).flex, 1);
+    app.tap('戻る');
+    assert.equal(app.buttonText(add).children[0].props.text, add);
+  });
+
+  for (const view of ['largeText', 'wide']) {
+    test(platform + 'の' + (view === 'largeText' ? '拡大した縦画面' : '横画面') + 'でキーボードを開いたまま会員証の入力先を移す', async () => {
+      const db = {[view]: true};
+      const app = await boot(db, undefined, {}, platform);
+      app.tap('＋ カードを追加');
+      const labels = ['店名', '会員番号', 'バーコードの値', 'メモ'];
+      const fields = labels.map(label => app.field(label).handle);
+      function toggle(visible) {
+        db.searchOnly = visible;
+        app.refresh();
+        assert.equal(app.scrollAreas(), 1);
+        assert.equal(app.headings().includes('カードを追加'), !visible);
+        for (const action of ['戻る', '保存', '残高・期限・グループ']) app.buttonProps(action);
+        for (const [i, label] of labels.entries()) assert.equal(app.field(label).handle === fields[i], true, label);
+      }
+      app.focus('店名');
+      app.type('店名', '南');
+      toggle(true);
+      app.type('店名', '南館');
+      assert.equal(app.enter('店名'), '会員番号');
+      app.focus('店名', false);
+      app.focus('会員番号');
+      app.type('会員番号', '0003');
+      toggle(false);
+      toggle(true);
+      app.type('会員番号', '000314159');
+      assert.equal(app.enter('会員番号'), 'バーコードの値');
+      app.focus('会員番号', false);
+      assert.equal(app.enter('バーコードの値'), 'メモ');
+      app.type('メモ', '予約');
+      app.tap('残高・期限・グループ');
+      app.type('残高', '42');
+      app.tap('カード');
+      assert.equal(app.state().draft.note, '予約');
+      assert.equal(db.value, undefined);
+      app.tap('保存');
+      assert.equal(app.state().page, 'Detail');
+      const saved = JSON.parse(db.value).cards[0];
+      assert.equal(saved.cardid, '000314159');
+      assert.equal(saved.store, '南館');
+      assert.equal(saved.note, '予約');
+      assert.equal(saved.balance, '42');
+      assert.deepEqual(app.errors, []);
+    });
+  }
+
   test(platform + 'で空の店名と会員番号を離れたときだけ知らせ、修正して保存できる', async () => {
     const db = {};
     const app = await boot(db, undefined, {}, platform);
