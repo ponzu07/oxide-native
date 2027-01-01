@@ -2028,3 +2028,40 @@ for (const platform of ['android', 'ios']) {
     });
   }
 }
+
+for (const platform of ['ios', 'android']) {
+  test(platform + 'で見出しと本文を切り替え、読み上げ名とコピーの設定を独立して保つ', () => {
+    const {render, frames} = sample(platform);
+    const heading = () => frames.at(-1).children[0];
+    render([1, 61, 1, 0, 0, 16, ...string('駅前店'), 2, 0]);
+    const tag = heading().tag;
+    assert.equal(heading().props.accessibilityRole, 'header');
+    assert.equal(heading().props.accessible, true);
+    assert.ok(!heading().props.selectable);
+    assert.ok(!heading().props.numberOfLines);
+    render([2, 1, ...string('南口📚')]);
+    assert.equal(heading().props.accessibilityRole, 'header');
+    assert.equal(heading().children[0].props.text, '南口📚');
+    render([5, 69, 1, 0, 0, 16, ...string('B1'), ...string('地下1階'), 1, 3, 2]);
+    assert.equal(heading().tag, tag);
+    assert.equal(heading().props.accessibilityRole, 'header');
+    assert.equal(heading().props.accessibilityLabel, '地下1階');
+    assert.equal(heading().props.selectable, true);
+    assert.equal(heading().props.ellipsizeMode, 'middle');
+    assert.equal(heading().children[0].props.text, 'B1');
+    render([5, 61, 1, 0, 0, 16, ...string('住所'), 1, 2]);
+    assert.equal(heading().tag, tag);
+    assert.equal(heading().props.accessibilityRole, null);
+    assert.equal(heading().props.accessibilityLabel, null);
+    assert.equal(heading().props.selectable, true);
+    assert.equal(heading().props.numberOfLines, 2);
+    render([5, 67, 1, 0, 0, 16, ...string('図書館'), 2, 1]);
+    assert.equal(heading().props.accessibilityRole, 'header');
+    assert.equal(heading().props.ellipsizeMode, 'head');
+    assert.equal(heading().props.selectable, null);
+    render([5, 3, 1, 0, 0, 16, ...string('住所')]);
+    assert.equal(heading().props.accessibilityRole, null);
+    assert.equal(heading().props.accessible, platform === 'ios' ? true : null);
+    assert.equal(heading().children[0].props.text, '住所');
+  });
+}

@@ -86,6 +86,7 @@ impl Lines {
 struct TextOptions {
     label: String,
     selectable: bool,
+    heading: bool,
     lines: Lines,
 }
 
@@ -418,7 +419,8 @@ impl<M> Node<M> {
                     out.push(f64::from(options.lines.ellipsis != Ellipsis::End));
                 }
                 if *options != TextOptions::default() {
-                    out.extend([f64::from(options.selectable), options.lines.argument()]);
+                    let flags = u8::from(options.selectable) | (u8::from(options.heading) << 1);
+                    out.extend([f64::from(flags), options.lines.argument()]);
                 }
             }
             Kind::Button(value, _, options) => {
@@ -726,6 +728,20 @@ impl<M> View<M> {
             Kind::Button(_, _, options) => options.disabled = disabled,
             Kind::Input { disabled: flag, .. } => *flag = disabled,
             _ => {}
+        }
+        self
+    }
+
+    /// [文章](text)を読み上げ機能で探せる見出しにする。文字の大きさや太さは変えない。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    ///
+    /// let title = text::<()>("本棚").heading().bold().size(24.);
+    /// ```
+    pub fn heading(mut self) -> Self {
+        if let Kind::Text(_, options) = &mut self.0[0].kind {
+            options.heading = true;
         }
         self
     }

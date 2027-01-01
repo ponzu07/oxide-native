@@ -1,13 +1,12 @@
-# v0.2.18の確認項目
+# v0.2.19の確認項目
 
-[v0.2.17の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.17)
+[v0.2.18の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.18)
 
-## ToDoのひな形
+## 見出し
 
-- [x] [アプリ名と保存先の分離](packages/oxide-native/test/init.test.js)
-- [x] [タスク名の編集と削除の取り消し](packages/oxide-native/scripts/template/todo.rs)
-- [x] [入力途中の再起動と完了状態の復元](scripts/fixtures/todo.test.js)
-- [x] [Podmanでの作成](containers/expo.test.mjs)
+- [x] [見出しと本文の切り替え、コピーと読み上げ名](packages/oxide-native/test/fabric.test.js)
+- [x] [フォームの入力とプレビュー](scripts/fixtures/form.test.js)、[メモの表示](scripts/fixtures/notes.test.js)、[ToDoの編集と回転](scripts/fixtures/todo.test.js)
+- [x] [Androidでの画面名と一覧の案内](examples/todo/test/input/InputTest.java)
 
 ## 継続して確認する項目
 

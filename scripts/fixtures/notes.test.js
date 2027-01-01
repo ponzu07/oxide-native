@@ -120,6 +120,8 @@ for (const platform of ['android', 'ios']) {
     emit(read, 'topTouchEnd', tap);
     assert.ok(buttons.has('Edit'));
     const [title, paragraph] = paragraphs;
+    assert.equal(title.props.accessibilityRole, 'header');
+    assert.ok(!paragraph.props.accessibilityRole);
     assert.equal(title.props.numberOfLines, 2);
     assert.equal(paragraph.props.selectable, true);
     assert.equal(paragraph.children[0].props.text, lines + '書店');

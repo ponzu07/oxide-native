@@ -94,6 +94,8 @@ for (const platform of ['android', 'ios']) {
     const app = open(await import('../generated/app.mjs?labels-' + platform), {
       read: () => JSON.stringify(tasks), write() {}, onError: assert.fail,
     }, platform);
+    assert.equal(app.title('マイタスク').props.accessibilityRole, 'header');
+    assert.ok(!app.title('図書館📚').props.accessibilityRole);
     const {tag, props: first} = app.button('○');
     const other = app.button('削除', 1);
     assert.equal(first.accessibilityLabel, '図書館📚を完了');

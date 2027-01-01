@@ -73,6 +73,7 @@ fn view(state: &State) -> View<Msg> {
         return col([
             row([
                 text(if title.is_empty() { "Untitled" } else { title })
+                    .heading()
                     .grow()
                     .max_lines(2)
                     .size(26.)
@@ -101,7 +102,12 @@ fn view(state: &State) -> View<Msg> {
         .on_message(|value| (value == "clear").then_some(Msg::Clear));
     }
     scroll([
-        text("Notebook").align_start().bold().size(26.).color(INK),
+        text("Notebook")
+            .heading()
+            .align_start()
+            .bold()
+            .size(26.)
+            .color(INK),
         text("Autosaves on this device")
             .align_start()
             .size(15.)

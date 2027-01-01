@@ -40,6 +40,9 @@ async function open(platform, storage, name) {
   };
   return {
     editor, control, commands,
+    headings() {
+      return nodes(frame).filter(n => n.props.accessibilityRole === 'header').map(n => n.children[0].props.text);
+    },
     editorButtons() {
       const row = nodes(frame).find(n => n.children.includes(editor()));
       return row.children.filter(n => n.props.accessibilityRole === 'button').map(n => n.props.accessibilityLabel);
@@ -75,7 +78,7 @@ for (const platform of ['android', 'ios']) {
     ui.submit();
     assert.equal(ui.control('Add').props.accessibilityState.disabled, true);
     assert.equal(writes.length, 0);
-    assert.ok(ui.hasText('Tasks'));
+    assert.deepEqual(ui.headings(), ['Tasks']);
     assert.ok(ui.hasText('No tasks yet'));
     assert.ok(!ui.hasText('0 of 0 done'));
     ui.type(' 本を返す📚 ');
@@ -90,6 +93,7 @@ for (const platform of ['android', 'ios']) {
     ui.resize(800, 410, 1, 240);
     assert.ok(!ui.hasText('Tasks'));
     assert.ok(!ui.hasText('1 of 1 done'));
+    assert.deepEqual(ui.headings(), []);
     ui.resize(410, 800, 2, 0);
     assert.ok(!ui.hasText('Tasks'));
     ui.resize(410, 800, 1, 0);
@@ -98,7 +102,7 @@ for (const platform of ['android', 'ios']) {
     assert.equal(ui.editor().handle.value, '買い物');
     ui.tap('Edit 本を返す📚');
     assert.ok(ui.editor().props.autoFocus || ui.commands.at(-1) === ui.editor().tag);
-    assert.ok(ui.hasText('Edit task'));
+    assert.deepEqual(ui.headings(), ['Edit task']);
     ui.type('未確定');
     const selected = ui.editor().tag;
     assert.deepEqual(ui.editorButtons(), ['Save']);

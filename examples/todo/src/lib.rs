@@ -380,7 +380,11 @@ impl Palette {
                     .padding(16.0)
             });
         }
-        let title = text("マイタスク").bold().color(self.ink).align_start();
+        let title = text("マイタスク")
+            .heading()
+            .bold()
+            .color(self.ink)
+            .align_start();
         let count = text(format!("残り {open} 件"))
             .bold()
             .size(14.0)

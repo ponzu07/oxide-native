@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.18 init my-app
+npx oxide-native@0.2.19 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -115,10 +115,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.18
+npm install --save-exact oxide-native@0.2.19
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.18
+cargo add oxide-native@=0.2.19
 cargo add serde --features derive
 ```
 
@@ -180,6 +180,8 @@ col([
 `button(title, Msg::Open).single_line(Ellipsis::Middle)`は中央を省略し、店名の先頭と末尾の支店名を残します。ファイル名など末尾を優先したい文章には`text(path).single_line(Ellipsis::Start)`を使います。
 
 `button(title, Msg::Open).padding(12.).padding_vertical(4.)`で左右に12、上下に4の余白を取ります。左右だけを変えるには`padding_horizontal`を使います。`padding`は上下左右をまとめて設定します。
+
+`text("本棚").heading()`で、読み上げ機能から探せる見出しにできます。文字の大きさと太さは別に指定します。
 
 `text("30 pt").accessibility_label("30ポイント")`で本文に読み上げ名を付けられます。画面の文字とコピーする内容は`30 pt`のままです。空白だけの読み上げ名を指定すると本文に戻ります。
 
@@ -423,7 +425,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.16で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.17で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">
