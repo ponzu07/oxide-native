@@ -82,8 +82,8 @@ final class SmokeTests: XCTestCase {
         }
 
         find("Catima", timeout: 140)
-        let add = find("＋ カードを追加")
-        print("ENTRY_HOME", mode, add.frame)
+        let addButton = find("＋ カードを追加")
+        print("ENTRY_HOME", mode, addButton.frame)
         capture(2)
         tapWhenReady("＋ カードを追加")
         find("カードを追加")

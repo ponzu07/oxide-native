@@ -1483,10 +1483,12 @@ for (const platform of ['android', 'ios']) {
         db.searchOnly = visible;
         app.refresh();
         assert.equal(app.scrollAreas(), 1);
-        assert.equal(app.headings().includes('カードを追加'), !visible);
+        assert.ok(app.headings().includes('カードを追加'));
+        assert.equal(app.buttonText('残高・期限・グループ').children[0].props.text, '残高など');
         for (const action of ['戻る', '保存', '残高・期限・グループ']) app.buttonProps(action);
         for (const [i, label] of labels.entries()) assert.equal(app.field(label).handle === fields[i], true, label);
       }
+      toggle(false);
       app.focus('店名');
       app.type('店名', '南');
       toggle(true);

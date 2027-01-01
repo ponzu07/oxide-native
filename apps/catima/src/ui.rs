@@ -589,8 +589,14 @@ impl Theme {
                 );
             }
         }
-        if s.search_only && (s.wide || s.large_text) {
-            // キーボードを開いたまま別の欄に進めるよう、画面下の1行に操作をまとめる。
+        let title = if c.id == 0 {
+            "カードを追加"
+        } else {
+            "カードを編集"
+        };
+        if s.wide || s.large_text {
+            // キーボードの開閉で入力先が外れないよう、見出しも入力欄と一緒にスクロールする。
+            rows.insert(0, self.label(title).heading().bold().size(20.));
             let switch = if s.options {
                 self.action("カード", Msg::Options(false))
             } else {
@@ -607,11 +613,7 @@ impl Theme {
             return vec![list(s, rows), actions];
         }
         vec![
-            self.heading(if c.id == 0 {
-                "カードを追加"
-            } else {
-                "カードを編集"
-            }),
+            self.heading(title),
             row([
                 self.chip("カード", Msg::Options(false), !s.options),
                 self.chip("残高・期限・グループ", Msg::Options(true), s.options),
@@ -1178,7 +1180,9 @@ impl Theme {
             .background(self.base);
         if s.page == Page::Home && s.large_text {
             page.padding_vertical(7.).gap(6.)
-        } else if matches!(s.page, Page::Editor | Page::Home) && s.search_only {
+        } else if (s.page == Page::Editor && (s.wide || s.large_text))
+            || (s.page == Page::Home && s.wide && s.search_only)
+        {
             page.padding_vertical(7.)
         } else {
             page
