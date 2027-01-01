@@ -1744,6 +1744,45 @@ fn focus_events_survive_mapping_and_use_the_current_draft() {
 }
 
 #[test]
+fn auto_focus_changes_only_the_requested_editable_field() {
+    let name = |value, active| input(value, "店名", |_| true).auto_focus(active);
+    let waiting = name("本店", false);
+    let selected = name("本店", true);
+    let mut buf = Vec::new();
+    selected.encode(Some(&waiting), &mut buf);
+    assert_eq!(&buf[..2], &[1., 1925.]);
+    assert_eq!(selected.focus_message(1, true), None);
+    waiting.encode(Some(&selected), &mut buf);
+    assert_eq!(&buf[..2], &[1., 5.]);
+    name("支店", true).encode(Some(&selected), &mut buf);
+    assert_eq!(&buf[..2], &[3., 1.]);
+    let locked = name("本店", true).disabled(true);
+    locked.encode(Some(&selected), &mut buf);
+    assert_eq!(&buf[..2], &[1., 125.]);
+    name("本店", false)
+        .disabled(true)
+        .encode(Some(&locked), &mut buf);
+    assert!(buf.is_empty());
+    selected.encode(Some(&locked), &mut buf);
+    assert_eq!(&buf[..2], &[1., 1925.]);
+
+    let mapped = search_input("", "店名", |_| true)
+        .auto_focus(true)
+        .on_focus_change(|active| active)
+        .focus_next()
+        .padding_horizontal(7.)
+        .map(u8::from);
+    mapped.encode(None, &mut buf);
+    assert_eq!(buf[1], 1920. + 960. + 480. + 240. + 65. + 40.);
+    assert_eq!(mapped.focus_message(1, true), Some(1));
+    text_area("", "メモ", |_| true)
+        .auto_focus(true)
+        .auto_focus(false)
+        .encode(None, &mut buf);
+    assert_eq!(buf[1], 60.);
+}
+
+#[test]
 fn focus_events_are_opt_in_and_disabled_fields_ignore_them() {
     let simple = input("本店", "店名", |_| true);
     let watched = input("本店", "店名", |_| true).on_focus_change(|active| active);

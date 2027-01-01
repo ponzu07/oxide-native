@@ -22,6 +22,7 @@ enum Kind<M> {
         field: Field,
         changed: Box<dyn Fn(String) -> M + Send + Sync>,
         focus: Option<FocusChange<M>>,
+        auto_focus: bool,
         submit: Submit<M>,
         inline: bool,
         disabled: bool,
@@ -310,6 +311,7 @@ fn input_field<M>(
         field,
         changed: Box::new(changed),
         focus: None,
+        auto_focus: false,
         submit: Submit::Blur,
         inline: false,
         disabled: false,
@@ -350,6 +352,7 @@ impl<M> Node<M> {
             Kind::Input {
                 field,
                 focus,
+                auto_focus,
                 submit,
                 inline,
                 disabled,
@@ -365,8 +368,13 @@ impl<M> Node<M> {
                 // 無効な欄は種類と装飾だけを送り、決定キーの操作は登録しない。
                 let tag = f64::from(code + if *disabled { 120 } else { submit.code() });
                 let tag = if *inline { tag + 240.0 } else { tag };
-                if !disabled && focus.is_some() {
+                let tag = if !disabled && focus.is_some() {
                     tag + 960.0
+                } else {
+                    tag
+                };
+                if !disabled && *auto_focus {
+                    tag + 1920.0
                 } else {
                     tag
                 }
@@ -497,6 +505,7 @@ impl<M> View<M> {
                         field,
                         changed,
                         focus,
+                        auto_focus,
                         inline,
                         submit,
                         disabled,
@@ -517,6 +526,7 @@ impl<M> View<M> {
                             field,
                             changed: Box::new(move |value| convert(changed(value))),
                             focus,
+                            auto_focus,
                             inline,
                             submit,
                             disabled,
@@ -571,6 +581,22 @@ impl<M> View<M> {
 
     pub(crate) fn back_message(&self) -> Option<&M> {
         self.1.as_ref()
+    }
+
+    /// 表示時かfalseからtrueに変わったときに入力欄を選ぶ。既定はfalse。
+    /// 再描画やfalseへの変更では入力先を変えない。無効な欄を除き、同時に指定した最初の欄を選ぶ。
+    ///
+    /// ```
+    /// use oxide_native::prelude::*;
+    ///
+    /// enum Msg { Edit(String) }
+    /// let name = input("", "店名", Msg::Edit).auto_focus(true);
+    /// ```
+    pub fn auto_focus(mut self, active: bool) -> Self {
+        if let Kind::Input { auto_focus, .. } = &mut self.0[0].kind {
+            *auto_focus = active;
+        }
+        self
     }
 
     /// 入力欄にフォーカスが移るとtrue、外れるとfalseを渡す。
@@ -1062,6 +1088,7 @@ impl<M> View<M> {
                         placeholder,
                         field,
                         focus,
+                        auto_focus,
                         inline,
                         submit,
                         disabled,
@@ -1072,6 +1099,7 @@ impl<M> View<M> {
                         placeholder: hint,
                         field: old_field,
                         focus: old_focus,
+                        auto_focus: old_auto_focus,
                         inline: old_inline,
                         submit: old_submit,
                         disabled: old_disabled,
@@ -1083,6 +1111,7 @@ impl<M> View<M> {
                     && disabled == old_disabled
                     && (*disabled
                         || (submit.code() == old_submit.code()
+                            && auto_focus == old_auto_focus
                             && focus.is_some() == old_focus.is_some())) =>
                 {
                     if value == old {

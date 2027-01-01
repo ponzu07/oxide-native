@@ -2,7 +2,7 @@
 
 [English](README.en.md) | **日本語**
 
-[Catima](https://github.com/CatimaLoyalty/Android)の会員証管理を[oxide-native](../../README.ja.md)で作り直した非公式アプリです。npmとcrates.ioの公開版0.2.15を使います。
+[Catima](https://github.com/CatimaLoyalty/Android)の会員証管理を[oxide-native](../../README.ja.md)で作り直した非公式アプリです。npmとcrates.ioの公開版0.2.16を使います。
 
 [Androidの操作動画(34秒、MP4)](docs/demo.mp4?raw=true) | [横画面で絞り込みとQR提示(18秒、MP4)](docs/demo-wide.mp4?raw=true)
 
@@ -28,7 +28,7 @@ npm run android
 
 入力中に結果が絞り込まれます。検索キーを押すと、結果を残したままキーボードが閉じます。横向きでは検索欄の右に結果が並び、回転しても続けて入力できます。
 
-キーボードの「次へ」で入力欄を移動します。空行を含むメモを保存し、バックアップから復元できます。カードの詳細でメモを長押しすると、Androidでは選択した範囲、iOSではメモ全体をコピーできます。
+キーボードの「次へ」で入力欄を移動します。店名やカード番号が空のまま次へ進むと、欄の見出しに未入力と表示します。空行を含むメモを保存し、バックアップから復元できます。カードの詳細でメモを長押しすると、Androidでは選択した範囲、iOSではメモ全体をコピーできます。
 
 「写真・アイコン」で表面、裏面、アイコンを選ぶと写真を確認できます。差し替えや削除はカードを保存したときに反映します。
 

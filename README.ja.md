@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.16 init my-app
+npx oxide-native@0.2.17 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -114,10 +114,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.16
+npm install --save-exact oxide-native@0.2.17
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.16
+cargo add oxide-native@=0.2.17
 cargo add serde --features derive
 ```
 
@@ -156,6 +156,8 @@ identifier_input(&s.number, "会員番号", "例 0012-AB", Msg::Number)
 入力のたびに絞り込むには`search_input(&state.query, "検索", Msg::Query)`を使います。キーボードに検索キーを指定し、Androidでは全画面入力を抑えます。検索キーを押したときにも処理するには`.on_submit(Msg::Search)`を付けます。
 
 `.disabled(true)`を付けると値を表示したまま編集を無効にします。`.focus_next()`は無効な欄を飛ばします。
+
+`.auto_focus(editing)`は表示時に`editing`が`true`のときと、`false`から`true`に変わったときに入力欄を選びます。再描画では入力先を変えません。同時に指定すると編集できる最初の欄を選びます。
 
 `.on_focus_change(Msg::Focus)`は入力欄に移ると`true`、離れると`false`を渡します。[欄を離れてから必須項目を確認する例](scripts/fixtures/focus.rs)では、編集中に受け取った値を使います。欄を削除または無効化したときは通知されないことがあります。
 
@@ -420,7 +422,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.15で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.16で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">
