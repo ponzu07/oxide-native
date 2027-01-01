@@ -169,7 +169,10 @@ final class SmokeTests: XCTestCase {
             XCTAssertFalse(find("Read").isEnabled)
             XCTAssertFalse(app.textViews.matching(saved).firstMatch.exists)
         case "todo":
+            // 前の試験が横向きで中断すると、空の一覧で挿絵を省く高さのまま起動する。
+            XCUIDevice.shared.orientation = .portrait
             find("マイタスク", timeout: 120)
+            XCTAssertGreaterThan(app.frame.height, app.frame.width, app.debugDescription)
             let message = find("タスクはまだありません")
             let deadline = Date().addingTimeInterval(15)
             while !hasPencil(above: message) {
