@@ -4,7 +4,11 @@ const {UP, CHANGE, SUBMIT, END_REACHED, FOCUS, REMOUNT, BACK, HANDLED, SKIP_STOR
 const updates = new Set([UP, CHANGE, SUBMIT, END_REACHED, BACK, FOCUS]);
 const unreadable = Symbol();
 
-exports.createSession = function createSession(app, storage, render, onCommand) {
+function notifyWrite(storage, error) {
+  storage.onError('write', error);
+}
+
+exports.createSession = function createSession(app, storage, render, onCommand, onWriteError = notifyWrite) {
   let source;
   let sourceKey;
   let last;
@@ -12,6 +16,7 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
   let attempted;
   let writable = false;
   let retryAfter = null;
+  let dismissWriteError;
 
   function read(notify = true) {
     if (!storage) return null;
@@ -28,25 +33,34 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
   }
 
   function needsSnapshot() {
-    return retryAfter === 'encode' && last !== undefined;
+    return (retryAfter === 'encode' || retryAfter === 'draft') && last !== undefined;
+  }
+
+  function capture(previous = app) {
+    // 変換に失敗したまま次の入力が始まると、画面には確定時の値が残っていない。
+    if (retryAfter === 'draft') return false;
+    try {
+      const json = previous.store();
+      if (json) {
+        pending = json;
+        retryAfter = 'write';
+        return true;
+      }
+    } catch {
+      // 最初の変換失敗で通知済み。
+    }
+    return false;
   }
 
   function recover(data, previous) {
-    if (needsSnapshot()) {
-      // 古い保存内容を使う前に、失敗した画面で最新のJSONを作り直す。
-      let json;
-      try {
-        json = (previous ?? app).store();
-      } catch {
-        // 最初の変換失敗で通知済み。
-      }
-      if (json) pending = json;
-      else if (previous) return [];
-      else if (app.save && app.restore) {
+    if (needsSnapshot() && !capture(previous)) {
+      if (previous) return [];
+      if (app.save && app.restore) {
         // 画面の再作成に未対応の開発版でも、同じ型の画面は復元できる。
         const current = app.restore(app.save());
         if (current.length) return current;
       }
+      return [];
     }
     // 画面の型が変わっても保存形式が同じなら、確定済みの内容を引き継ぐ。
     const saved = pending ?? (writable && data === unreadable ? last ?? source : undefined);
@@ -62,6 +76,7 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
     pending = attempted = undefined;
     writable = !!storage && data !== unreadable;
     retryAfter = null;
+    dismissWriteError = undefined;
     let initial;
     if (writable && data !== null) {
       try {
@@ -77,21 +92,27 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
     sync(true);
   }
 
-  function sync(resetBaseline = false) {
+  function sync(resetBaseline = false, saved) {
     if (!writable || storage.key !== sourceKey) return;
     if (resetBaseline) last = undefined;
     let json;
     try {
-      json = app.store();
+      json = saved ?? app.store();
       if (!json) throw new Error('The Rust app did not produce JSON for storage.');
       if (resetBaseline) {
         last = json;
+        return;
+      }
+      if (retryAfter === 'draft' && last === undefined && json !== source) {
+        // 初回の変換が入力後に復旧しても、下書きを保存済みとみなさない。
+        last = source;
         return;
       }
       if (retryAfter) {
         // 再読み込みには最新の確定内容を使い、端末との照合には実際に書き込もうとした内容を使う。
         const changed = last !== undefined && json !== last;
         pending = changed || attempted !== undefined ? json : undefined;
+        if (needsSnapshot()) retryAfter = 'write';
         // 例外の直前に書き込めていたら、その内容を基準にする。別の更新は上書きしない。
         const stored = read(false);
         if (stored === unreadable) return;
@@ -106,9 +127,30 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
       pending = attempted = undefined;
       last = json;
       retryAfter = null;
+      dismissWriteError?.();
+      dismissWriteError = undefined;
     } catch (error) {
-      if (retryAfter !== 'write' && retryAfter !== 'encode') storage.onError('write', error);
-      retryAfter = json ? 'write' : 'encode';
+      if (!retryAfter || retryAfter === 'read') {
+        dismissWriteError = onWriteError(storage, error);
+      }
+      if (last !== undefined || retryAfter !== 'draft') retryAfter = json ? 'write' : 'encode';
+    }
+  }
+
+  function retry() {
+    // 書き込みに失敗した時点のJSONを使い、次に入力した下書きは画面に残す。
+    if (!retryAfter || retryAfter === 'draft') return;
+    sync(false, retryAfter === 'encode' ? undefined : pending ?? last);
+  }
+
+  function canRebase(previous) {
+    if (!writable || (retryAfter && (retryAfter !== 'read' || pending))) return false;
+    if (last === undefined) return true;
+    // 入力中の下書きが保存対象に含まれていたら、直前に確定した内容と比較し続ける。
+    try {
+      return previous.store() === last;
+    } catch {
+      return false;
     }
   }
 
@@ -122,6 +164,7 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
     } else if (changedElsewhere(data)) {
       return start(data);
     }
+    const rebase = canRebase(previous);
     let changes = app.restore(snapshot ?? previous.save());
     if (!changes.length) changes = recover(data, previous);
     if (!changes.length) {
@@ -130,8 +173,12 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
       return false;
     }
     render(changes);
-    // 新しい保存形式を比較の基準にし、保存を保留した変更だけは再試行する。
-    if (!retryAfter || (retryAfter === 'read' && !pending)) sync(true);
+    // 保存内容が同じときだけ、新しい保存形式を比較の基準にする。
+    if (rebase) sync(true);
+    else if (retryAfter === 'encode' && last !== undefined) {
+      // 次の入力で変換に失敗しても、復元した確定内容を下書きと分けておく。
+      capture();
+    }
     // 一時的に読めなかったときも、次の保存の前に以前の内容と照合する。
     if (writable && data === unreadable) retryAfter ??= 'read';
   }
@@ -140,30 +187,28 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
     start() {
       const sameKey = storage?.key === sourceKey;
       const data = read();
-      const retry = sameKey && retryAfter && last !== undefined && !changedElsewhere(data);
+      const canRetry = sameKey && retryAfter && (last !== undefined || retryAfter === 'draft') && !changedElsewhere(data);
       // 同じキーで一時的に読めない間は、前の画面を残して書き込みを待つ。
       const resume = writable && sourceKey != null && sameKey && (data === source || data === unreadable);
-      if (retry || resume) {
+      if (canRetry || resume) {
         let changes = app.event(0, REMOUNT, 0, 0);
         if (!changes.length) changes = recover(data);
         if (changes.length) {
           render(changes, true);
           if (data === unreadable) retryAfter ??= 'read';
-          else if (retryAfter) sync();
+          else retry();
           return;
         }
       }
       start(data);
     },
-    retry() {
-      if (retryAfter) sync();
-    },
+    retry,
     replace(next, nextStorage = storage) {
       // 復元中の例外でも、失敗した書き込みを元の保存先に再試行できるようにする。
       // JavaScriptだけを変更すると同じRustの状態を使う。別の保存先を開く前に下書きも含めて退避する。
       const snapshot = next.memory && next.memory === app.memory ? app.save() : undefined;
       if (snapshot && !snapshot.length) return false;
-      const before = {app, storage, source, sourceKey, last, pending, attempted, writable, retryAfter};
+      const before = {app, storage, source, sourceKey, last, pending, attempted, writable, retryAfter, dismissWriteError};
       app = next;
       storage = nextStorage;
       let ready = false;
@@ -172,7 +217,7 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
         if (!ready) return false;
       } finally {
         if (!ready) {
-          ({app, storage, source, sourceKey, last, pending, attempted, writable, retryAfter} = before);
+          ({app, storage, source, sourceKey, last, pending, attempted, writable, retryAfter, dismissWriteError} = before);
           if (snapshot) app.restore(snapshot);
         }
       }
@@ -181,6 +226,9 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
       const persist = writable && updates.has(phase);
       // 起動時に比較用のJSONを作れなかったら、次の更新の前に取り直す。
       if (persist && last === undefined) sync();
+      const saveEdit = persist && phase === CHANGE && id !== 0 && storage.saveOnEdit;
+      // 通知やボタンで画面だけ更新するときも、確定済みの値は操作の前に取り出す。
+      if (persist && !saveEdit && needsSnapshot()) capture();
       let changes = phase === CHANGE ? app.change(id, value) : app.event(id, phase, value, y);
       // 旧版のRustや戻る処理の指定がない画面ではOSに任せる。
       if (phase === BACK && !changes.length) return false;
@@ -196,12 +244,15 @@ exports.createSession = function createSession(app, storage, render, onCommand) 
       const viewOnly = changes[0] === SKIP_STORE;
       if (changes.length && changes[0] !== HANDLED && (!viewOnly || changes.length > 1)) render(changes);
       // 自動保存するメモでは、画面を作り直さない文字入力でも保存対象を比較する。
-      if (persist && (!viewOnly || (phase === CHANGE && !external && storage.saveOnEdit))) {
+      if (persist && (!viewOnly || saveEdit)) {
         // 更新前に比較用のJSONを作れなかった場合は端末から読んだ内容と比較する。
         if (last === undefined) last = source;
         sync();
-      } else if (viewOnly && retryAfter && last !== undefined) {
-        sync();
+      } else if (persist && (last === undefined || needsSnapshot())) {
+        // 操作の前に変換できなかった場合は、次の確定まで画面の候補を書き込まない。
+        retryAfter = 'draft';
+      } else if (viewOnly && last !== undefined) {
+        retry();
       }
       if (command !== undefined) onCommand?.(command);
       if (phase === BACK) return true;

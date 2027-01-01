@@ -61,7 +61,7 @@ public final class InputTest extends Instrumentation {
             else if ("last".equals(stage)) checkLastTask();
             else if ("overlap".equals(stage)) finishTypingDuringPress();
             else if ("draft".equals(stage)) recreateWhileTyping();
-            else if ("storage".equals(stage)) recreateDuringWriteFailure(false);
+            else if ("storage".equals(stage) || "resume".equals(stage)) recreateDuringWriteFailure(false);
             else if ("recovered".equals(stage)) confirmSavedTask(RETRY_TITLE);
             else if ("conflict".equals(stage)) recreateDuringWriteFailure(true);
             else if ("external".equals(stage)) confirmSavedTask(EXTERNAL_TITLE);
@@ -125,7 +125,37 @@ public final class InputTest extends Instrumentation {
 
     private static final String EXTERNAL_TITLE = "別の接続で追加";
 
+    private final CompletableFuture<Void> stopped = new CompletableFuture<>();
+
+    @Override public void callActivityOnStop(Activity activity) {
+        super.callActivityOnStop(activity);
+        if (activity == app) stopped.complete(null);
+    }
+
+    private void reopenTask(SQLiteDatabase db) throws Exception {
+        String count = "SELECT count(*) FROM storage WHERE key = ? AND instr(value, ?) > 0";
+        String[] args = {"oxide-todo.tasks.v1", RETRY_TITLE};
+        check(DatabaseUtils.longForQuery(db, count, args) == 0, "復帰前に保存済みです");
+        android.os.ParcelFileDescriptor command = getUiAutomation().executeShellCommand(
+                "am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " +
+                "-n dev.oxidenative.todo/.MainActivity");
+        try (java.io.InputStream result = new android.os.ParcelFileDescriptor.AutoCloseInputStream(command)) {
+            byte[] data = new byte[512];
+            while (result.read(data) > 0) {}
+        }
+        long end = SystemClock.uptimeMillis() + 12000;
+        while (SystemClock.uptimeMillis() < end) {
+            if (onMain(() -> app.hasWindowFocus()) && DatabaseUtils.longForQuery(db, count, args) == 1) {
+                progress.append("\nアプリに戻り、追加の操作なしで失敗したタスク1件を保存");
+                return;
+            }
+            SystemClock.sleep(100);
+        }
+        throw new AssertionError("復帰後の保存が確認できません");
+    }
+
     private void recreateDuringWriteFailure(boolean external) throws Exception {
+        boolean resume = "resume".equals(stage);
         await("タスクはまだありません");
         String path = getTargetContext().getFilesDir() + "/SQLite/ExpoSQLiteStorage";
         try (SQLiteDatabase db = SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE)) {
@@ -139,13 +169,21 @@ public final class InputTest extends Instrumentation {
                 tap("追加");
                 dismissWriteError();
                 await(RETRY_TITLE);
-                if (!external) {
+                if (resume) {
+                    check(onMain(() -> app.moveTaskToBack(true)), "アプリが背面に移動しません");
+                    stopped.get(15, TimeUnit.SECONDS);
+                    progress.append("\n保存失敗の通知を閉じてアプリを背面に移動");
+                } else if (!external) {
                     app = recreateApp();
                     await(RETRY_TITLE);
                     progress.append("\n保存に失敗したタスクを画面の再作成後も表示");
                 }
             } finally {
                 db.execSQL("DROP TRIGGER oxide_test_write");
+            }
+            if (resume) {
+                reopenTask(db);
+                return;
             }
             if (external) {
                 String json = "[{\"title\":\"" + EXTERNAL_TITLE + "\",\"done\":false}]";

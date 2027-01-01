@@ -5,6 +5,7 @@ const TAP_SLOP: f64 = 10.0;
 const DOWN: u32 = 0;
 const MOVE: u32 = 1;
 const UP: u32 = 2;
+const CHANGE: u32 = 4;
 const SUBMIT: u32 = 5;
 const END_REACHED: u32 = 6;
 const REMOUNT: u32 = 7;
@@ -315,6 +316,14 @@ impl<S, M, D, R> App<S, M, D, R> {
         self.output.len() as u32
     }
 
+    // 画面が変わらない確定と、取り消した操作や古い通知に対する空の差分を区別する。
+    fn ignored(&mut self, phase: u32) -> u32 {
+        if self.storage.is_some() && matches!(phase, UP | CHANGE | SUBMIT | END_REACHED) {
+            self.output.push(SKIP_STORE);
+        }
+        self.output.len() as u32
+    }
+
     fn apply(&mut self, msg: M, cause: Cause) -> u32
     where
         R: Into<Response>,
@@ -444,7 +453,7 @@ where
             None
         };
         let Some(screen) = draft.as_ref().or(self.screen.as_ref()) else {
-            return 0;
+            return self.ignored(phase);
         };
         if id == 0 && phase == BACK {
             let Some(msg) = screen.back_message() else {
@@ -463,7 +472,7 @@ where
                 screen.end_message(id)
             };
             let Some(msg) = msg else {
-                return 0;
+                return self.ignored(phase);
             };
             // 旧版のJavaScriptは末尾の通知で0を渡すため、従来どおり全体を送る。
             let cause = if phase == END_REACHED && x == APPEND_ROWS {
@@ -474,7 +483,7 @@ where
             return self.apply(msg.clone(), cause);
         }
         let Some(msg) = screen.message(id) else {
-            return 0;
+            return self.ignored(phase);
         };
         if phase == DOWN {
             self.press = Some(Press {
@@ -490,7 +499,7 @@ where
                 _ => {}
             }
         }
-        0
+        self.ignored(phase)
     }
 
     fn change(&mut self, id: u32, len: u32) -> u32 {
@@ -517,7 +526,7 @@ where
             .as_mut()
             .and_then(|screen| screen.change(id, value))
         else {
-            return 0;
+            return self.ignored(CHANGE);
         };
         self.apply(msg, Cause::Change)
     }

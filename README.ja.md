@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.22 init my-app
+npx oxide-native@0.2.23 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -115,10 +115,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.22
+npm install --save-exact oxide-native@0.2.23
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.22
+cargo add oxide-native@=0.2.23
 cargo add serde --features derive
 ```
 
@@ -404,9 +404,11 @@ npm run todo -- --localhost --android --port 8081 --max-workers 1
 input(&s.draft, "新しいタスク", Msg::Type).on_submit(Msg::Submit)
 ```
 
-[ToDoの更新処理](examples/todo/src/lib.rs)では、入力をそのまま下書きに入れるときに`Update::Draft`を返し、一覧の再構築と保存用JSONの作成を省きます。絞り込みなど画面だけが変わるときは`Update::ViewOnly`、保存内容も変わるときは`Update::Render`を返します。
+[ToDoの更新処理](examples/todo/src/lib.rs)では、入力をそのまま下書きに入れるときに`Update::Draft`を返し、一覧の再構築と保存用JSONの作成を省きます。絞り込みなど画面だけが変わるときは`Update::ViewOnly`、保存内容も変わるときは`Update::Render`を返します。ボタンを押したまま指を滑らせてタップを取り消しても、下書きは確定しません。
 
 再起動後も続きを書けるようにするには、[Rustの保存対象](packages/oxide-native/scripts/template/notes.rs)に下書きを含め、[保存処理](packages/oxide-native/scripts/template/notes.js)で`saveOnEdit: true`を指定します。画面を作り直さない入力でも、編集のたびに保存内容を比較します。
+
+保存に失敗したときは、空き容量を確保してアプリに戻ると[保存を再試行](docs/DESIGN.md#保存と再読み込み)します。再試行には最後に保存しようとした内容を使います。次の下書きは、入力ごとの保存を有効にするか内容を確定するまで画面に残ります。保存が済むまでアプリを終了しないでください。
 
 ToDoは100件ごとにページを分けます。各ページの先頭は20件です。`scroll(rows).on_end_reached(Msg::More)`で末尾が近づいたことを受け取り、Rustから次の20件だけを送ります。ページ移動中も下書きが残り、絞り込みと保存は全件が対象です。[描画量の計測手順](CONTRIBUTING.md#run-the-checks)もあります。
 
@@ -433,7 +435,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.20で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.21で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

@@ -57,7 +57,8 @@ function screen(platform) {
       const {handle} = button(label, index);
       const touch = {identifier: 0, pageX: 54, pageY: 30, locationX: 12, locationY: 14};
       emit(handle, 'topTouchStart', touch);
-      return (cancel = false) => emit(handle, cancel ? 'topTouchCancel' : 'topTouchEnd', touch);
+      return (cancel = false, dx = 0) =>
+        emit(handle, cancel ? 'topTouchCancel' : 'topTouchEnd', {...touch, pageX: touch.pageX + dx});
     },
     nearEnd(height) {
       const scroll = nodes(frame).find(n => n.name === 'RCTScrollView');
@@ -1494,5 +1495,60 @@ for (const platform of ['android', 'ios']) {
     assert.equal(ui.editor().tag, tag);
     ui.tap('削除');
     assert.ok(ui.image());
+  });
+}
+
+for (const platform of ['android', 'ios']) {
+  test(platform + 'で追加ボタンを押したまま指を滑らせても、未確定の入力を保存に回さない', async () => {
+    const module = await import('../generated/app.mjs?swipe-' + platform);
+    let conversions = 0;
+    const writes = [];
+    const ui = open({
+      ...module,
+      oxide_store() { conversions++; return module.oxide_store(); },
+    }, {
+      read: () => null,
+      write: json => writes.push(JSON.parse(json)),
+      onError: assert.fail,
+    }, platform);
+    ui.type('図書館📚');
+    const before = conversions;
+    ui.press('追加')(false, 11);
+    assert.equal(conversions, before);
+    assert.deepEqual(writes, []);
+    assert.equal(ui.field(), '図書館📚');
+    ui.press('追加')(false, 10);
+    assert.deepEqual(writes, [[{title: '図書館📚', done: false}]]);
+    assert.equal(ui.field(), '');
+  });
+
+  test(platform + 'で保存できなかったタスクと次の下書きをタップの取り消し後も区別する', async () => {
+    const module = await import('../generated/app.mjs?retry-swipe-' + platform);
+    let conversions = 0;
+    let writable = false;
+    const writes = [];
+    const errors = [];
+    const ui = open({
+      ...module,
+      oxide_store() { conversions++; return module.oxide_store(); },
+    }, {
+      read: () => null,
+      write(json) {
+        if (!writable) throw new Error('空き容量不足');
+        writes.push(JSON.parse(json));
+      },
+      onError: action => errors.push(action),
+    }, platform);
+    ui.type('返却');
+    ui.tap('追加');
+    ui.type('次の下書き');
+    assert.deepEqual(errors, ['write']);
+    assert.deepEqual(writes, []);
+    const before = conversions;
+    writable = true;
+    ui.press('追加')(false, 11);
+    assert.equal(conversions, before);
+    assert.deepEqual(writes, [[{title: '返却', done: false}]]);
+    assert.equal(ui.field(), '次の下書き');
   });
 }

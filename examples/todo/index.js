@@ -10,7 +10,7 @@ register(__DEV__ ? require('./generated/app.mjs') : null, {
     if (action === 'read') {
       showStorageError('タスクを読み込めません', '以前のデータを保護するため、保存を止めています。未保存の変更はアプリを終了すると失われます。');
     } else {
-      showStorageError('タスクを保存できません', '端末の空き容量を確認してください。');
+      showStorageError('タスクを保存できません', '端末の空き容量を確認してください。アプリに戻ると保存を再試行します。');
     }
   },
 }, {images: {empty: require('./assets/empty.png')}});

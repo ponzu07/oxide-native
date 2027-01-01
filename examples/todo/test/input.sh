@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 pkg=dev.oxidenative.todo
 runner="$pkg.test/dev.oxidenative.input.InputTest"
 case "$*" in
-  '') stages=(overlap draft storage recovered conflict external create edit list) ;;
+  '') stages=(overlap draft resume recovered storage recovered conflict external create edit list) ;;
   --pages) stages=(pages last) ;;
   *) echo 'Usage: bash examples/todo/test/input.sh [--pages]' >&2; exit 2 ;;
 esac

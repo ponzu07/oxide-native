@@ -2122,3 +2122,82 @@ fn draft_actions_compare_against_the_visible_text() {
         assert_eq!(app.output(), expected, "{step}");
     }
 }
+
+#[test]
+fn ignored_taps_leave_drafts_out_of_storage() {
+    let mut app = runtime(
+        |state: &mut String, msg: Option<String>| {
+            if let Some(value) = msg {
+                *state = value;
+                Update::Draft
+            } else {
+                Update::Render
+            }
+        },
+        |state| col([input(state, "名前", Some), button("保存", None)]),
+        Some((|s| s, |s| s)),
+    );
+    app.start();
+    app.input(3).copy_from_slice("本".as_bytes());
+    app.change(2, 3);
+    assert_eq!(app.output(), [4.]);
+    for (phase, id, x) in [(1, 3, 25.), (3, 3, 0.), (1, 2, 0.)] {
+        app.event(3, 0, 0., 0.);
+        app.event(id, phase, x, 0.);
+        app.event(3, 2, 0., 0.);
+        assert_eq!(app.output(), [4.]);
+    }
+    app.event(3, 0, 0., 0.);
+    app.event(3, 2, 11., 0.);
+    assert_eq!(app.output(), [4.]);
+    // 正常な確定では、画面に差分がなくても保存先と比較する。
+    app.event(3, 0, 0., 0.);
+    app.event(3, 2, 10., 0.);
+    assert!(app.output().is_empty());
+    app.store();
+    assert_eq!(app.state(), "\"本\"".as_bytes());
+}
+
+#[test]
+fn events_for_fields_and_lists_without_an_action_skip_storage() {
+    let mut app = runtime(
+        |state: &mut String, msg| {
+            *state = msg;
+            Update::Draft
+        },
+        |state| col([input(state, "名前", |v| v), scroll([text("一覧")])]),
+        Some((|s| s, |s| s)),
+    );
+    app.start();
+    app.input(3).copy_from_slice("本".as_bytes());
+    app.change(2, 3);
+    for (id, phase) in [(2, 5), (3, 6), (10, 2), (10, 5), (10, 6)] {
+        app.event(id, phase, 0., 0.);
+        assert_eq!(app.output(), [4.]);
+    }
+    assert_eq!(app.event(0, 8, 0., 0.), 0);
+    assert_eq!(app.event(2, 14, 0., 0.), 0);
+}
+
+#[test]
+fn stale_input_does_not_commit_the_current_draft() {
+    let mut app = runtime(
+        |state: &mut String, msg| {
+            *state = msg;
+            Update::Draft
+        },
+        |state| input(state, "名前", |name| name),
+        Some((|s| s, |s| s)),
+    );
+    app.start();
+    app.input(3).copy_from_slice("本".as_bytes());
+    app.change(1, 3);
+    app.input(3).copy_from_slice("店".as_bytes());
+    app.change(2, 3);
+    assert_eq!(app.output(), [4.]);
+    app.store();
+    assert_eq!(app.state(), "\"本\"".as_bytes());
+    // 受け手のいない外部通知は以前どおり無視する。
+    app.input(1)[0] = b'x';
+    assert_eq!(app.change(0, 1), 0);
+}

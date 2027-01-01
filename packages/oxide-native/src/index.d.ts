@@ -23,6 +23,7 @@ export interface Storage {
   /** Compare the selected data on every text edit, including Update::Draft and Update::ViewOnly. */
   readonly saveOnEdit?: boolean;
   read(): string | null | undefined;
+  /** Throw on failure to retry the same JSON. A later save replaces it. */
   write(json: string): void;
   onError(action: 'read' | 'write', error: unknown): void;
 }
