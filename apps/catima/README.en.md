@@ -2,7 +2,7 @@
 
 **English** | [日本語](README.md)
 
-This unofficial [Catima](https://github.com/CatimaLoyalty/Android) port stores loyalty cards, balances and photos on your phone. The app uses the published npm and crates.io packages for [oxide-native 0.2.13](../../README.md). Its interface is in Japanese.
+This unofficial [Catima](https://github.com/CatimaLoyalty/Android) port stores loyalty cards, balances and photos on your phone. The app uses the published npm and crates.io packages for [oxide-native 0.2.5](../../README.md). Its interface is in Japanese.
 
 [Android demo (34s MP4)](docs/demo.mp4?raw=true) | [Filter cards and show a QR code in landscape (18s MP4)](docs/demo-wide.mp4?raw=true)
 
@@ -31,7 +31,13 @@ adb -e push test/demo.csv test/demo.pdf /sdcard/Download/
 
 For iOS, follow the [Mac setup](../../README.md#run-on-ios) and run `npm ci` and `npm run ios` in this directory.
 
-Use Next on the keyboard to move between fields. In the note field, Return starts a new line. Backups preserve blank lines. Touch and hold the note on the card detail screen to copy selected text on Android or the whole note on iOS.
+Use heading navigation in your screen reader to find the store name on a card or its barcode screen.
+
+Results update as you type. Tap Search to hide the keyboard and keep your results. You can keep typing as you rotate the phone. In landscape the search box stays next to the results.
+
+Use Next on the keyboard to move between fields. If you leave the store name or card number blank, its label marks the missing value. In the note field, Return starts a new line. Backups preserve blank lines. Touch and hold the note on the card detail screen to copy selected text on Android or the whole note on iOS.
+
+Open **写真・アイコン** to preview the front, back or icon. Replacing or removing a photo takes effect when you save the card.
 
 ## Backups and sharing
 
@@ -65,6 +71,8 @@ Images and PDFs can be up to 32 MB. Choose an unencrypted PDF with at most 20 pa
 ## Development
 
 Rust drives [navigation](src/lib.rs), [layout](src/ui.rs) and [card management](src/wallet.rs). JavaScript handles [device features](lib/device.js) and [presentation](lib/presentation.js). The app uses internal oxide-native APIs. Check compatibility when upgrading.
+
+If a hot reload cannot restore your cards or draft, you can keep editing on the current screen. Save your changes and fix the restore code before reloading.
 
 Run `npm run check` in this directory. Follow the [Android module checks](README.md#開発) for Kotlin changes. With an empty wallet on the emulator, run the matching UI test.
 

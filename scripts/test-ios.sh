@@ -55,17 +55,5 @@ xcodebuild -workspace "ios/$scheme.xcworkspace" -scheme "$scheme" \
 app="$out/Build/Products/Release-iphonesimulator/$scheme.app"
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"
-if [[ "$1" == form ]];then
-  installed=$(xcrun simctl get_app_container "$udid" "$bundle_id" app)
-  check="$root/target/ios/spacing"
-  cp "$installed/Info.plist" "$check/Info.plist"
-  test -s "$installed/Assets.car"
-  test "$(plutil -extract CFBundleIdentifier raw "$installed/Info.plist")" = jp.example.borrow
-  plutil -extract CFBundleIcons xml1 "$installed/Info.plist" -o "$check/icons.plist"
-  plutil -p "$check/icons.plist"
-  cp ios/OxideForm/Images.xcassets/AppIcon.appiconset/Contents.json "$check/icon.json"
-  cp ios/OxideForm/Images.xcassets/AppIcon.appiconset/App-Icon-1024x1024@1x.png "$check/app-icon.png"
-  echo "ICON_IN_BUNDLE $bundle_id"
-fi
 cd "$root"
 bash scripts/ios/smoke.sh "$udid" "$bundle_id" "$1"

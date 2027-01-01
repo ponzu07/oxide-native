@@ -45,7 +45,7 @@ async function boot(
       }
     },
   };
-  const renderer = createRenderer((...args) => app.dispatch(...args), present(manager), platform);
+  const renderer = createRenderer((...args) => app.dispatch(...args), present(manager), platform, name => app.preview(name));
   const engine = converted(await import('../generated/app.mjs'));
   let snapshots = 0;
   const counted = {
@@ -57,8 +57,9 @@ async function boot(
   };
   const app = createController(counted, {
     capabilities,
+    refresh: renderer.refresh,
     defer: db.defer,
-    displaySettings: () => ({dark: !!db.dark, wide: !!db.wide}),
+    displaySettings: () => ({dark: !!db.dark, wide: !!db.wide, large_text: !!db.largeText, search_only: !!db.searchOnly}),
     storage: {
       read: () => db.value,
       readOrder: () => db.order,
@@ -104,7 +105,15 @@ async function boot(
     manager.emit(handle, cancel ? 'topTouchCancel' : 'topTouchEnd', point);
   }
   return {
+    field,
+    replace: app.replace,
     touch,
+    focus(label, active = true) {
+      manager.emit(field(label).handle, active ? 'topFocus' : 'topBlur', {});
+    },
+    buttonText: label => button(label).children[0],
+    buttonProps: label => button(label).props,
+    pageProps: () => screen.children[0].props,
     selected: label => button(label).props.accessibilityState.selected,
     tap(label) {
       if (platform !== 'ios') return touch(label);
@@ -141,6 +150,9 @@ async function boot(
     },
     state: () => JSON.parse(engine.store()),
     snapshots: () => snapshots,
+    headings: () => nodes(screen)
+      .filter(n => n.props.accessible && n.props.accessibilityRole === 'header')
+      .map(n => n.props.accessibilityLabel ?? n.children[0].props.text),
     selectableText: () => nodes(screen).filter(n => n.props.selectable).map(n => n.children[0].props.text),
     labels: () =>
       nodes(screen)
@@ -148,6 +160,9 @@ async function boot(
         .filter(Boolean),
     get image() {
       return image;
+    },
+    get preview() {
+      return nodes(screen).find(n => n.name === 'RCTImageView')?.props;
     },
     errors,
     back: () => app.back(),

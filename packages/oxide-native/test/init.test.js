@@ -204,3 +204,81 @@ test('Androidの識別子は223文字まで作成し、上限を超えた場合�
   assert.match(invalid.stderr, /--app-id.*223/);
   assert.deepEqual(readdirSync(root), ['notes']);
 });
+
+test('表示名を指定してもアプリID、保存先、ビルド用の名前はディレクトリから決まる', t => {
+  const {run, read} = sandbox(t);
+  const name = '図書館 / お気に入り📚';
+  for (const [folder, options] of [['work', []], ['personal', ['--name', name]]]) {
+    const result = run(folder + '/reader', '--template', 'notes', ...options);
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const before = JSON.parse(read('work/reader/app.json'));
+  assert.equal(before.expo.name, 'reader');
+  before.expo.name = name;
+  assert.deepEqual(JSON.parse(read('personal/reader/app.json')), before);
+  for (const f of ['Cargo.toml', 'package.json', 'index.js', 'src/lib.rs']) {
+    assert.equal(read('personal/reader/' + f), read('work/reader/' + f));
+  }
+  const todo = run('tasks', '--name', name, '--app-id', 'jp.example.tasks', '--template', 'todo');
+  assert.equal(todo.status, 0, todo.stderr);
+  const {expo} = JSON.parse(read('tasks/app.json'));
+  assert.equal(expo.name, name);
+  assert.equal(expo.android.package, 'jp.example.tasks');
+  assert.equal(expo.ios.bundleIdentifier, 'jp.example.tasks');
+  assert.match(read('tasks/index.js'), /jp\.example\.tasks\./);
+});
+
+test('空の表示名、複数行、重複した指定は作成前に知らせる', t => {
+  const {root, run} = sandbox(t);
+  for (const args of [[], [''], ['   '], ['\u3000'], ['a\nb'], ['a\rb'], ['A\tB'], ['a', '--name', 'b']]) {
+    const result = run('invalid', '--name', ...args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--name/);
+    assert.deepEqual(readdirSync(root), []);
+  }
+  assert.match(run('--help').stdout, /--name/);
+});
+
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+test('アイコンをアプリ内にコピーし、元画像を移動しても同じファイルを参照する', t => {
+  const {root, run, read} = sandbox(t);
+  const file = '本の 表紙📚.png';
+  writeFileSync(join(root, file), pixel);
+  const result = run('本棚', '--name', '読書', '--icon', file, '--template', 'notes', '--app-id', 'jp.example.books');
+  assert.equal(result.status, 0, result.stderr);
+  const {expo} = JSON.parse(read('本棚/app.json'));
+  assert.equal(expo.name, '読書');
+  assert.equal(expo.android.package, 'jp.example.books');
+  assert.equal(expo.ios.bundleIdentifier, 'jp.example.books');
+  assert.match(read('本棚/index.js'), /jp\.example\.books/);
+  assert.equal(expo.icon, './assets/icon.png');
+  assert.deepEqual(readFileSync(join(root, file)), pixel);
+  rmSync(join(root, file));
+  assert.deepEqual(readFileSync(join(root, '本棚', expo.icon)), pixel);
+  assert.match(run('--help').stdout, /--icon/);
+});
+
+test('読めない画像や正方形でないPNG、アイコンの重複指定では何も作成しない', t => {
+  const {root, run} = sandbox(t);
+  const broken = Buffer.from(pixel);
+  broken[44] ^= 1;
+  const rectangle = Buffer.from(pixel);
+  rectangle.writeUInt32BE(2, 20);
+  rectangle.writeUInt32BE(require('node:zlib').crc32(rectangle.subarray(12, 29)), 29);
+  const file = join(root, 'test.png');
+  for (const data of [Buffer.from('wrong'), rectangle, pixel.subarray(0, -1), broken]) {
+    writeFileSync(file, data);
+    const result = run('app', '--icon', file);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--icon/);
+    assert.deepEqual(readdirSync(root), ['test.png']);
+  }
+  writeFileSync(file, pixel);
+  for (const args of [[], [''], ['missing'], ['.'], [file, '--icon', file]]) {
+    const result = run('app', '--icon', ...args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--icon/);
+    assert.deepEqual(readdirSync(root), ['test.png']);
+  }
+});

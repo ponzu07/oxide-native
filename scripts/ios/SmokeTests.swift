@@ -47,72 +47,93 @@ final class SmokeTests: XCTestCase {
             copy.tap()
         }
 
-        var screenshotIndex = 0
-        func attachScreenshot() {
-            guard env["OXIDE_IOS_SCREENSHOTS"] != "0" else { return }
-            screenshotIndex += 1
+        func capture(_ number: Int) {
             let png = XCUIScreen.main.screenshot().pngRepresentation
             let screenshot = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
-            screenshot.name = "oxide-\(screenshotIndex)"
+            screenshot.name = "oxide-\(number)"
             screenshot.lifetime = .keepAlways
             add(screenshot)
         }
 
+        let mode = expoGo ? "expo" : "release"
         try launch()
-        find("New card", timeout: 120)
-        let inputs = [("card-name","Card name","Library"),("card-number","Card number","000314159"),("card-note","Note","Books")]
-        func field(_ name:String) -> XCUIElement {
-            let query = NSPredicate(format:"identifier == %@",name)
-            let item = app.textViews.matching(query).firstMatch
-            XCTAssertTrue(item.waitForExistence(timeout:10),app.debugDescription)
-            XCTAssertEqual(item.identifier,name)
-            return item
-        }
-        let preview = app.buttons["card-preview"]
-        XCTAssertTrue(preview.waitForExistence(timeout:10),app.debugDescription)
-        XCTAssertEqual(preview.identifier,"card-preview")
-        XCTAssertEqual(preview.label,"Preview")
-        XCTAssertFalse(preview.isEnabled)
-        attachScreenshot()
-        for (id,label,value) in inputs {
-            let item = field(id)
-            if id == "card-number" {
-                print("NUMBER_LABEL_EMPTY",item.label)
-                XCTAssertEqual(item.label,label)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 90))
+        func tapWhenReady(_ label: String, timeout: TimeInterval = 15) {
+            let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: timeout), app.debugDescription)
+            // Expo Goの起動中は、名前が現れてもタップ位置を計算できないことがある。
+            let limit = Date().addingTimeInterval(30)
+            var previous = CGRect.null
+            while Date() < limit {
+                if app.state == .runningForeground && button.exists {
+                    let frame = button.frame
+                    if !frame.isEmpty && frame == previous && app.frame.contains(frame)
+                        && button.isEnabled && button.isHittable {
+                        button.tap()
+                        return
+                    }
+                    previous = frame
+                } else {
+                    previous = .null
+                }
+                Thread.sleep(forTimeInterval: 0.4)
             }
-            XCTAssertTrue(item.label.hasPrefix(label),app.debugDescription)
-            item.tap()
-            if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { item.tap() }
-            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:10),app.debugDescription)
-            item.typeText(value)
-            expectValue(value,in:field(id))
-            XCTAssertEqual(field(id).label,label)
-            if id == "card-number" { print("NUMBER_LABEL_TYPED",field(id).label) }
-            print("TEST_ID",id,value)
-            attachScreenshot()
+            XCTFail("タップできません \(label) \(previous)\n\(app.debugDescription)")
         }
-        XCTAssertTrue(preview.isEnabled)
-        if !preview.isHittable { app.swipeUp() }
-        preview.tap()
-        let number = app.staticTexts["saved-number"]
-        XCTAssertTrue(number.waitForExistence(timeout:10),app.debugDescription)
-        XCTAssertEqual(number.identifier,"saved-number")
-        XCTAssertEqual(number.label,"000314159")
-        print("TEST_ID",number.identifier,number.label)
-        let edit = app.buttons["card-edit"]
-        XCTAssertTrue(edit.waitForExistence(timeout:10),app.debugDescription)
-        XCTAssertEqual(edit.identifier,"card-edit")
-        XCTAssertEqual(edit.label,"Edit")
-        attachScreenshot()
-        edit.tap()
-        for (id,label,value) in inputs {
-            let item = field(id)
-            expectValue(value,in:item)
-            XCTAssertEqual(item.label,label)
-            if id == "card-number" { print("NUMBER_LABEL_RESTORED",item.label) }
-            print("ID_RETAINED",id,value)
+
+        let title = find("Catima", timeout: 140)
+        let library = find("図書館")
+        let second = find("書店新宿支店")
+        let sort = find("並べ替え")
+        let group = find("グループ")
+        let small = find("会員証")
+        let qr = find("QRコード")
+        find("2件")
+        capture(2)
+        print("LARGE_HOME", mode, title.frame, sort.frame, group.frame, library.frame, small.frame, qr.frame)
+        XCTAssertLessThanOrEqual(title.frame.maxY, sort.frame.minY)
+        XCTAssertLessThanOrEqual(sort.frame.maxY, group.frame.minY)
+        XCTAssertLessThanOrEqual(group.frame.maxY, library.frame.minY)
+        for button in [library, second, small, qr] {
+            XCTAssertTrue(app.frame.contains(button.frame) && button.isHittable, app.debugDescription)
         }
-        attachScreenshot()
-        print("ID_DONE",expoGo ? "expo" : "release")
+        tapWhenReady("会員証")
+        find("001421356")
+        capture(3)
+        tapWhenReady("戻る")
+        let search = app.textViews.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 15), app.debugDescription)
+        let focused = app.textViews.matching(NSPredicate(format: "hasKeyboardFocus == 1")).firstMatch
+        search.tap()
+        XCTAssertTrue(focused.waitForExistence(timeout: 15), app.debugDescription)
+        search.typeText("000314")
+        expectValue("000314", in: search)
+        find("1件  クリア")
+        let only = find("書店新宿支店")
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(sort.wait(for: \.exists, toEqual: false, timeout: 15), app.debugDescription)
+        XCTAssertFalse(library.exists)
+        XCTAssertLessThanOrEqual(only.frame.maxY, keyboard.frame.minY)
+        capture(4)
+        print("LARGE_SEARCH", mode, search.value ?? "", only.frame, keyboard.frame.minY)
+        tapWhenReady("書店新宿支店")
+        find("000314159")
+        capture(5)
+        tapWhenReady("QRコード を表示")
+        find("提示用バーコード")
+        find("000314159")
+        capture(1)
+        tapWhenReady("閉じる")
+        tapWhenReady("戻る")
+        XCTAssertTrue(search.waitForExistence(timeout: 15), app.debugDescription)
+        expectValue("000314", in: search)
+        tapWhenReady("1件  クリア")
+        find("2件")
+        find("図書館")
+        find("QRコード")
+        find("並べ替え")
+        capture(6)
+        print("LARGE_RESTORED", mode)
     }
 }

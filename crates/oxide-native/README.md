@@ -2,7 +2,7 @@
 
 Define views and state transitions in Rust. The companion JavaScript package renders the views through React Native Fabric on Android and iOS.
 
-To [create a starter app](https://github.com/ponzu07/oxide-native#create-an-app), run `npx oxide-native@0.2.26 init my-app`.
+To [create a starter app](https://github.com/ponzu07/oxide-native#create-an-app), run `npx oxide-native@0.2.27 init my-app`.
 
 Add `--template form` to try [a card form that checks each required field on blur](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs). Use `.focus_next()` to move between fields and `.on_submit(message)` to submit the form.
 
@@ -28,7 +28,7 @@ Use `text(&note.title).max_lines(2)` to display up to two lines. `button(title, 
 
 Use `text(path).single_line(Ellipsis::Start)` to show the end of a path or `button(title, Msg::Open).single_line(Ellipsis::Middle)` to keep both ends of a label.
 
-Use `button(title, Msg::Open).padding(12.).padding_vertical(4.)` for 12 units on each side and 4 above and below. `padding_horizontal` changes just the sides. `padding` sets all four edges.
+Buttons have 8 units of padding on each side. Use `.padding(0.)` to keep the previous spacing. Use `button(title, Msg::Open).padding(12.).padding_vertical(4.)` for 12 units on each side and 4 above and below. `padding_horizontal` changes just the sides. `padding` sets all four edges.
 
 Use `text("Books").heading()` for a title that screen reader users can find by heading. Set the font size and weight separately.
 
@@ -43,8 +43,8 @@ Display a [registered image](https://github.com/ponzu07/oxide-native#display-an-
 Install matching versions of this crate and the [npm package](https://www.npmjs.com/package/oxide-native) in your Expo app.
 
 ```sh
-cargo add oxide-native@=0.2.26
-npm install --save-exact oxide-native@0.2.26
+cargo add oxide-native@=0.2.27
+npm install --save-exact oxide-native@0.2.27
 ```
 
 See the [setup guide](https://github.com/ponzu07/oxide-native#install-in-an-expo-app) or try the [counter](https://github.com/ponzu07/oxide-native/tree/main/examples/counter) and [ToDo app](https://github.com/ponzu07/oxide-native/tree/main/examples/todo).

@@ -305,6 +305,22 @@ async function checkImageZip() {
     await press('PhotoQR');
     await press('編集');
     await press('写真・アイコン');
+    await find('表面のプレビュー');
+    await press('裏面');
+    await find('裏面の写真はありません。');
+    assert.ok(!screen().some(n => n['content-desc'] === '表面のプレビュー'));
+    await press('表面');
+    const preview = await find('表面のプレビュー');
+    const openPhoto = await find('表面を表示');
+    assert.ok(Math.abs(preview.x - openPhoto.x) <= 1, '写真が表示ボタンの中央からずれています');
+    let decoded = false;
+    for (let i = 0; i < 8 && !decoded; i++) {
+      await wait(400);
+      const codes = await decode(adb('exec-out', 'screencap', '-p'));
+      decoded = codes.some(c => c.text === number);
+    }
+    assert.ok(decoded, '表面のプレビューから元の番号を読み取れません');
+    console.log('編集画面で裏面から表面へ戻り、プレビューから元の番号を復元');
     await press('この写真からコードを読み取る');
     await find(format);
     await find('0001');
@@ -637,15 +653,27 @@ async function bothOrientations(check) {
 }
 
 async function checkHomeRotation() {
-  await type('店名・番号・メモを検索', 'Book');
+  const {x, y} = await find('店名・番号・メモを検索', 8, isInput);
+  shell('input', 'tap', x, y);
+  const focused = n => isInput(n) && n.focused === 'true';
+  assert.ok(await waitForNode(() => screen().find(focused)), '検索欄を選択できません');
+  shell('input', 'text', 'Bo');
+  await find('Bo', 8, focused);
   await bothOrientations(async landscape => {
-    const search = await find('Book', 8, isInput);
+    const search = await find(landscape ? 'Bo' : 'Book', 8, focused);
     const card = await find('★ Bookshop');
-    const menu = await find('メニュー');
-    assert.ok(landscape ? card.x > menu.x : card.y > search.y, '回転後に一覧が見えません');
+    assert.ok(landscape ? card.x > search.x : card.y > search.y, '回転後に一覧が見えません');
+    if (landscape) {
+      shell('input', 'text', 'ok');
+      await find('Book', 8, focused);
+    }
   });
+  if (/mInputShown=true/.test(shell('dumpsys', 'input_method'))) {
+    shell('input', 'keyevent', 'KEYCODE_BACK');
+  }
   await press('1件  クリア');
-  console.log('横向きと縦向きで検索語とカード一覧を確認');
+  await find('店名・番号・メモを検索', 8, isInput);
+  console.log('横向きに変えて検索語を追記し、縦向きに戻してクリア');
 }
 
 async function checkRotation(id) {

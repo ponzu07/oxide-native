@@ -1,5 +1,6 @@
 'use strict';
 
+const {FOCUS} = require('oxide-native/src/protocol');
 const {photoKeys, photoSource} = require('./photos');
 const {shareUrl} = require('./transfer');
 
@@ -27,21 +28,31 @@ function checkStoredWallet(wallet) {
 
 function createController(
   engine,
-  {storage, render, perform, barcodePng, error, dismiss, capabilities, displaySettings, defer = fn => fn()},
+  {storage, render, perform, barcodePng, error, dismiss, capabilities, displaySettings, refresh, reloadError = error, defer = fn => fn()},
 ) {
   let state;
   let saved;
   let source;
   let locked = false;
   let busy = false;
+  let waiting;
   let closed = false;
   let typing = false;
   let picture;
   let key;
+  let preview;
   const pending = new Map();
 
   function readImage(key) {
     return pending.get(key) ?? storage.readImage(key);
+  }
+
+  // 小さい表示と拡大表示で、選んだ面の写真だけを共有する。
+  function draftPhoto(digest) {
+    if (!digest || preview?.digest !== digest) {
+      preview = {digest, source: photoSource(readImage(digest))};
+    }
+    return preview.source;
   }
 
   // 文字入力は検索と下書きだけを変更する。次の操作の直前にまとめて取り出す。
@@ -88,6 +99,34 @@ function createController(
         notice: 'カードを読み込めません。データ保護のため保存を停止しています。',
       });
     }
+  }
+
+  // 切り替え中は保存や写真選択を行わず、同じ下書きを描画できたときだけ操作先を変える。
+  function replace(next, accept) {
+    if (closed) return;
+    if (busy) {
+      waiting = () => replace(next, accept);
+      return;
+    }
+    if (next !== engine && (!engine.memory || engine.memory !== next.memory)) {
+      try {
+        syncInput();
+        const frame = next.load(JSON.stringify(state)).slice();
+        if (!frame.length) throw new Error('画面を復元できません。');
+        const restored = JSON.parse(next.store());
+        for (const name of Object.keys(state)) {
+          if (JSON.stringify(restored[name]) !== JSON.stringify(state[name]))
+            throw new Error('編集内容を引き継げません。');
+        }
+        refresh(() => render(frame, picture, restored.dark));
+        engine = next;
+        state = restored;
+      } catch {
+        reloadError('変更を反映できませんでした。元の画面で編集を続けられます。');
+        return;
+      }
+    }
+    accept?.();
   }
 
   function reply(response, effect = state.effect) {
@@ -146,6 +185,8 @@ function createController(
     }
     if (state?.page !== next.page || state?.options !== next.options) dismiss();
     state = next;
+    if ((state.page !== 'Photos' && state.page !== 'PhotoDraft') ||
+        preview?.digest !== state.draft.photos?.[state.side]) preview = undefined;
     if (pending.size) {
       const used = photoKeys([state.draft, ...(state.incoming?.cards ?? [])]);
       for (const key of pending.keys()) if (!used.has(key)) pending.delete(key);
@@ -190,7 +231,8 @@ function createController(
       const digest = card.photos?.[state.side];
       if (!digest || key !== digest) {
         try {
-          picture = {...photoSource(readImage(digest)), photo: true};
+          const source = draft ? draftPhoto(digest) : photoSource(readImage(digest));
+          picture = {...source, photo: true};
           key = digest;
         } catch {
           load({...state, page: draft ? 'Photos' : 'Detail', notice: '写真を読み込めませんでした。'});
@@ -201,7 +243,12 @@ function createController(
       key = picture = undefined;
     }
     render(frame, picture, state.dark);
-    if (!state.effect) return;
+    if (!state.effect) {
+      const resume = waiting;
+      waiting = undefined;
+      resume?.();
+      return;
+    }
     if (state.effect === 'merge') {
       busy = true;
       defer(() => reply({type: 'Merge'}));
@@ -245,6 +292,15 @@ function createController(
 
   return {
     start,
+    preview(name) {
+      if (closed || state.page !== 'Photos' || name !== state.draft.photos?.[state.side]) return;
+      try {
+        return draftPhoto(name);
+      } catch {
+        // 元の写真が消えていても、別の写真への差し替えと削除はできる。
+        return undefined;
+      }
+    },
     offer(response) {
       if (!response || closed || locked) return;
       if (busy || state.incoming || state.page === 'Candidates') {
@@ -273,6 +329,8 @@ function createController(
       const submit = phase === 2 || phase === 5;
       if (submit) syncInput();
       const changes = engine.event(id, phase, value, y);
+      // 欄を離れたときの警告は画面だけに反映し、保存前の全カードを取り出さない。
+      if (phase === FOCUS) render(changes, picture, state.dark);
       if (submit) commit(changes);
     },
     back() {
@@ -286,20 +344,18 @@ function createController(
     },
     refresh() {
       if (closed || !state || busy) return;
-      const {dark, wide} = displaySettings();
-      if (state.today !== clock().today || state.dark !== dark || state.wide !== wide) {
+      const {dark, wide, large_text, search_only} = displaySettings();
+      if (state.today !== clock().today || state.dark !== dark || state.wide !== wide ||
+          state.large_text !== large_text || state.search_only !== search_only) {
         syncInput();
         load(state);
       }
     },
-    replace(next) {
-      syncInput();
-      engine = next;
-      if (!busy) load({...state, effect: ''});
-    },
+    replace,
     close() {
       if (closed) return;
       closed = true;
+      waiting = undefined;
       try {
         if (locked || !state || state.incoming) return;
         if (!['Home', 'Editor', 'Format', 'Photos', 'PhotoDraft', 'Discard', 'Balance', 'GroupEdit'].includes(state.page)) return;
@@ -307,6 +363,7 @@ function createController(
         // 画面を作り直すときは、写真の選択や読み取りをもう一度実行しない。
         return {source, state: {...state, effect: '', reply: null}, images: new Map(pending)};
       } finally {
+        preview = undefined;
         pending.clear();
         storage.close?.();
       }

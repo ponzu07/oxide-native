@@ -18,14 +18,33 @@ function run(t, testStatus, exportStatus = 0, example = 'notes') {
   }
   command('ruby', 'cat >/dev/null');
   command('xcodebuild', `
+    wait_for_change() {
+      [[ '${example}' == todo ]] || return 0
+      for ((i=0; i<100; i++)); do
+        if [[ -f "runner data/tmp/$name-$1" ]]; then
+          [[ $(tail -1 appearance.log) == "$1" ]] || exit 71
+          return 0
+        fi
+        sleep 0.02
+      done
+      echo "配色の変更完了が届きません $1" >&2
+      exit 72
+    }
+    name=$(basename "$(dirname "$3")")
     echo 'OXIDE_APPEARANCE dark'
+    wait_for_change dark
     echo 'OXIDE_APPEARANCE system'
     echo 'OXIDE_APPEARANCE light' >&2
+    wait_for_change light
     exit ${testStatus}
   `);
   command('xcrun', `
     if [[ $1 == simctl ]]; then
-      if [[ $2 == ui ]]; then
+      if [[ $2 == get_app_container && $5 == data ]]; then
+        [[ $3 == test && $4 == dev.oxidenative.SmokeTests.xctrunner ]]
+        mkdir -p "runner data/tmp"
+        echo "$PWD/runner data"
+      elif [[ $2 == ui ]]; then
         [[ $3 == test && $4 == appearance ]]
         if [[ $# == 4 ]]; then echo 'Current system appearance: dark'
         else echo "$5" >>appearance.log
@@ -48,7 +67,7 @@ function run(t, testStatus, exportStatus = 0, example = 'notes') {
     env: {...process.env, PATH: root + ':' + process.env.PATH, OXIDE_IOS_SCREENSHOTS: 'export'},
     encoding: 'utf8',
   });
-  assert.equal(result.status, testStatus || exportStatus, result.stderr);
+  assert.equal(result.status, testStatus || exportStatus, result.stdout + result.stderr);
   const log = join(root, 'appearance.log');
   if (example === 'todo') {
     assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), ['light', 'dark', 'light', 'dark']);

@@ -38,7 +38,7 @@
     "expo-sqlite": "~58.0.20",
     "expo-system-ui": "58.0.7",
     "fflate": "0.8.4",
-    "oxide-native": "0.2.13",
+    "oxide-native": "0.2.5",
     "react": "19.3.0",
     "react-native": "0.88.2"
   },

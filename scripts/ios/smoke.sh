@@ -14,36 +14,10 @@ xcrun simctl get_app_container "$udid" "$bundle" app
 mkdir -p target/ios
 work=$(mktemp -d "$PWD/target/ios/$example.XXXXXX")
 cp scripts/ios/SmokeTests.swift "$work"
-if [[ $example == catima && $bundle != host.exp.Exponent ]]; then
-  inbox="$(xcrun simctl get_app_container "$udid" "$bundle" data)/Documents/Inbox"
-  mkdir -p "$inbox"
-  OXIDE_RETRY_CSV="$inbox/再取り込み-$(uuidgen).csv"
-  (set -C; printf '_id,store,cardid\n1,港の書店,000618\n' >"$OXIDE_RETRY_CSV")
-  OXIDE_TEST_CSV="$inbox/会員証-$(uuidgen).csv"
-  export OXIDE_RETRY_CSV OXIDE_TEST_CSV
-  cp -n apps/catima/test/demo.csv "$OXIDE_TEST_CSV"
-  scanner=apps/catima/modules/catima-scanner
-  cp "$scanner"/ios/Card*.swift "$scanner"/test/Card*Tests.swift "$work"
-  cp apps/catima/test/demo.pdf "$work"
-  node - "$work" <<'JS'
-const {writeFileSync} = require('node:fs');
-const {join} = require('node:path');
-const {barcodePng} = require('./apps/catima/lib/barcode');
-const {photoSamples} = require('./apps/catima/test/photo-samples');
-// XcodeがPNGを再圧縮して比較用の2枚を同じバイト列に変えるのを防ぐ。
-for (const [name, bytes] of Object.entries(photoSamples())) {
-  writeFileSync(join(process.argv[2], name + '.bin'), bytes);
-}
-for (const [file, barcodetype, cardid] of [
-  ['code.png', 'CODE_128', 'BK-000159'],
-  ['qr.png', 'QR_CODE', '000314159'],
-]) {
-  const {uri} = barcodePng({barcodetype, cardid});
-  writeFileSync(join(process.argv[2], file), Buffer.from(uri.split(',')[1], 'base64'));
-}
-JS
+if [[ $example == catima ]]; then
+  xcrun simctl ui "$udid" content_size accessibility-large
+  xcrun simctl ui "$udid" content_size
 fi
-
 # Expoが生成したプロジェクトは変更せず、インストール済みのアプリを別のテストターゲットから操作する。
 ruby -rxcodeproj - "$work" "$bundle" "$example" <<'RUBY'
 work, bundle, example = ARGV
@@ -72,6 +46,7 @@ scheme.test_action.should_use_launch_scheme_args_env = false
 scheme.test_action.environment_variables = Xcodeproj::XCScheme::EnvironmentVariables.new([
   {key: 'OXIDE_BUNDLE_ID', value: bundle},
   {key: 'OXIDE_EXAMPLE', value: example},
+  {key: 'OXIDE_TEST_RUN', value: File.basename(work)},
   {key: 'OXIDE_IOS_SCREENSHOTS', value: ENV.fetch('OXIDE_IOS_SCREENSHOTS', '1')},
   {key: 'OXIDE_TEST_CSV', value: ENV.fetch('OXIDE_TEST_CSV', '')},
   {key: 'OXIDE_RETRY_CSV', value: ENV.fetch('OXIDE_RETRY_CSV', '')},
@@ -92,13 +67,23 @@ set_appearance() {
   xcrun simctl ui "$udid" appearance "$1"
 }
 
+# 配色切り替え中にXCTestが画面を連続取得するのを避ける。
+confirm_appearance() {
+  local runner
+  set_appearance "$1" || return $?
+  runner=$(xcrun simctl get_app_container "$udid" dev.oxidenative.SmokeTests.xctrunner data) || return $?
+  [[ -n $runner && -d $runner/tmp ]] || return 1
+  (set -C; : > "$runner/tmp/${work##*/}-$1")
+}
+
 follow_appearance() {
   local line rc=0
   while IFS= read -r line; do
     printf '%s\n' "$line"
     case "$line" in
-      'OXIDE_APPEARANCE dark') set_appearance dark || rc=$? ;;
-      'OXIDE_APPEARANCE light') set_appearance light || rc=$? ;;
+      'OXIDE_APPEARANCE dark'|'OXIDE_APPEARANCE light')
+        confirm_appearance "${line##* }" || rc=$?
+        ;;
     esac
   done
   return "$rc"

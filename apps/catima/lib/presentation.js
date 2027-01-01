@@ -30,7 +30,7 @@ function presentation(fabric) {
   }
   const manager = {
     createNode(tag, name, root, props, handle) {
-      if (name === 'RCTSafeAreaView')
+      if (name === 'RCTSafeAreaView' || name === 'RNCSafeAreaView')
         return fabric.createNode(tag, name, root, {...props, backgroundColor: 0}, handle);
       if (
         name !== 'AndroidTextInput' &&

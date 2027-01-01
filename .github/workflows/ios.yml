@@ -12,13 +12,13 @@ concurrency:
 
 jobs:
   simulator:
-    name: simulator (form)
+    name: simulator (catima)
     runs-on: macos-26
     timeout-minutes: 95
     strategy:
       matrix:
         include:
-          - example: form
+          - example: catima
             second: ''
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
@@ -40,50 +40,36 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-ios-sim,aarch64-apple-ios,wasm32-unknown-unknown
-          version=0.2.26
+          version=0.2.27
           candidate="$RUNNER_TEMP/oxide-native-$version"
           nice -n 10 npm pack --workspace packages/oxide-native --ignore-scripts --pack-destination "$RUNNER_TEMP"
           nice -n 10 cargo package --locked --no-verify -p oxide-native
           tar -xzf "target/package/oxide-native-$version.crate" -C "$RUNNER_TEMP"
-          tar -xzf "$candidate.tgz" -C "$RUNNER_TEMP"
-          ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
           mkdir -p target/ios/spacing
-          cli="$RUNNER_TEMP/package/scripts/cli.js"
-          cp apps/catima/assets/icon.png "$RUNNER_TEMP/会員 カード.png"
-          nice -n 10 node "$cli" init target/OxideForm --template form --icon "$RUNNER_TEMP/会員 カード.png" --app-id jp.example.borrow
-          cmp apps/catima/assets/icon.png target/OxideForm/assets/icon.png
-          cp target/OxideForm/app.json target/ios/spacing/form.json
-          cd target/OxideForm
-          nice -n 10 node <<'JS'
-          const fs = require('node:fs');
-          const assert = require('node:assert/strict');
-          const file = 'src/lib.rs';
-          const initial = fs.readFileSync(file,'utf8');
-          const trial = initial.replace('"Card number",\n                    "Number, e.g. 0012-AB",','"　 ",\n                    "Card number",');
-          assert.notEqual(trial,initial);
-          fs.writeFileSync(file,trial);
-          JS
-          cp src/lib.rs ../ios/spacing/form.rs
+          ruby -rxcodeproj -e '' || gem install xcodeproj --no-document
+          xcrun simctl help ui || true
+          cd apps/catima
           nice -n 10 cargo add --path "$candidate"
           nice -n 10 npm install --save-exact --ignore-scripts --no-audit --no-fund "$candidate.tgz"
           test "$(node_modules/.bin/oxide-native --version)" = "$version"
           nice -n 10 cargo tree --locked -p oxide-native | grep -F "oxide-native v$version ($candidate)"
           nice -n 10 node_modules/.bin/oxide-native doctor --platform ios
-          nice -n 10 npm test
-      - name: Test form in Expo Go
+          nice -n 10 npm run build:js
+          nice -n 10 node --test --test-concurrency=1 test/app.test.js test/registration.test.js
+      - name: Test catima in Expo Go
         timeout-minutes: 25
         run: |
           result=0
-          nice -n 10 bash scripts/test-ios.sh form expo-go || result=$?
-          if test -d target/ios/form-preview; then mv target/ios/form-preview target/ios/spacing/expo; fi
+          nice -n 10 bash scripts/test-ios.sh catima expo-go || result=$?
+          if test -d target/ios/catima-preview; then mv target/ios/catima-preview target/ios/spacing/expo; fi
           exit "$result"
-      - name: Build and test form for release
+      - name: Build and test catima for release
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         timeout-minutes: 40
         run: |
           result=0
-          nice -n 10 bash scripts/test-ios.sh form release || result=$?
-          if test -d target/ios/form-preview; then mv target/ios/form-preview target/ios/spacing/release; fi
+          nice -n 10 bash scripts/test-ios.sh catima release || result=$?
+          if test -d target/ios/catima-preview; then mv target/ios/catima-preview target/ios/spacing/release; fi
           exit "$result"
       - name: Save iPhone screenshots
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
