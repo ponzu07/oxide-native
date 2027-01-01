@@ -39,12 +39,16 @@ fn view(state: &State) -> View<Msg> {
     scroll([
         text("Membership").size(24.).bold(),
         input(&state.name, "Name", Msg::Name)
+            .max_length(if state.locked { 4 } else { 8 })
             .accessibility_label("Name")
             .focus_next(),
         identifier_input(&state.number, "Number", "Example 0012", Msg::Number)
             .focus_next()
+            .max_length(6)
             .disabled(state.locked),
-        text_area(&state.memo, "Memo", Msg::Memo).accessibility_label("Memo"),
+        text_area(&state.memo, "Memo", Msg::Memo)
+            .accessibility_label("Memo")
+            .max_length(16),
         button(action, Msg::Toggle),
     ])
     .stretch()

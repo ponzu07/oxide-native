@@ -83,7 +83,7 @@ for (const [os, dev] of [['android', true], ['android', false], ['ios', true], [
         Platform: {OS: os}, AppState: extra, BackHandler: extra, Linking: extra,
         Appearance: {...extra, getColorScheme: () => 'light'},
         Dimensions: {get: () => dimensions, addEventListener: (_, fn) => listen('resize', fn)},
-        Keyboard: {addListener: listen, metrics: () => ({height: 220})},
+        Keyboard: {addListener: listen, metrics: () => ({height: 220, screenY: 170})},
       },
       'expo-sqlite': {}, 'expo-sqlite/kv-store': {}, './lib/barcode': {},
       'oxide-native/src/converted': {converted() {}},
@@ -104,6 +104,18 @@ for (const [os, dev] of [['android', true], ['android', false], ['ios', true], [
       __DEV__: dev, module: {}, require: name => dependencies[name],
     });
     assert.equal(display.search_only, true);
+    const move = height => events.get('keyboardDidChangeFrame')?.({
+      endCoordinates: {height, screenY: dimensions.height - height},
+    });
+    if (ios) {
+      move(60);
+      assert.equal(display.search_only, false);
+      move(245);
+      assert.equal(display.search_only, true);
+      assert.deepEqual(boundaries.splice(0), [[11, 170], [11, 330], [11, 145]]);
+    } else {
+      assert.ok(!events.has('keyboardDidChangeFrame'));
+    }
     dimensions = {width: 390, height: 840};
     events.get('resize')();
     assert.equal(display.search_only, false);
@@ -115,6 +127,7 @@ for (const [os, dev] of [['android', true], ['android', false], ['ios', true], [
     assert.equal(display.search_only, true);
     const key = ios ? 'keyboardWill' : 'keyboardDid';
     events.get(key + 'Hide')();
+    move(260);
     assert.equal(display.search_only, false);
     events.get(key + 'Show')({endCoordinates: {height: 220, screenY: 276}});
     assert.equal(display.search_only, true);

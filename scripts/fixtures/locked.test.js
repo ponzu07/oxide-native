@@ -39,6 +39,9 @@ for (const platform of ['android', 'ios']) {
     };
     renderer.render(1, app.start());
     const first = fields.get('Number');
+    assert.equal(first.props.maxLength, 6);
+    assert.equal(fields.get('Name').props.maxLength, 8);
+    assert.equal(fields.get('Memo').props.maxLength, 16);
     submit(fields.get('Name'), '図書館');
     submit(first, '0007');
     assert.deepEqual(moves, ['Number', 'Memo']);
@@ -48,6 +51,8 @@ for (const platform of ['android', 'ios']) {
     assert.equal(locked.props.accessibilityState.disabled, true);
     assert.equal(locked.value, '0007');
     assert.equal(button.props.accessibilityLabel, 'Edit number');
+    assert.equal(locked.props.maxLength, 6);
+    assert.equal(fields.get('Name').props.maxLength, 4);
     submit(fields.get('Name'), '図書館A');
     submit(locked, '1');
     assert.deepEqual(moves, ['Number', 'Memo', 'Memo']);
@@ -56,6 +61,7 @@ for (const platform of ['android', 'ios']) {
     submit(first, '2');
     submit(locked, '3');
     const saved = () => JSON.parse(new TextDecoder().decode(app.save()));
+    assert.equal(fields.get('Name').props.maxLength, 8);
     assert.deepEqual(saved(), {name: '図書館A', number: '0007', memo: '', locked: false});
     submit(fields.get('Name'), '図書館B');
     submit(fields.get('Number'), '00071');

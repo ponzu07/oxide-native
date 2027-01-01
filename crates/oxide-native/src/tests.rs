@@ -1783,6 +1783,64 @@ fn auto_focus_changes_only_the_requested_editable_field() {
 }
 
 #[test]
+fn length_limits_keep_stored_text_and_survive_mapping() {
+    let field = |value: &str, length| {
+        input(value, "名", |s| s)
+            .max_length(length)
+            .map(|s| s.len())
+    };
+    let mut out = Vec::new();
+    let original = field("東京📚", 0);
+    let shorter = field("東京📚", 2);
+    shorter.encode(Some(&original), &mut out);
+    assert_eq!(&out[..2], &[1., 3845.]);
+    assert_eq!(
+        &out[6..],
+        &[
+            3.,
+            0x6771 as f64,
+            0x4eac as f64,
+            0x1f4da as f64,
+            1.,
+            0x540d as f64,
+            2.
+        ]
+    );
+    field("東京", 2).encode(Some(&shorter), &mut out);
+    assert_eq!(&out[..3], &[3., 1., 2.]);
+    field("東京📚", 1).encode(Some(&shorter), &mut out);
+    assert_eq!(&out[..2], &[1., 3845.]);
+    assert_eq!(out.last(), Some(&1.));
+    original.encode(Some(&shorter), &mut out);
+    let mut plain = Vec::new();
+    input("東京📚", "名", |s| s).encode(None, &mut plain);
+    assert_eq!(out, plain);
+    field("東京📚", 4).max_length(0).encode(None, &mut out);
+    assert_eq!(out, plain);
+
+    let search = search_input("", "検索", |_| true)
+        .on_focus_change(|active| active)
+        .focus_next()
+        .auto_focus(true)
+        .padding_horizontal(7.)
+        .max_length(u16::MAX)
+        .map(u8::from);
+    search.encode(None, &mut out);
+    assert_eq!(out[1], 3840. + 1920. + 960. + 480. + 240. + 65. + 40.);
+    assert_eq!(out.last(), Some(&65535.));
+    assert_eq!(search.focus_message(1, true), Some(1));
+    text_area("本", "メモ", |s| s)
+        .max_length(8)
+        .disabled(true)
+        .encode(None, &mut out);
+    assert_eq!(out[1], 3840. + 120. + 60.);
+    assert_eq!(out.last(), Some(&8.));
+    let title: View<()> = text("本");
+    text("本").max_length(8).encode(Some(&title), &mut out);
+    assert!(out.is_empty());
+}
+
+#[test]
 fn focus_events_are_opt_in_and_disabled_fields_ignore_them() {
     let simple = input("本店", "店名", |_| true);
     let watched = input("本店", "店名", |_| true).on_focus_change(|active| active);
