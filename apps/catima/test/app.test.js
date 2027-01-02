@@ -507,11 +507,14 @@ for (const platform of ['android', 'ios']) {
     const app = await boot(db, undefined, {}, platform);
     const search = '店名・番号・メモを検索';
     const first = app.field(search);
+    const card = '★ こもれび書店';
+    assert.equal(app.cardColumns(card), 2);
     app.type(search, 'こも');
     for (const wide of [true, false]) {
       db.wide = wide;
       app.refresh();
       assert.equal(app.field(search).handle === first.handle, true);
+      assert.equal(app.cardColumns(card), 1);
       app.type(search, wide ? 'こもれ' : 'こもれび');
     }
     assert.equal(app.state().query, 'こもれび');
@@ -522,6 +525,40 @@ for (const platform of ['android', 'ios']) {
     app.tap('1件  クリア');
     assert.equal(app.state().query, '');
     assert.ok(app.labels().includes('8件'));
+    assert.equal(app.cardColumns(card), 2);
+  });
+
+  test(platform + 'で文字を拡大しても検索欄を保ち、検索中は会員証の一覧を広げる', async () => {
+    const db = {value: JSON.stringify(fixture())};
+    const app = await boot(db, undefined, {}, platform);
+    const search = '店名・番号・メモを検索';
+    const input = app.field(search).handle;
+    app.type(search, 'こも');
+    db.largeText = true;
+    app.refresh();
+    assert.equal(app.state().large_text, true);
+    assert.equal(app.field(search).handle === input, true);
+    assert.equal(app.scrollAreas(), 1);
+    for (const name of ['並べ替え', 'メニュー', '保管']) assert.equal(app.buttonProps(name).flex, 1);
+    db.searchOnly = true;
+    app.refresh();
+    assert.equal(app.field(search).handle === input, true);
+    assert.equal(app.state().query, 'こも');
+    for (const label of ['並べ替え', 'メニュー', '＋ カードを追加']) assert.ok(!app.labels().includes(label));
+    app.type(search, '000314');
+    assert.ok(app.labels().includes('★ こもれび書店'));
+    db.searchOnly = false;
+    app.refresh();
+    assert.equal(app.field(search).handle === input, true);
+    assert.equal(app.state().query, '000314');
+    assert.ok(app.labels().includes('＋ カードを追加'));
+    app.tap('★ こもれび書店');
+    assert.ok(app.labels().includes('000314159'));
+    app.back();
+    db.largeText = false;
+    app.refresh();
+    assert.equal(app.state().large_text, false);
+    assert.equal(app.state().query, '000314');
   });
 
   test(platform + 'の横画面で入力中は検索欄と結果を残し、入力後に操作を戻す', async () => {

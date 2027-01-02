@@ -15,7 +15,7 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.26 init my-app
+npx oxide-native@0.2.27 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -117,10 +117,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.26
+npm install --save-exact oxide-native@0.2.27
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.26
+cargo add oxide-native@=0.2.27
 cargo add serde --features derive
 ```
 
@@ -191,7 +191,7 @@ Use `button(title, Msg::Open).max_lines(1)` to keep a button label on one line. 
 
 Use `button(title, Msg::Open).single_line(Ellipsis::Middle)` to keep both the store name and the branch at the end. For a path, `text(path).single_line(Ellipsis::Start)` keeps the file name visible when space is tight.
 
-Use `button(title, Msg::Open).padding(12.).padding_vertical(4.)` for 12 units on each side and 4 above and below. `padding_horizontal` changes just the sides. `padding` sets all four edges.
+Buttons have 8 units of padding on each side. Use `.padding(0.)` to keep the previous spacing. Use `button(title, Msg::Open).padding(12.).padding_vertical(4.)` for 12 units on each side and 4 above and below. `padding_horizontal` changes just the sides. `padding` sets all four edges.
 
 Use `text("Books").heading()` for a title that screen reader users can find by heading. Set the font size and weight separately.
 
@@ -439,7 +439,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.24 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.25 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

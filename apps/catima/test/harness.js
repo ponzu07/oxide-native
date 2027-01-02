@@ -59,7 +59,7 @@ async function boot(
     capabilities,
     refresh: renderer.refresh,
     defer: db.defer,
-    displaySettings: () => ({dark: !!db.dark, wide: !!db.wide, search_only: !!db.searchOnly}),
+    displaySettings: () => ({dark: !!db.dark, wide: !!db.wide, large_text: !!db.largeText, search_only: !!db.searchOnly}),
     storage: {
       read: () => db.value,
       readOrder: () => db.order,
@@ -113,6 +113,12 @@ async function boot(
     },
     buttonText: label => button(label).children[0],
     buttonProps: label => button(label).props,
+    cardColumns(label) {
+      const parent = child => nodes(screen).find(n => n.children.includes(child));
+      const row = parent(parent(button(label)));
+      assert.equal(row.props.flexDirection, 'row');
+      return row.children.length;
+    },
     pageProps: () => screen.children[0].props,
     selected: label => button(label).props.accessibilityState.selected,
     tap(label) {

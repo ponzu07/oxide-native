@@ -257,19 +257,19 @@ impl Theme {
         } else {
             "Catima"
         };
-        let heading = row([
-            self.label(title)
-                .heading()
-                .size(if s.archived { 21. } else { 29. })
-                .bold()
-                .grow(),
-            self.action("並べ替え", Msg::Show(Page::Filters))
-                .padding(6.)
-                .background(self.base),
-            self.action("メニュー", Msg::Show(Page::Transfer))
-                .padding(6.)
-                .background(self.base),
-        ]);
+        let title = self
+            .label(title)
+            .heading()
+            .size(if s.archived { 21. } else { 29. })
+            .bold();
+        let sort = self
+            .action("並べ替え", Msg::Show(Page::Filters))
+            .padding(6.)
+            .background(self.base);
+        let menu = self
+            .action("メニュー", Msg::Show(Page::Transfer))
+            .padding(6.)
+            .background(self.base);
         let search = row([
             search_input(&s.query, "店名・番号・メモを検索", Msg::Search)
                 .grow()
@@ -284,7 +284,7 @@ impl Theme {
                     .background(self.base)
             },
         ]);
-        let filters = row([
+        let [all, star, group, archive] = [
             self.chip(
                 "すべて",
                 Msg::Filter(String::new()),
@@ -304,10 +304,8 @@ impl Theme {
             )
             .padding(2.),
             self.choice("保管", Msg::Archived, s.archived),
-        ])
-        .stretch()
-        .gap(5.);
-        let search_only = s.wide && s.search_only;
+        ];
+        let search_only = (s.wide || s.large_text) && s.search_only;
         let mut rows = if search_only && cards.is_empty() {
             vec![self.hint("該当するカードはありません").padding(8.)]
         } else if cards.is_empty() {
@@ -348,13 +346,20 @@ impl Theme {
             }
             items
         } else {
+            let single_match = cards.len() == 1 && !s.query.is_empty();
             let items = cards
                 .into_iter()
                 .skip(page * PAGE_SIZE)
                 .take(PAGE_SIZE)
                 .map(|c| tile(c, &s.today, search_only))
                 .collect();
-            if search_only { items } else { pairs(items) }
+            if search_only {
+                items
+            } else if single_match {
+                vec![row(items).stretch()]
+            } else {
+                pairs(items)
+            }
         };
         let pager = (pages > 1).then(|| {
             row([
@@ -375,6 +380,35 @@ impl Theme {
             ])
             .gap(8.)
         });
+        let actions = row([
+            self.action("スキャン", Msg::Request("scan"))
+                .background(self.selected),
+            self.primary("＋ カードを追加", Msg::New).grow(),
+        ])
+        .stretch()
+        .gap(10.);
+        // 縦向きで文字が大きいときは検索欄を固定し、操作ボタンを一覧と一緒にスクロールする。
+        if s.large_text {
+            let search = row([col([search]).grow().stretch()]).key(1);
+            rows.extend(pager);
+            if search_only {
+                return vec![search, list(s, rows).gap(6.)];
+            }
+            let mut content = vec![
+                row([sort.grow(), menu.grow()]).stretch().gap(6.),
+                row([all, star.grow().padding(2.)]).stretch().gap(6.),
+                row([
+                    group.single_line(Ellipsis::Middle),
+                    archive.grow().padding(2.),
+                ])
+                .stretch()
+                .gap(6.),
+            ];
+            content.extend(rows);
+            return vec![title.size(23.), search, list(s, content).gap(6.), actions];
+        }
+        let heading = row([title.grow(), sort, menu]);
+        let filters = row([all, star, group, archive]).stretch().gap(5.);
         let results = if search_only {
             rows.extend(pager);
             vec![list(s, rows).gap(6.)]
@@ -383,13 +417,6 @@ impl Theme {
             panel.extend(pager);
             panel
         };
-        let actions = row([
-            self.action("スキャン", Msg::Request("scan"))
-                .background(self.selected),
-            self.primary("＋ カードを追加", Msg::New).grow(),
-        ])
-        .stretch()
-        .gap(10.);
         // 回転しても検索欄の親を変えない。横画面は検索欄以外の操作だけをスクロールする。
         if s.wide {
             let mut controls = vec![search];
@@ -1105,7 +1132,7 @@ impl Theme {
         let mut children = self.contents(s);
         if !s.notice.is_empty() {
             // 通知が消えても検索欄の行を同じ位置に保つ。
-            let index = if s.page == Page::Home && !s.wide {
+            let index = if s.page == Page::Home && !s.wide && !(s.large_text && s.search_only) {
                 2
             } else {
                 1
@@ -1126,7 +1153,9 @@ impl Theme {
             .gap(10.)
             .padding(14.)
             .background(self.base);
-        if s.page == Page::Home && s.wide && s.search_only {
+        if s.page == Page::Home && s.large_text {
+            page.padding_vertical(7.).gap(6.)
+        } else if s.page == Page::Home && s.wide && s.search_only {
             page.padding_vertical(7.)
         } else {
             page

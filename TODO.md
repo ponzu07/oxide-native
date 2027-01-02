@@ -1,12 +1,14 @@
-# v0.2.26の確認項目
+# v0.2.27の確認項目
 
-[v0.2.25の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.25)
+[v0.2.26の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.26)
 
-## 読み上げ名と操作の状態
+## ボタンの表示
 
-- [x] [読み上げ名、見出し、チェックと選択の有無](crates/oxide-native/src/view/testing.rs)
-- [x] [番号欄の案内文と復元後の読み上げ名](scripts/fixtures/identifiers.test.js)
-- [x] [フォーム入力前後の確認ボタン](packages/oxide-native/scripts/template/form.rs)
+- [x] [ボタンの余白の指定と解除](crates/oxide-native/src/tests.rs)
+
+## Catimaの一覧
+
+- [x] [大きな文字でのカードの表示と検索](apps/catima/test/app.test.js)
 
 ## 継続して確認する項目
 

@@ -247,12 +247,14 @@ pub fn image<M>(name: impl ToString, width: u16, height: u16) -> View<M> {
 }
 
 /// タップが成立したらメッセージを送る。
+/// 内側の余白は上下左右に8ずつ。余白をなくすには[`padding(0.)`](View::padding)を指定する。
 pub fn button<M>(label: impl ToString, message: M) -> View<M> {
     View::new(Kind::Button(
         label.to_string(),
         message,
         ButtonOptions::default(),
     ))
+    .padding(8.0)
 }
 
 /// 1行の入力欄。編集のたびに欄全体の文字列をメッセージに変換する。

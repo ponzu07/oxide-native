@@ -136,6 +136,17 @@ for (const [os, dev] of [['android', true], ['android', false], ['ios', true], [
     events.get(key + 'Show')({endCoordinates: {height: 220, screenY: 276}});
     assert.equal(display.search_only, true);
     assert.deepEqual(boundaries, !ios && dev ? [] : [[11, null], [11, ios ? 276 : 280]]);
+    dimensions = {width: 320, height: 711, fontScale: 2};
+    events.get('resize')();
+    assert.equal(display.wide, false);
+    assert.equal(display.large_text, true);
+    assert.equal(display.search_only, true);
+    events.get(key + 'Hide')();
+    assert.equal(display.large_text, true);
+    assert.equal(display.search_only, false);
+    dimensions = {width: 360, height: 800, fontScale: 1.4};
+    events.get('resize')();
+    assert.equal(display.large_text, false);
     screen.close();
     assert.equal(events.size, 0);
   });

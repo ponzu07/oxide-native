@@ -640,7 +640,7 @@ fn buttons_cannot_be_made_selectable() {
     let mut out = vec![];
     let button = button("A", 7).selectable();
     button.encode(None, &mut out);
-    assert_eq!(out, [1., 4., 1., 0., 0., 16., 1., 65.]);
+    assert_eq!(out, [1., 4., 1., 8., 0., 16., 1., 65.]);
     assert_eq!(button.message(1), Some(&7));
 }
 
@@ -757,7 +757,7 @@ fn button_lines_preserve_the_label_state_and_action() {
     let plain = item(2).max_lines(0);
     let first = item(1);
     first.encode(None, &mut out);
-    assert_eq!(out[0..6], [1., 66., 1., 0., 0., 16.]);
+    assert_eq!(out[0..6], [1., 66., 1., 8., 0., 16.]);
     assert_eq!(&out[6..9], &[2., '文' as u32 as f64, '📚' as u32 as f64]);
     assert_eq!(&out[9..], &[0., -1., -1., 0., 1.]);
     assert_eq!(first.message(1), Some(&7));
@@ -1060,7 +1060,7 @@ fn button_labels_and_states_are_optional() {
     let plain = button("A", ());
     let same = button("A", ()).accessibility_label("  ").disabled(false);
     plain.encode(None, &mut output);
-    assert_eq!(output, [1., 4., 1., 0., 0., 16., 1., 65.]);
+    assert_eq!(output, [1., 4., 1., 8., 0., 16., 1., 65.]);
     same.encode(Some(&plain), &mut output);
     assert!(output.is_empty());
 
@@ -1072,7 +1072,7 @@ fn button_labels_and_states_are_optional() {
     check.encode(None, &mut output);
     assert_eq!(
         output,
-        [1., 8., 1., 0., 0., 16., 1., 65., 1., 128218., 0., 1., 1.]
+        [1., 8., 1., 8., 0., 16., 1., 65., 1., 128218., 0., 1., 1.]
     );
     assert_eq!(check.message(1), None);
     let enabled = check.disabled(false);
@@ -1944,7 +1944,7 @@ fn marking_a_control_as_a_heading_preserves_its_action() {
     let mut out = vec![];
     let control = button("A", 7).heading();
     control.encode(None, &mut out);
-    assert_eq!(out, [1., 4., 1., 0., 0., 16., 1., 65.]);
+    assert_eq!(out, [1., 4., 1., 8., 0., 16., 1., 65.]);
     assert_eq!(control.message(1), Some(&7));
 }
 
@@ -2121,6 +2121,31 @@ fn draft_actions_compare_against_the_visible_text() {
         crate::view::encode_string(value, &mut expected);
         assert_eq!(app.output(), expected, "{step}");
     }
+}
+
+#[test]
+fn button_spacing_can_be_overridden_or_removed() {
+    let mut out = Vec::new();
+    for (view, inset) in [
+        (button("Save note", ()), 8.),
+        (button("Save note", ()).padding(0.), 0.),
+        (button("Save note", ()).padding(12.), 12.),
+        (
+            button("Save note", ())
+                .padding_horizontal(0.)
+                .padding_vertical(0.),
+            0.,
+        ),
+    ] {
+        view.encode(None, &mut out);
+        assert_eq!(&out[..6], &[1., 4., 1., inset, 0., 16.]);
+    }
+    let view = button("会員証を追加", ()).padding_vertical(0.);
+    view.encode(None, &mut out);
+    assert_eq!(&out[2..7], &[1., 8., 0., 16., 0.]);
+    let plain = button("会員証を追加", ()).padding(0.);
+    plain.encode(Some(&view), &mut out);
+    assert_eq!(&out[..6], &[1., 4., 1., 0., 0., 16.]);
 }
 
 #[test]

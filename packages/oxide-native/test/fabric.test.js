@@ -718,8 +718,19 @@ for (const platform of ['android', 'ios']) {
     assert.equal(action().tag, first.tag);
     assert.equal(action().props.accessibilityLabel, '本を返す');
     assert.equal(action().props.accessibilityRole, 'checkbox');
-    assert.equal(action().props.accessibilityState.checked, true);
+    assert.equal(action().props.accessible, true);
+    assert.deepEqual(action().props.accessibilityState, {checked: true, selected: false, disabled: true});
     assert.equal(line().props.numberOfLines, 2);
+    fabric.emit(action().handle, activate, {});
+    assert.equal(events.length, 2);
+
+    // 無効にしたチェックボックスも、TalkBackが役割と選択状態を伝えられるようにする。
+    render([5, 8, 1, 0, 0, 16, ...string(full), ...string('本'), 0, -1, 1]);
+    assert.equal(action().tag, first.tag);
+    assert.equal(action().props.accessible, true);
+    assert.equal(action().props.accessibilityRole, 'checkbox');
+    assert.equal(action().props.accessibilityLabel, '本');
+    assert.deepEqual(action().props.accessibilityState, {checked: false, selected: false, disabled: true});
     fabric.emit(action().handle, activate, {});
     assert.equal(events.length, 2);
 
