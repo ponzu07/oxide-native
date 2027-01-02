@@ -91,10 +91,16 @@ final class SmokeTests: XCTestCase {
             }
         case "form":
             find("New card", timeout: 120)
+            let preview = find("Preview")
+            XCTAssertEqual(preview.identifier, "card-preview")
+            XCTAssertFalse(preview.isEnabled)
+            func fieldQuery(_ id: String) -> XCUIElementQuery {
+                app.textViews.matching(NSPredicate(format: "identifier == %@", id))
+            }
             let inputs = [
-                (app.textViews, "Card name", "Library"),
-                (app.textViews, "Card number", "000314159"),
-                (app.textViews, "Note", "Books")
+                (fieldQuery("card-name"), "Card name", "Library"),
+                (fieldQuery("card-number"), "Card number", "000314159"),
+                (fieldQuery("card-note"), "Note", "Books")
             ]
             for (i, (query, name, text)) in inputs.enumerated() {
                 let field = query.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
@@ -110,16 +116,24 @@ final class SmokeTests: XCTestCase {
                 field.typeText(text)
                 let filled = query.matching(NSPredicate(format: "label == %@ AND value == %@ AND hasKeyboardFocus == 1", name, text)).firstMatch
                 XCTAssertTrue(filled.waitForExistence(timeout: 10), app.debugDescription)
+                if i == 0 {
+                    XCTAssertFalse(preview.isEnabled)
+                } else if i == 1 {
+                    XCTAssertTrue(preview.wait(for: \.isEnabled, toEqual: true, timeout: 10), app.debugDescription)
+                }
                 field.typeText("\n")
             }
             for (_, _, text) in inputs { find(text) }
             attachScreenshot()
-            find("Edit").tap()
+            let edit = find("Edit")
+            XCTAssertEqual(edit.identifier, "card-edit")
+            edit.tap()
             find("New card")
             for (query, name, text) in inputs {
                 let filled = NSPredicate(format: "label BEGINSWITH %@ AND value == %@", name, text)
                 XCTAssertTrue(query.matching(filled).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
             }
+            XCTAssertTrue(find("Preview").isEnabled)
         case "notes":
             find("Notebook", timeout: 120)
             func noteField(_ name: String) -> XCUIElementQuery {

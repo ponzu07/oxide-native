@@ -61,6 +61,18 @@ enum Field {
     Search(String),
 }
 
+impl Field {
+    fn label(&self) -> Option<&str> {
+        match self {
+            Self::Text => None,
+            Self::Named(label)
+            | Self::Identifier(label)
+            | Self::Multiline(label)
+            | Self::Search(label) => Some(label),
+        }
+    }
+}
+
 enum Submit<M> {
     Blur,
     Message(M),
@@ -303,7 +315,7 @@ pub fn text_area<M>(
 /// 数字以外も入力できる。iOSでは数字と記号のキーボードで始まり、改行キーで編集を終える。
 ///
 /// `label`は読み上げと入力欄の識別に使う。欄ごとに異なる固定の名前を指定し、
-/// 空欄に表示する入力例は`placeholder`に渡す。
+/// 空欄に表示する入力例は`placeholder`に渡す。`label`が空白だけの場合は入力例を読み上げ名に使う。
 ///
 /// ```
 /// use oxide_native::prelude::*;
@@ -316,12 +328,12 @@ pub fn identifier_input<M>(
     placeholder: impl ToString,
     changed: impl Fn(String) -> M + Send + Sync + 'static,
 ) -> View<M> {
-    input_field(
-        value,
-        placeholder.to_string(),
-        Field::Identifier(label.to_string()),
-        changed,
-    )
+    let placeholder = placeholder.to_string();
+    let mut label = label.to_string();
+    if label.trim().is_empty() {
+        label = placeholder.clone();
+    }
+    input_field(value, placeholder, Field::Identifier(label), changed)
 }
 
 fn input_field<M>(
@@ -477,11 +489,7 @@ impl<M> Node<M> {
             } => {
                 encode_string(value, out);
                 encode_string(placeholder, out);
-                if let Field::Identifier(label)
-                | Field::Named(label)
-                | Field::Multiline(label)
-                | Field::Search(label) = field
-                {
+                if let Some(label) = field.label() {
                     encode_string(label, out);
                 }
                 if *max_length > 0 {

@@ -43,6 +43,22 @@ impl fmt::Display for LookupError {
 
 impl std::error::Error for LookupError {}
 
+/// 要素に設定した読み上げ名と状態。端末での読み上げ方はOSと設定によって異なる。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Accessibility<'a> {
+    /// 読み上げ名。省略時は文章やボタンの本文、入力欄の案内文を使う。
+    pub label: Option<&'a str>,
+    /// チェックボックスの状態。指定がなければ`None`。
+    pub checked: Option<bool>,
+    /// ボタンの選択状態。指定がなければ`None`。
+    pub selected: Option<bool>,
+    /// 操作を無効にしたボタンや入力欄。
+    pub disabled: bool,
+    /// 見出しに指定した文章。
+    pub heading: bool,
+}
+
 /// [テスト用ID](View::test_id)に一致した要素。
 pub struct Element<'a, M> {
     view: &'a View<M>,
@@ -78,6 +94,54 @@ impl<'a, M> Element<'a, M> {
             }
             _ => None,
         }
+    }
+
+    /// 画面の定義から読み上げ名と状態を取得する。入力値は含めない。
+    ///
+    /// ```
+    /// use oxide_native::{prelude::*, testing::find};
+    ///
+    /// let task = button("✓", ()).test_id("task").checked(false)
+    ///     .accessibility_label("本を返す");
+    /// let info = find(&task, "task").unwrap().accessibility();
+    /// assert_eq!(info.label, Some("本を返す"));
+    /// assert_eq!(info.checked, Some(false));
+    /// ```
+    pub fn accessibility(&self) -> Accessibility<'a> {
+        let mut info = Accessibility::default();
+        let label = match &self.view.0[self.index].kind {
+            Kind::Text(text, options) => {
+                info.heading = options.heading;
+                if options.label.is_empty() {
+                    text
+                } else {
+                    &options.label
+                }
+            }
+            Kind::Button(text, _, options) => {
+                info.checked = options.checked;
+                info.selected = options.selected;
+                info.disabled = options.disabled;
+                if options.label.is_empty() {
+                    text
+                } else {
+                    &options.label
+                }
+            }
+            Kind::Input {
+                placeholder,
+                field,
+                disabled,
+                ..
+            } => {
+                info.disabled = *disabled;
+                field.label().unwrap_or(placeholder)
+            }
+            Kind::Image(image) => &image.label,
+            _ => return info,
+        };
+        info.label = (!label.is_empty()).then_some(label);
+        info
     }
 
     /// 押せるボタンならタップ時のメッセージを返す。
@@ -125,6 +189,78 @@ impl<'a, M> Element<'a, M> {
 mod tests {
     use super::*;
     use crate::prelude::*;
+
+    #[test]
+    fn accessible_names_do_not_include_the_input_value() {
+        let view = col([
+            input("入力値", "店名", |v| v).test_id("name"),
+            identifier_input("00123", "　 ", "会員番号", |v| v)
+                .test_id("number")
+                .disabled(true),
+            identifier_input("00123", "", "コード", |v| v).test_id("code"),
+            identifier_input("00123", "番号", "例 001", |v| v).test_id("label"),
+            input("値", "", |v| v).test_id("unnamed"),
+            text_area("下書き", "メモ", |v| v)
+                .accessibility_label("感想")
+                .test_id("note"),
+            search_input("本", "検索", |v| v).test_id("search"),
+        ]);
+        let info = |id| find(&view, id).unwrap().accessibility();
+        assert_eq!(info("name").label, Some("店名"));
+        assert_eq!(info("number").label, Some("会員番号"));
+        assert!(info("number").disabled);
+        assert_eq!(info("code").label, Some("コード"));
+        assert!(!info("code").disabled);
+        assert_eq!(info("label").label, Some("番号"));
+        assert_eq!(info("unnamed").label, None);
+        assert_eq!(info("note").label, Some("感想"));
+        assert_eq!(info("search").label, Some("検索"));
+    }
+
+    #[test]
+    fn accessible_states_distinguish_absent_and_false() {
+        let screen = col([
+            button("✓", 0)
+                .checked(false)
+                .accessibility_label("本を返す")
+                .test_id("task"),
+            button("すべて", 1)
+                .selected(true)
+                .disabled(true)
+                .test_id("all"),
+            button("未完了", 2).selected(false).test_id("open"),
+            button("保存", 3).test_id("save"),
+            text("読書記録")
+                .single_line(Ellipsis::End)
+                .heading()
+                .test_id("title"),
+            text("10 pt")
+                .accessibility_label("10ポイント")
+                .test_id("points"),
+            image("shop", 100, 100)
+                .accessibility_label("書店")
+                .test_id("shop"),
+            image("logo", 100, 100).test_id("logo"),
+        ])
+        .test_id("list");
+        let info = |id| find(&screen, id).unwrap().accessibility();
+        assert_eq!(info("task").label, Some("本を返す"));
+        assert_eq!(info("task").checked, Some(false));
+        assert_eq!(info("all").selected, Some(true));
+        assert!(info("all").disabled);
+        assert_eq!(info("open").selected, Some(false));
+        assert_eq!(info("save").label, Some("保存"));
+        assert_eq!(info("save").checked, None);
+        assert_eq!(info("save").selected, None);
+        assert!(!info("save").disabled);
+        assert!(info("title").heading);
+        assert_eq!(info("title").label, Some("読書記録"));
+        assert!(!info("points").heading);
+        assert_eq!(info("points").label, Some("10ポイント"));
+        assert_eq!(info("shop").label, Some("書店"));
+        assert_eq!(info("logo").label, None);
+        assert_eq!(info("list"), Accessibility::default());
+    }
 
     #[test]
     fn ids_are_unique_and_independent_of_labels() {

@@ -8,11 +8,13 @@ const {createRenderer} = require('oxide-native/src/fabric');
 async function open(platform, saved) {
   const app = converted(await import(`../generated/app.mjs?${platform}-${!!saved}`));
   const fields = [];
+  let reference;
   let clear;
   let presses = 0;
   let emit;
   const fabric = {
     createNode(tag, name, root, props, handle) {
+      if (props.editable === false) reference = props;
       if (props.editable) fields.push({name, props, handle});
       if (props.accessibilityRole === 'button') clear = handle;
       return {tag};
@@ -32,6 +34,7 @@ async function open(platform, saved) {
   renderer.render(1, saved ? app.restore(saved) : app.start());
   return {
     fields,
+    reference,
     canClear: () => !clear.props.accessibilityState.disabled,
     clear() {
       emit(clear, platform === 'ios' ? 'topAccessibilityTap' : 'topClick', {});
@@ -72,7 +75,12 @@ for (const platform of ['android', 'ios']) {
       app.submit(2, {text: raw, eventCount: 1});
     }
     assert.equal(app.fields[2].handle.value, 'BK-000159');
-    const {fields} = await open(platform, app.save());
+    const {fields, reference} = await open(platform, app.save());
+    for (const field of [app.reference, reference]) {
+      assert.equal(field.accessibilityLabel, '控え番号');
+      assert.equal(field.text, '000012');
+      assert.equal(field.accessibilityState.disabled, true);
+    }
     assert.equal(fields[0].props.accessibilityLabel, '会員番号');
     assert.equal(fields[2].props.accessibilityLabel, '商品コード');
     assert.deepEqual(fields.map(f => f.props.text), [id, '本屋📚', 'BK-000159']);

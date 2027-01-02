@@ -1,11 +1,12 @@
-# v0.2.25の確認項目
+# v0.2.26の確認項目
 
-[v0.2.24の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.24)
+[v0.2.25の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.25)
 
-## アプリアイコン
+## 読み上げ名と操作の状態
 
-- [x] [正方形のPNGのコピーと元画像を移動した後の参照](packages/oxide-native/test/init.test.js)
-- [x] [アイコンだけをコンテナに読み取り専用で渡す](containers/expo.test.mjs)
+- [x] [読み上げ名、見出し、チェックと選択の有無](crates/oxide-native/src/view/testing.rs)
+- [x] [番号欄の案内文と復元後の読み上げ名](scripts/fixtures/identifiers.test.js)
+- [x] [フォーム入力前後の確認ボタン](packages/oxide-native/scripts/template/form.rs)
 
 ## 継続して確認する項目
 
