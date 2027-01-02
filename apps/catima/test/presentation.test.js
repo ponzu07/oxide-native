@@ -64,34 +64,46 @@ test('iPhoneで保存した長いメモを開くと、最初の配置後にス�
 });
 
 test('iPhoneで会員番号から進むと、隠れたバーコード欄の下端までスクロールする', async t => {
-  const positions = [];
-  const app = await boot({largeText: true}, undefined, {}, 'ios', undefined, fabric => {
-    const scene = display('ios')({
-      ...fabric,
-      measure(node, done) {
-        const [top, height] = node.name === 'RCTScrollView' ? [69, 432]
-          : node.name === 'RCTScrollContentView' ? [69, 1100]
-          : node.props.accessibilityLabel === '会員番号' ? [280, 65] : [671, 65];
-        done(0, 0, 374, height, 14, top);
-      },
-      dispatchCommand(node, command, args) {
-        if (command === 'scrollTo') positions.push([node.name, ...args]);
-        fabric.dispatchCommand(node, command, args);
-      },
-    });
-    t.after(() => scene.close());
-    return scene.manager;
-  });
-  t.after(() => app.close());
   t.mock.timers.enable({apis: ['setTimeout']});
-  app.tap('＋ カードを追加');
-  app.focus('会員番号');
-  app.type('会員番号', '000314159');
-  t.mock.timers.tick(100);
-  assert.deepEqual(positions, []);
-  assert.equal(app.enter('会員番号'), 'バーコードの値');
-  app.focus('会員番号', false);
-  app.focus('バーコードの値');
-  t.mock.timers.tick(100);
-  assert.deepEqual(positions, [['RCTScrollView', 0, 235, false]]);
+  // PDFを読み取れる版では操作が1行増え、その下の欄も移動する。
+  for (const [pdf, code, memo] of [[false, 602.33, 717.33], [true, 671, 786]]) {
+    const positions = [];
+    let offset = 0;
+    const app = await boot({largeText: true}, undefined, {pdf}, 'ios', undefined, fabric => {
+      const scene = display('ios')({
+        ...fabric,
+        measure(node, done) {
+          if (node.name === 'RCTScrollView') return done(0, 0, 374, 432, 14, 69);
+          const [top, height] = node.name === 'RCTScrollContentView' ? [69, 1100]
+            : node.props.accessibilityLabel === '会員番号' ? [280, 65]
+            : node.props.accessibilityLabel === 'バーコードの値' ? [code, 65] : [memo, 112];
+          done(0, 0, 374, height, 14, top - offset);
+        },
+        dispatchCommand(node, command, args) {
+          if (command === 'scrollTo') {
+            assert.equal(node.name, 'RCTScrollView');
+            offset = args[1];
+            positions.push(Number(offset.toFixed(2)));
+          }
+          fabric.dispatchCommand(node, command, args);
+        },
+      });
+      t.after(() => scene.close());
+      return scene.manager;
+    });
+    t.after(() => app.close());
+    app.tap('＋ カードを追加');
+    assert.equal(app.labels().includes('PDFから読取'), pdf);
+    app.focus('会員番号');
+    app.type('会員番号', '000314159');
+    t.mock.timers.tick(100);
+    assert.deepEqual(positions, []);
+    for (const [current, next] of [['会員番号', 'バーコードの値'], ['バーコードの値', 'メモ']]) {
+      assert.equal(app.enter(current), next);
+      app.focus(current, false);
+      app.focus(next);
+      t.mock.timers.tick(100);
+    }
+    assert.deepEqual(positions, pdf ? [235, 397] : [166.33, 328.33]);
+  }
 });

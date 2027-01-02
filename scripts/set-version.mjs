@@ -37,7 +37,10 @@ changes.set(lockPath, source.includes('\r\n') ? formatted.replaceAll('\n', '\r\n
 for (const path of ['crates/oxide-native/Cargo.toml', 'Cargo.lock']) {
   update(path, /^(name = "oxide-native"\r?\nversion = ")([^"]+)(?=")/gm);
 }
-for (const path of ['README.md', 'README.ja.md', 'packages/oxide-native/README.md', 'crates/oxide-native/README.md']) {
+for (const path of ['README.md', 'README.ja.md']) {
+  update(path, /(\b(?:npm install --save-exact|cargo add) oxide-native@=?)([\w.+-]+)/g, 2);
+}
+for (const path of ['packages/oxide-native/README.md', 'crates/oxide-native/README.md']) {
   update(path, /(\b(?:npm install --save-exact|npx|cargo add) oxide-native@=?)([\w.+-]+)/g, 3, Infinity);
 }
 update('docs/PUBLISHING.md', /^((?:npm run check:release --|gh workflow run publish\.yml --ref) v)(\S+)/gm, 3);
