@@ -15,7 +15,7 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
 ```sh
-npx oxide-native@0.2.28 init my-app
+npx oxide-native@0.2.29 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -119,10 +119,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.28
+npm install --save-exact oxide-native@0.2.29
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.28
+cargo add oxide-native@=0.2.29
 cargo add serde --features derive
 ```
 
@@ -259,7 +259,7 @@ oxide_native::app!((), update, responsive = view);
 
 `width`と`height`は[アプリのウィンドウ](https://reactnative.dev/docs/dimensions)の大きさで、取得前は0です。`color_scheme`で配色も分かります。文字の拡大はOSに任せ、`font_scale`は配置の判断に使います。Androidでは設定画面からアプリに戻ると文字倍率が反映されます。
 
-`keyboard_height`は[ソフトキーボードの高さ](https://reactnative.dev/docs/keyboard)です。非表示のときや通知を受け取れない環境では0です。iOSではキーボードを表示したまま高さが変わったときも反映します。ToDoでは横向きや入力中に高さが足りないとき、見出しを隠し、タスクと絞り込みを一緒にスクロールできます。ボタンを押している間にキーボードの高さが変わっても、画面の表示が同じなら指を離したときに操作を確定します。
+`keyboard_height`は[ソフトキーボードの高さ](https://reactnative.dev/docs/keyboard)です。非表示のときや通知を受け取れない環境では0です。iOSではキーボードを表示したまま高さが変わったときも反映します。ToDoでは横向きや入力中に高さが足りないとき、見出しを隠し、タスクと絞り込みを一緒にスクロールできます。キーボードや入力中のウィンドウの高さだけが変わっても、表示と画面の向きが同じなら、指を離したときにボタンの操作を確定します。
 
 Androidで入力欄の隣にボタンを残したいときは、その欄に`.disable_fullscreen_input()`を付けます。キーボードによっては全画面表示になることがあります。iOSの動作は変わりません。
 
@@ -441,7 +441,7 @@ button("削除", Msg::Delete(index))
 
 ## Catima Oxide
 
-[Catimaの非公式移植版](apps/catima/)は、公開版0.2.26で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
+[Catimaの非公式移植版](apps/catima/)は、公開版0.2.27で作った会員証アプリです。[カード管理](apps/catima/src/wallet.rs)と[画面](apps/catima/src/ui.rs)をRustで、カメラやSQLiteとの連携をJavaScriptと端末側のモジュールで実装しています。
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="ダークモードのカード一覧">

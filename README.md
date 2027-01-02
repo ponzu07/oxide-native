@@ -15,7 +15,7 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.28 init my-app
+npx oxide-native@0.2.29 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -117,10 +117,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.28
+npm install --save-exact oxide-native@0.2.29
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.28
+cargo add oxide-native@=0.2.29
 cargo add serde --features derive
 ```
 
@@ -257,7 +257,7 @@ oxide_native::app!((), update, responsive = view);
 
 `width` and `height` use React Native's [window dimensions](https://reactnative.dev/docs/dimensions) and default to zero until available. The window also provides `color_scheme`. Let the OS scale text and use `font_scale` to choose a layout. Android reports the new font scale when you return to the app from Settings.
 
-`keyboard_height` is the height reported by the [on-screen keyboard](https://reactnative.dev/docs/keyboard). It defaults to zero when the keyboard is hidden or events are unavailable. On iOS the layout also follows height changes while the keyboard stays open. When space is tight in landscape or while typing, ToDo hides the heading and scrolls the filters with the tasks. If the keyboard height changes during a tap, the press still works when the view stays the same.
+`keyboard_height` is the height reported by the [on-screen keyboard](https://reactnative.dev/docs/keyboard). It defaults to zero when the keyboard is hidden or events are unavailable. On iOS the layout also follows height changes while the keyboard stays open. When space is tight in landscape or while typing, ToDo hides the heading and scrolls the filters with the tasks. If the keyboard changes height or resizes the window while you type, you can finish a tap as long as the view and orientation stay the same.
 
 Use `.disable_fullscreen_input()` on an Android input to keep nearby buttons visible while typing in landscape. Keyboards may ignore this request. It has no effect on iOS.
 
@@ -439,7 +439,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.26 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.27 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">

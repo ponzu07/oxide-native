@@ -383,7 +383,14 @@ impl Theme {
         let actions = row([
             self.action("スキャン", Msg::Request("scan"))
                 .background(self.selected),
-            self.primary("＋ カードを追加", Msg::New).grow(),
+            if s.large_text {
+                self.primary("カード追加", Msg::New)
+                    .accessibility_label("＋ カードを追加")
+                    .padding_horizontal(6.)
+                    .grow()
+            } else {
+                self.primary("＋ カードを追加", Msg::New).grow()
+            },
         ])
         .stretch()
         .gap(10.);
@@ -589,12 +596,31 @@ impl Theme {
                 );
             }
         }
-        vec![
-            self.heading(if c.id == 0 {
-                "カードを追加"
+        let title = if c.id == 0 {
+            "カードを追加"
+        } else {
+            "カードを編集"
+        };
+        if s.wide || s.large_text {
+            // キーボードの開閉で入力先が外れないよう、見出しも入力欄と一緒にスクロールする。
+            rows.insert(0, self.label(title).heading().bold().size(20.));
+            let switch = if s.options {
+                self.action("カード", Msg::Options(false))
             } else {
-                "カードを編集"
-            }),
+                self.action("残高など", Msg::Options(true))
+                    .accessibility_label("残高・期限・グループ")
+            };
+            let actions = row([
+                self.action("戻る", Msg::Back).padding(4.),
+                switch.padding(4.).grow(),
+                self.primary("保存", Msg::Save).padding(4.),
+            ])
+            .stretch()
+            .gap(6.);
+            return vec![list(s, rows), actions];
+        }
+        vec![
+            self.heading(title),
             row([
                 self.chip("カード", Msg::Options(false), !s.options),
                 self.chip("残高・期限・グループ", Msg::Options(true), s.options),
@@ -674,10 +700,12 @@ impl Theme {
                     .radius(14.),
             );
         }
+        // 大きな文字では短いボタンを内容の幅に合わせ、長い名前に残りを渡す。
+        let short = |button: V| if s.large_text { button } else { button.grow() };
         rows.push(
             row([
                 self.action("番号をコピー", Msg::Request("copy")).grow(),
-                self.action("共有", Msg::Show(Page::Share)).grow(),
+                short(self.action("共有", Msg::Show(Page::Share))),
             ])
             .gap(8.),
         );
@@ -692,14 +720,18 @@ impl Theme {
                     Msg::Archive,
                 )
                 .grow(),
-                self.action("削除", Msg::Show(Page::Delete)).grow(),
+                short(self.action("削除", Msg::Show(Page::Delete))),
             ])
             .gap(8.),
         );
         vec![
             row([
                 self.action("戻る", Msg::Back),
-                self.label("カード").size(20.).grow().bold(),
+                if s.large_text {
+                    col([]).grow()
+                } else {
+                    self.label("カード").size(20.).grow().bold()
+                },
                 self.action(if c.starstatus { "★" } else { "☆" }, Msg::ToggleStar(c.id))
                     .accessibility_label(if c.starstatus {
                         "お気に入りから外す"
@@ -1155,7 +1187,9 @@ impl Theme {
             .background(self.base);
         if s.page == Page::Home && s.large_text {
             page.padding_vertical(7.).gap(6.)
-        } else if s.page == Page::Home && s.wide && s.search_only {
+        } else if (s.page == Page::Editor && (s.wide || s.large_text))
+            || (s.page == Page::Home && s.wide && s.search_only)
+        {
             page.padding_vertical(7.)
         } else {
             page

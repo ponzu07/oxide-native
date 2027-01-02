@@ -31,6 +31,7 @@ jobs:
               npm run check:release -- "$RELEASE_TAG"
             '
       - name: Test Catima with the published packages
+        id: catima
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')
         run: |
           docker run --rm --cpus=2 -e CI=1 -v "$PWD:/work" -v "$PWD/.git:/work/.git:ro" \
@@ -38,8 +39,29 @@ jobs:
               npm ci
               npm run check
               npx expo prebuild --platform android --no-clean --no-install
-              cd android
-              ./gradlew -I /work/containers/native-jobs.gradle --max-workers 1 -PreactNativeArchitectures=x86_64 \
-                :catima-backup:lintDebug :catima-scanner:lintDebug \
-                :catima-backup:testDebugUnitTest :catima-scanner:testDebugUnitTest
             '
+      - name: Robolectricの依存ファイルを復元
+        if: steps.catima.outcome == 'success'
+        id: robolectric
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: catima-robolectric-v1-${{ hashFiles('apps/catima/android/gradle/wrapper/gradle-wrapper.properties', 'apps/catima/node_modules/expo-modules-core/android/build.gradle') }}
+          # Gradleは管理情報がないと取得済みのファイルも再度ダウンロードする。
+          path: &robolectric |
+            ${{ runner.temp }}/catima-modules/metadata-*
+            ${{ runner.temp }}/catima-modules/files-2.1/org.robolectric/nativeruntime-dist-compat
+      - name: Androidのバックアップとスキャナーを検証
+        if: steps.catima.outcome == 'success'
+        run: |
+          docker run --rm --cpus=2 -e CI=1 -v "$PWD:/work" -v "$PWD/.git:/work/.git:ro" \
+            -v "$RUNNER_TEMP/catima-modules:/root/.gradle/caches/modules-2" \
+            -w /work/apps/catima/android oxide-native-dev nice -n 10 \
+            ./gradlew -I /work/containers/native-jobs.gradle --max-workers 1 -PreactNativeArchitectures=x86_64 \
+              :catima-backup:lintDebug :catima-scanner:lintDebug \
+              :catima-backup:testDebugUnitTest :catima-scanner:testDebugUnitTest
+      - name: Robolectricの依存ファイルを保存
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.robolectric.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.robolectric.outputs.cache-primary-key }}
+          path: *robolectric

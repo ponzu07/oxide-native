@@ -62,3 +62,36 @@ test('iPhoneで保存した長いメモを開くと、最初の配置後にス�
   assert.equal(changes[0].props.onLayout, false);
   app.close();
 });
+
+test('iPhoneで会員番号から進むと、隠れたバーコード欄の下端までスクロールする', async t => {
+  const positions = [];
+  const app = await boot({largeText: true}, undefined, {}, 'ios', undefined, fabric => {
+    const scene = display('ios')({
+      ...fabric,
+      measure(node, done) {
+        const [top, height] = node.name === 'RCTScrollView' ? [69, 432]
+          : node.name === 'RCTScrollContentView' ? [69, 1100]
+          : node.props.accessibilityLabel === '会員番号' ? [280, 65] : [671, 65];
+        done(0, 0, 374, height, 14, top);
+      },
+      dispatchCommand(node, command, args) {
+        if (command === 'scrollTo') positions.push([node.name, ...args]);
+        fabric.dispatchCommand(node, command, args);
+      },
+    });
+    t.after(() => scene.close());
+    return scene.manager;
+  });
+  t.after(() => app.close());
+  t.mock.timers.enable({apis: ['setTimeout']});
+  app.tap('＋ カードを追加');
+  app.focus('会員番号');
+  app.type('会員番号', '000314159');
+  t.mock.timers.tick(100);
+  assert.deepEqual(positions, []);
+  assert.equal(app.enter('会員番号'), 'バーコードの値');
+  app.focus('会員番号', false);
+  app.focus('バーコードの値');
+  t.mock.timers.tick(100);
+  assert.deepEqual(positions, [['RCTScrollView', 0, 235, false]]);
+});

@@ -360,6 +360,46 @@ for (const platform of ['android', 'ios']) {
     assert.equal(ui.title('マイタスク').props.fontSize, 20);
   });
 
+  for (const order of ['表示中', '画面が先', '閉じる通知が先']) {
+    const visible = order === '表示中';
+    const title = visible
+      ? 'でキーボード表示中に画面の高さだけが変わっても、同じ追加ボタンを1回で操作できる'
+      : 'で追加を押してキーボードが閉じたときに1件だけ保存する(' + order + ')';
+    test(platform + title, async t => {
+      const listeners = new Map();
+      let resize;
+      const height = visible ? 880 : 864;
+      const {ui, register, launch} = registeredScreen(t, undefined, {
+        get: () => ({width: 400, height, fontScale: 1}),
+        addEventListener(_, fn) { resize = fn; return {remove() {}}; },
+      }, {
+        metrics: () => ({height: 280, screenY: height - 280}),
+        addListener(key, fn) {
+          listeners.set(key, fn);
+          return {remove: () => listeners.delete(key)};
+        },
+      }, platform);
+      const writes = [];
+      register(await import('../generated/app.mjs?keyboard-resize-' + platform + order), {
+        key: 'keyboard-resize', read: () => '[]',
+        write: json => writes.push(JSON.parse(json)), onError: assert.fail,
+      }, {images: {empty: 42}});
+      launch({rootTag: 1});
+      ui.type('図書館📚');
+      const tag = ui.editor().tag;
+      const add = ui.press('追加');
+      const hide = listeners.get(platform === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide');
+      if (order === '閉じる通知が先') hide();
+      resize({window: {width: 400, height: visible ? 864 : 880, fontScale: 1}});
+      if (order === '画面が先') hide();
+      assert.equal(ui.editor().tag, tag);
+      assert.deepEqual(writes, []);
+      add();
+      assert.deepEqual(writes, [[{title: '図書館📚', done: false}]]);
+      assert.equal(ui.field(), '');
+    });
+  }
+
   test(platform + 'で追加を押している間にキーボードの高さだけが変わっても1件だけ保存する', async t => {
     const listeners = new Map();
     const {ui, register, launch} = registeredScreen(t, undefined, {
