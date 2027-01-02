@@ -235,6 +235,7 @@ impl Theme {
         col([
             self.hint(title).bold(),
             field
+                .disable_fullscreen_input()
                 .padding(12.)
                 .background(self.soft)
                 .radius(12.)
@@ -321,7 +322,13 @@ impl Theme {
                     .color(self.accent)
                     .bold(),
                     if empty {
-                        button("最初のカードを追加", Msg::New).background(self.soft)
+                        let label = "最初のカードを追加";
+                        if s.large_text || s.wide {
+                            button("カードを追加", Msg::New).accessibility_label(label)
+                        } else {
+                            button(label, Msg::New)
+                        }
+                        .background(self.soft)
                     } else {
                         text("該当するカードはありません")
                     }
@@ -383,7 +390,7 @@ impl Theme {
         let actions = row([
             self.action("スキャン", Msg::Request("scan"))
                 .background(self.selected),
-            if s.large_text {
+            if s.large_text || s.wide {
                 self.primary("カード追加", Msg::New)
                     .accessibility_label("＋ カードを追加")
                     .padding_horizontal(6.)
@@ -414,7 +421,19 @@ impl Theme {
             content.extend(rows);
             return vec![title.size(23.), search, list(s, content).gap(6.), actions];
         }
-        let heading = row([title.grow(), sort, menu]);
+        let heading = if s.wide {
+            col([
+                title.size(20.),
+                row([sort.grow().padding(3.), menu.grow().padding(3.)])
+                    .stretch()
+                    .gap(6.),
+            ])
+            .stretch()
+            .padding_horizontal(5.)
+            .gap(2.)
+        } else {
+            row([title.grow(), sort, menu])
+        };
         let filters = row([all, star, group, archive]).stretch().gap(5.);
         let results = if search_only {
             rows.extend(pager);
@@ -428,16 +447,12 @@ impl Theme {
         if s.wide {
             let mut controls = vec![search];
             if !search_only {
-                controls.push(
-                    scroll([heading, filters, actions])
-                        .grow()
-                        .stretch()
-                        .gap(10.),
-                );
+                controls.push(scroll([heading, filters]).grow().stretch().gap(6.));
+                controls.push(actions);
             }
             return vec![
                 row([
-                    col(controls).grow().stretch().gap(10.),
+                    col(controls).grow().stretch().gap(6.),
                     col(results).grow().stretch().gap(10.),
                 ])
                 .key(1)
@@ -505,6 +520,7 @@ impl Theme {
             options.push(
                 row([
                     input(&s.new_group, "新しいグループ", Msg::GroupName)
+                        .disable_fullscreen_input()
                         .accessibility_label("新しいグループ")
                         .on_submit(Msg::CreateGroup)
                         .padding(12.)
@@ -610,13 +626,24 @@ impl Theme {
                 self.action("残高など", Msg::Options(true))
                     .accessibility_label("残高・期限・グループ")
             };
-            let actions = row([
-                self.action("戻る", Msg::Back).padding(4.),
-                switch.padding(4.).grow(),
-                self.primary("保存", Msg::Save).padding(4.),
-            ])
-            .stretch()
-            .gap(6.);
+            let back = self.action("戻る", Msg::Back).padding(4.);
+            let switch = switch.padding(4.);
+            let save = self.primary("保存", Msg::Save).padding(4.);
+            if s.wide {
+                // 横向きではキーボードの上に入力行を残し、操作は右側にまとめる。
+                let actions = if s.search_only {
+                    row([back, switch, save]).gap(4.)
+                } else {
+                    col([back, switch, save]).stretch().gap(8.)
+                };
+                return vec![
+                    row([list(s, rows), col([actions])])
+                        .grow()
+                        .stretch()
+                        .gap(8.),
+                ];
+            }
+            let actions = row([back, switch.grow(), save]).stretch().gap(6.);
             return vec![list(s, rows), actions];
         }
         vec![
@@ -1187,6 +1214,8 @@ impl Theme {
             .background(self.base);
         if s.page == Page::Home && s.large_text {
             page.padding_vertical(7.).gap(6.)
+        } else if s.page == Page::Editor && s.wide && s.search_only {
+            page.padding_vertical(3.)
         } else if (s.page == Page::Editor && (s.wide || s.large_text))
             || (s.page == Page::Home && s.wide && s.search_only)
         {

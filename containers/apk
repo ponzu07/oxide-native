@@ -45,13 +45,15 @@ cancel() {
 trap 'cancel 129' HUP
 trap 'cancel 130' INT
 trap 'cancel 143' TERM
+# 複数のコンテナが同時にSDKやGradleのキャッシュを書き換えないようにする。
 nice -n 10 podman run --rm --init --pull=never --cpus=2 --security-opt label=disable \
   -v "$dir:/source:ro" -v "$tmp:/output.apk" \
   -v "$here/native-jobs.gradle:/jobs.gradle:ro" \
   -v "oxide-native-sdk:/opt/android-sdk-linux${3:+:ro}" -v oxide-native-gradle:/root/.gradle \
   -v "oxide-cargo-${key:0:16}:/cache" -e CARGO_HOME=/cache \
   -v "oxide-npm-${key:0:16}:/root/.npm" -e CI=1 -e EXPO_OFFLINE=1 \
-  "${flags[@]}" "$image" nice -n 10 bash -euo pipefail -c '
+  "${flags[@]}" "$image" nice -n 10 \
+  flock --no-fork /root/.gradle/oxide-apk.lock bash -euo pipefail -c '
     args=()
     if [[ ${CARGO_NET_OFFLINE:-} == true ]]; then
       args+=(--offline)

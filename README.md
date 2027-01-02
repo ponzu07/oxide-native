@@ -14,8 +14,10 @@ Define views and handle input in Rust. Save a file to update a running app in **
 
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
+The new project pins both the npm package and the Rust crate to the version published under npm's `latest` tag.
+
 ```sh
-npx oxide-native@0.2.29 init my-app
+npx oxide-native@latest init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -117,10 +119,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.29
+npm install --save-exact oxide-native@0.2.30
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.29
+cargo add oxide-native@=0.2.30
 cargo add serde --features derive
 ```
 
@@ -159,6 +161,8 @@ For single-line fields, use `.keyboard_type(KeyboardType::NumberPad)` to request
 Use `.test_id("card-number")` to find a control in UI tests even when its visible text or screen reader label changes. The [form template](https://github.com/ponzu07/oxide-native/blob/main/packages/oxide-native/scripts/template/form.rs) uses stable IDs for its inputs and buttons. Choose a unique ID within each screen and keep personal data out of it.
 
 In Rust tests, [`testing::find`](https://docs.rs/oxide-native/latest/oxide_native/testing/fn.find.html) looks up a control by ID. Run `npm test` in a new form project to check that the card number keeps its leading zeros through preview and editing.
+
+Use [`next_input()`](https://docs.rs/oxide-native/latest/oxide_native/testing/struct.Element.html#method.next_input) to follow the Next key and `test_id()` to check the destination. It skips read-only fields. The form template checks the order from name to number to note.
 
 Use `find(&form, "card-preview")?.accessibility().disabled` to check whether the preview button is disabled. You can also check the [label, heading, checked and selected states](https://docs.rs/oxide-native/latest/oxide_native/testing/struct.Accessibility.html). Test spoken output with a screen reader on the device.
 

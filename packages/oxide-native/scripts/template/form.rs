@@ -203,10 +203,15 @@ fn preview_and_edit_with_the_form_controls() -> Result<(), oxide_native::testing
     let preview = find(&empty, "card-preview")?;
     assert!(preview.accessibility().disabled);
     assert!(preview.tap().is_none());
-    assert_eq!(
-        find(&empty, "card-number")?.accessibility().label,
-        Some("Card number")
-    );
+    let number = find(&empty, "card-name")?
+        .next_input()
+        .expect("名前から番号へ");
+    assert_eq!(number.test_id(), Some("card-number"));
+    assert_eq!(number.accessibility().label, Some("Card number"));
+    let note = number.next_input().expect("番号からメモへ");
+    assert_eq!(note.test_id(), Some("card-note"));
+    assert!(note.next_input().is_none());
+    assert!(matches!(note.submit(), Some(Msg::Preview)));
     for (id, value) in fields {
         let change = find(&view(&state), id)?
             .change(value)

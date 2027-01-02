@@ -19,7 +19,7 @@
 //! assert_eq!(find(&view(&count), "count").unwrap().text(), Some("1"));
 //! ```
 
-use super::{Kind, View};
+use super::{Kind, Submit, View};
 use std::fmt;
 
 /// 指定したIDから要素を1つに特定できなかった理由。
@@ -84,6 +84,57 @@ pub fn find<'a, M>(view: &'a View<M>, id: &str) -> Result<Element<'a, M>, Lookup
 impl<'a, M> Element<'a, M> {
     fn id(&self) -> u32 {
         self.index as u32 + 1
+    }
+
+    /// 要素の[テスト用ID](View::test_id)を返す。指定がなければ`None`。
+    pub fn test_id(&self) -> Option<&'a str> {
+        self.view.0[self.index].style.test_id.as_deref()
+    }
+
+    /// [次へ](View::focus_next)で移動する先の入力欄を返す。
+    /// 画面の定義順に、編集できる最初の欄を選ぶ。IDがない欄も対象になる。
+    /// 次へ進む設定がないときや、移動先がないときは`None`。
+    ///
+    /// ```
+    /// use oxide_native::{prelude::*, testing::find};
+    ///
+    /// let form = col([
+    ///     input("", "店名", |s| s).focus_next().test_id("name"),
+    ///     input("", "番号", |s| s).test_id("number"),
+    /// ]);
+    /// let name = find(&form, "name").unwrap();
+    /// assert_eq!(name.next_input().unwrap().test_id(), Some("number"));
+    /// ```
+    pub fn next_input(&self) -> Option<Self> {
+        if !matches!(
+            self.view.0[self.index].kind,
+            Kind::Input {
+                disabled: false,
+                submit: Submit::Next,
+                ..
+            }
+        ) {
+            return None;
+        }
+        let (index, _) =
+            self.view
+                .0
+                .iter()
+                .enumerate()
+                .skip(self.index + 1)
+                .find(|(_, node)| {
+                    matches!(
+                        node.kind,
+                        Kind::Input {
+                            disabled: false,
+                            ..
+                        }
+                    )
+                })?;
+        Some(Self {
+            view: self.view,
+            index,
+        })
     }
 
     /// 省略前の文章、ボタンの本文、入力欄の現在の値を返す。空欄は空文字になる。
@@ -189,6 +240,86 @@ impl<'a, M> Element<'a, M> {
 mod tests {
     use super::*;
     use crate::prelude::*;
+
+    #[test]
+    fn next_input_follows_nested_rows_and_skips_read_only_fields() {
+        let screen = col([
+            input("", "名前", |v| v).test_id("name").focus_next(),
+            row([
+                input("控え", "番号", |v| v).test_id("copy").disabled(true),
+                button("複製", String::new()).test_id("button"),
+            ]),
+            scroll([
+                identifier_input("", "番号", "例 001", |v| v)
+                    .test_id(" number ")
+                    .focus_next(),
+                text_area("", "メモ", |v| v)
+                    .on_focus_change(|active| active.to_string())
+                    .test_id("note")
+                    .focus_next(),
+            ]),
+        ])
+        .map(Some);
+        let name = find(&screen, "name").unwrap();
+        let number = name.next_input().unwrap();
+        assert_eq!(number.test_id(), Some("number"));
+        assert_eq!(
+            number.change("000314159"),
+            Some(Some("000314159".to_owned()))
+        );
+        let note = number.next_input().unwrap();
+        assert_eq!(note.test_id(), Some("note"));
+        assert_eq!(note.focus(true), Some(Some("true".to_owned())));
+        assert!(note.next_input().is_none());
+        assert!(find(&screen, "button").unwrap().next_input().is_none());
+    }
+
+    #[test]
+    fn next_input_includes_an_unnamed_field_and_needs_no_clone() {
+        struct Edit(String);
+        let screen = col([
+            search_input("", "検索", Edit)
+                .test_id("search")
+                .focus_next(),
+            text_area("", "内容", Edit).focus_next(),
+            input("", "内容", Edit).test_id("end"),
+        ]);
+        let body = find(&screen, "search").unwrap().next_input().unwrap();
+        assert_eq!(body.test_id(), None);
+        assert_eq!(body.change("本").unwrap().0, "本");
+        assert_eq!(body.next_input().unwrap().test_id(), Some("end"));
+    }
+
+    #[test]
+    fn next_input_respects_submit_order_and_disabled_sources() {
+        let screen = col([
+            input("", "無効", |s| s)
+                .focus_next()
+                .disabled(true)
+                .test_id("off"),
+            input("", "入力", |s| s).test_id("default"),
+            input("", "入力", |s| s)
+                .test_id("save")
+                .focus_next()
+                .on_submit("保存".to_owned()),
+            input("", "入力", |s| s)
+                .test_id("next")
+                .on_submit("保存".to_owned())
+                .focus_next(),
+            input("", "入力", |s| s).test_id("last").focus_next(),
+            input("", "末尾", |s| s).disabled(true),
+        ]);
+        for id in ["off", "default", "save", "last"] {
+            assert!(find(&screen, id).unwrap().next_input().is_none(), "{id}");
+        }
+        assert_eq!(
+            find(&screen, "save").unwrap().submit().as_deref(),
+            Some("保存")
+        );
+        let next = find(&screen, "next").unwrap();
+        assert_eq!(next.next_input().unwrap().test_id(), Some("last"));
+        assert!(next.submit().is_none());
+    }
 
     #[test]
     fn accessible_names_do_not_include_the_input_value() {

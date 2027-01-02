@@ -52,6 +52,12 @@ test('本体と同じ版番号の依存先や導入履歴を変えずに配布�
     assert.ok(read(path).includes('oxide-native@' + next));
     assert.ok(read(path).includes('oxide-native@=' + next));
   }
+  for (const path of ['README.md', 'README.ja.md']) {
+    assert.ok(read(path).includes('npx oxide-native@latest init my-app'));
+  }
+  for (const path of ['packages/oxide-native/README.md', 'crates/oxide-native/README.md']) {
+    assert.ok(read(path).includes('npx oxide-native@' + next + ' init'));
+  }
   assert.ok(read('README.md').endsWith(history));
   assert.equal(read(guide).split(' v' + next).length, 4);
   assert.equal(run(current).status, 0);

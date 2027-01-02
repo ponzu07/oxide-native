@@ -1480,6 +1480,10 @@ for (const platform of ['android', 'ios']) {
     test(platform + 'の' + (view === 'largeText' ? '拡大した縦画面' : '横画面') + 'でキーボードを開いたまま会員証の入力先を移す', async () => {
       const db = {[view]: true};
       const app = await boot(db, undefined, {}, platform);
+      assert.equal(app.buttonText('＋ カードを追加').children[0].props.text, 'カード追加');
+      assert.equal(app.buttonText('最初のカードを追加').children[0].props.text, 'カードを追加');
+      assert.ok(app.headings().includes('Catima'));
+      for (const name of ['並べ替え', 'メニュー']) assert.equal(app.buttonProps(name).flex, 1);
       app.tap('＋ カードを追加');
       const labels = ['店名', '会員番号', 'バーコードの値', 'メモ'];
       const fields = labels.map(label => app.field(label).handle);
@@ -1488,9 +1492,14 @@ for (const platform of ['android', 'ios']) {
         app.refresh();
         assert.equal(app.scrollAreas(), 1);
         assert.ok(app.headings().includes('カードを追加'));
+        assert.equal(app.pageProps().paddingVertical, view === 'wide' && visible ? 3 : 7);
         assert.equal(app.buttonText('残高・期限・グループ').children[0].props.text, '残高など');
         for (const action of ['戻る', '保存', '残高・期限・グループ']) app.buttonProps(action);
-        for (const [i, label] of labels.entries()) assert.equal(app.field(label).handle === fields[i], true, label);
+        for (const [i, label] of labels.entries()) {
+          const field = app.field(label);
+          assert.equal(field.handle === fields[i], true, label);
+          assert.equal(field.props.disableFullscreenUI, platform === 'android' ? true : undefined, label);
+        }
       }
       toggle(false);
       app.focus('店名');
@@ -1509,6 +1518,9 @@ for (const platform of ['android', 'ios']) {
       assert.equal(app.enter('バーコードの値'), 'メモ');
       app.type('メモ', '予約');
       app.tap('残高・期限・グループ');
+      for (const label of ['残高', '通貨コード', '有効開始日', '有効期限', '新しいグループ']) {
+        assert.equal(app.field(label).props.disableFullscreenUI, platform === 'android' ? true : undefined, label);
+      }
       app.type('残高', '42');
       app.tap('カード');
       assert.equal(app.state().draft.note, '予約');

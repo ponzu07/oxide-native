@@ -104,12 +104,16 @@ final class SmokeTests: XCTestCase {
         func tapWhenReady(_ label: String, timeout: TimeInterval = 15, checkTitle: Bool = false) {
             let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: timeout), app.debugDescription)
-            // Expo Goの起動中は、名前が現れてもタップ位置を計算できないことがある。
-            let limit = Date().addingTimeInterval(30)
+            // 最初の座標の取得と、その後の位置の安定を別々に待つ。
+            let lookupLimit = Date().addingTimeInterval(30)
+            var stabilityLimit: Date?
             var previous = CGRect.null
-            while Date() < limit {
+            while Date() < (stabilityLimit ?? lookupLimit) {
                 if app.state == .runningForeground && button.exists {
                     let frame = button.frame
+                    if stabilityLimit == nil && !frame.isEmpty {
+                        stabilityLimit = Date().addingTimeInterval(30)
+                    }
                     if !frame.isEmpty && frame == previous && app.frame.contains(frame)
                         && button.isEnabled && button.isHittable
                         && (!checkTitle || titleIsVisible(button)) {

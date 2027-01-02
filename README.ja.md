@@ -14,8 +14,10 @@ oxide-nativeでは、AndroidとiOSの画面と入力処理をRustで書けます
 
 Node.js、npm、rustupが使える環境で実行します。新しいディレクトリか空のディレクトリにカウンターを作成します。
 
+npmで公開中の最新版を使い、作成したアプリのnpmとRustの依存先を同じ版に固定します。
+
 ```sh
-npx oxide-native@0.2.29 init my-app
+npx oxide-native@latest init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -119,10 +121,10 @@ npm start -- --ios
 AndroidとiOSのどちらも[npm](https://www.npmjs.com/package/oxide-native)と[crates.io](https://crates.io/crates/oxide-native)で同じバージョンを使います。Expo SDK 58とReact Native 0.88.2を使うアプリの`package.json`があるディレクトリで実行してください。すでにRustライブラリがある場合は`cargo init`を省略します。
 
 ```sh
-npm install --save-exact oxide-native@0.2.29
+npm install --save-exact oxide-native@0.2.30
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.29
+cargo add oxide-native@=0.2.30
 cargo add serde --features derive
 ```
 
@@ -161,6 +163,8 @@ identifier_input(&s.number, "会員番号", "例 0012-AB", Msg::Number).max_leng
 UIテストでは`.test_id("card-number")`で[フォーム](packages/oxide-native/scripts/template/form.rs)の番号欄を指定できます。表示や読み上げ名が変わっても同じIDを使えます。画面内で重複しない名前を付け、個人情報は含めないでください。
 
 Rustのテストでは[`testing::find`](https://docs.rs/oxide-native/latest/oxide_native/testing/fn.find.html)で同じIDの部品を選べます。フォームのひな形で`npm test`を実行すると、確認画面から編集に戻っても会員番号の先頭の0が残るか、端末なしで確認できます。
+
+[`next_input()`](https://docs.rs/oxide-native/latest/oxide_native/testing/struct.Element.html#method.next_input)で「次へ」の移動先を取得し、`test_id()`でどの欄か確認できます。読み取り専用の欄は飛ばします。フォームのひな形では名前から番号、メモの順に進みます。
 
 `find(&form, "card-preview")?.accessibility().disabled`で、確認ボタンが無効かを調べられます。[読み上げ名、見出し、チェック、選択状態](https://docs.rs/oxide-native/latest/oxide_native/testing/struct.Accessibility.html)も確認できます。実際の読み上げは端末で確認してください。
 

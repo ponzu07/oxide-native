@@ -302,6 +302,16 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     }
   }
 
+  // Androidでは編集中の欄を外すと、元の欄に戻る前に隣の欄が選ばれることがある。
+  function waitForFocus(field) {
+    const turn = restoring = {field};
+    afterFrame(1000, () => {
+      if (restoring !== turn) return;
+      restoring = undefined;
+      reportFocus();
+    });
+  }
+
   function onEvent(target, type, event) {
     if (type === 'topTouchStart') {
       paste = undefined;
@@ -372,12 +382,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
         if (moving) {
           // 並べ替え中に一時的に入力先が外れても、同じ欄に戻れば通知しない。
           moving = undefined;
-          const turn = restoring = {field: target};
-          afterFrame(1000, () => {
-            if (restoring !== turn) return;
-            restoring = undefined;
-            reportFocus();
-          });
+          waitForFocus(target);
           if (!ios) fabric.dispatchCommand(target.node, 'focus', []);
         } else if (!restoring) {
           reportFocus();
@@ -1055,6 +1060,7 @@ function createRenderer(dispatch, fabric = globalThis.nativeFabricUIManager, pla
     const field = changes[offset] === 1 && (tree.refocus ?? tree.toFocus);
     fabric.completeRoot(rootTag, [tree.root.node]);
     if (field && (field === tree.refocus || (field !== focused && field.autoFocus)) && tree.inputs.get(field.id) === field) {
+      if (!ios && field === tree.refocus) waitForFocus(field);
       fabric.dispatchCommand(field.node, 'focus', []);
     }
     if (changes[offset] === 1) {

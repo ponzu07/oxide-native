@@ -2509,3 +2509,44 @@ for (const platform of ['ios', 'android']) {
     }
   });
 }
+
+test('Androidで数字キーの切り替え中に隣の欄を経由しても、同じ欄に戻れば移動を通知しない', t => {
+  const paint = delayedFrame(t);
+  for (const end of ['戻る', 'タップ', '移動', '離れる']) {
+    const {render, frames, fabric, commands, events} = sample('android');
+    function draw(decimal) {
+      render([1, 1, 1, 0, 0, 16, 2,
+        965 + (decimal ? 15360 : 7680), 2, 0, 0, 16, ...string(decimal ? '0' : '0314'), ...string('受付番号'),
+        965, 3, 0, 0, 16, ...string('0315'), ...string('台帳番号')]);
+      return frames.at(-1).children[0].children;
+    }
+    const [old] = draw(false);
+    fabric.emit(old.handle, 'topFocus', {});
+    fabric.emit(old.handle, 'topChange', {text: '0', eventCount: 1});
+    const [field, neighbor] = draw(true);
+    assert.notEqual(field.tag, old.tag);
+    assert.deepEqual(commands, [[field, 'focus', []]]);
+    fabric.emit(old.handle, 'topBlur', {});
+    fabric.emit(neighbor.handle, 'topFocus', {});
+    t.mock.timers.tick(1500);
+    const expected = [[2, 14, 1, 0], [2, 4, '0']];
+    assert.deepEqual(events, expected);
+    paint();
+    if (end === '戻る' || end === '離れる') fabric.emit(neighbor.handle, 'topBlur', {});
+    if (end === '戻る') {
+      fabric.emit(field.handle, 'topFocus', {});
+      fabric.emit(field.handle, 'topChange', {text: '09', eventCount: 1});
+      expected.push([2, 4, '09']);
+    } else {
+      expected.push([2, 14, 0, 0]);
+      if (end !== '離れる') expected.push([3, 14, 1, 0]);
+      if (end === 'タップ') {
+        fabric.emit(neighbor.handle, 'topTouchStart', {});
+        assert.deepEqual(events, expected);
+      }
+    }
+    t.mock.timers.tick(1000);
+    assert.deepEqual(events, expected, end);
+    assert.equal(commands.length, 1);
+  }
+});

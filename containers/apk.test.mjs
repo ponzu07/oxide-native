@@ -48,6 +48,12 @@ if (args[0] === 'run') {
   return {app, dest, run};
 }
 
+function checkCacheLock(args) {
+  assert.ok(args.includes('oxide-native-gradle:/root/.gradle'));
+  const shell = args.indexOf('bash');
+  assert.deepEqual(args.slice(shell - 3, shell), ['flock', '--no-fork', '/root/.gradle/oxide-apk.lock']);
+}
+
 linux('試用APKの出力時に元のアプリを読み取り専用で扱い、端末を接続しない', t => {
   const {app, dest, run} = fixture(t);
   const [lookup, build, args] = run(0, [], {MISSING: '1'});
@@ -56,6 +62,7 @@ linux('試用APKの出力時に元のアプリを読み取り専用で扱い、�
   assert.match(lookup.at(-1), /^localhost\/oxide-native-dev:[0-9a-f]{16}$/);
   assert.equal(build[build.indexOf('-t') + 1], lookup.at(-1));
   assert.ok(args.includes(lookup.at(-1)));
+  checkCacheLock(args);
   assert.ok(args.includes(app + ':/source:ro'));
   assert.match(args.at(-1), /-PreactNativeDevServerIp=localhost\s/);
   assert.ok(!args.some(arg => arg.startsWith('--device') || arg === '-p'));
@@ -67,6 +74,7 @@ linux('オフラインではダウンロードせず、途中で失敗したAPK�
   const {dest, run} = fixture(t);
   assert.deepEqual(run(1, ['--offline'], {MISSING: '1'}).map(call => call[0]), ['image']);
   const [, args] = run(17, ['--offline'], {INCOMPLETE: '1'});
+  checkCacheLock(args);
   assert.ok(args.includes('--network=none'));
   assert.ok(args.includes('npm_config_offline=true'));
   assert.ok(args.includes('CARGO_NET_OFFLINE=true'));
