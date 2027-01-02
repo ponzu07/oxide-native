@@ -108,7 +108,7 @@ final class SmokeTests: XCTestCase {
                 }
                 XCTAssertTrue(active.waitForExistence(timeout: 10), app.debugDescription)
                 field.typeText(text)
-                let filled = query.matching(NSPredicate(format: "label == %@ AND value == %@", name, text)).firstMatch
+                let filled = query.matching(NSPredicate(format: "label == %@ AND value == %@ AND hasKeyboardFocus == 1", name, text)).firstMatch
                 XCTAssertTrue(filled.waitForExistence(timeout: 10), app.debugDescription)
                 field.typeText("\n")
             }

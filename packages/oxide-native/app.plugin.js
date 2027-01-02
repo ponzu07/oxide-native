@@ -53,6 +53,24 @@ const withRustAndroid = (config) => withAppBuildGradle(config, (mod) => {
   return mod;
 });
 
+function quoteProjectName(project, name) {
+  const token = JSON.stringify(name);
+  const keys = /^([ \t]*(?:name|productName|PRODUCT_NAME)[ \t]*=[ \t]*)([\d.e+]+)(?=[ \t]*;)/gm;
+  const quote = (text, value) => text.replace(keys, (line, key, found) =>
+    found === value ? key + token : line);
+  const quoted = quote(project, name);
+
+  // 古い生成物では001が1になる。元の名前が残るアプリとそのグループだけを直す。
+  const previous = String(Number(name));
+  if (previous === name) return quoted;
+  const blocks = /^([ \t]*)[A-F0-9]{24} \/\* (\d+) \*\/ = \{\r?\n[ \t]+isa = (PBXNativeTarget|PBXGroup);[^{}]*^\1\};/gm;
+  return quoted.replace(blocks, (block, indent, label, kind) => {
+    if (label !== name) return block;
+    const file = kind === 'PBXNativeTarget' ? name + '.app' : name + '-Bridging-Header.h';
+    return block.includes('/* ' + file + ' */') ? quote(block, previous) : block;
+  });
+}
+
 // Expoがアイコンの設定先を探す前に、数字だけの名前を文字列として残す。
 function withIosProjectName(config) {
   return withDangerousMod(config, ['ios', async (mod) => {
@@ -60,9 +78,7 @@ function withIosProjectName(config) {
     if (!/^\d+$/.test(projectName)) return mod;
     const file = IOSConfig.Paths.getPBXProjectPath(projectRoot);
     const project = await readFile(file, 'utf8');
-    const keys = /^([ \t]*(?:name|productName|PRODUCT_NAME)[ \t]*=[ \t]*)(\d+)(?=[ \t]*;)/gm;
-    const quoted = project.replace(keys, (line, key, value) =>
-      value === projectName ? key + JSON.stringify(value) : line);
+    const quoted = quoteProjectName(project, projectName);
     if (quoted !== project) await writeFile(file, quoted);
     return mod;
   }]);
