@@ -47,8 +47,9 @@ function start(rootTag, previous) {
     displaySettings() {
       const {width, height, fontScale = 1} = Dimensions.get('window');
       const wide = width >= 500 && width > height;
-      const search_only = wide && keyboardHeight > 0 && height - keyboardHeight < 240 * fontScale;
-      return {dark: Appearance.getColorScheme() === 'dark', wide, search_only};
+      const large_text = !wide && width < 230 * fontScale;
+      const search_only = keyboardHeight > 0 && (large_text || (wide && height - keyboardHeight < 240 * fontScale));
+      return {dark: Appearance.getColorScheme() === 'dark', wide, large_text, search_only};
     },
     // 大きなバックアップでも先に処理中の画面を表示する。
     defer: fn => requestAnimationFrame(() => setTimeout(fn, 0)),

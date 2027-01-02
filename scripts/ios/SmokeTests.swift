@@ -387,7 +387,27 @@ final class SmokeTests: XCTestCase {
             }
             find("タスクはまだありません")
         case "catima":
-            func tapWhenReady(_ label: String, timeout: TimeInterval = 15) {
+            // 起動直後のタップは、追加ボタンが画面に描かれるまで待つ。
+            func titleIsVisible(_ button: XCUIElement) -> Bool {
+                guard let image = button.screenshot().image.cgImage else { return false }
+                var pixels = [UInt8](repeating: 0, count: 192 * 48)
+                let sampled = pixels.withUnsafeMutableBytes { buffer in
+                    guard let context = CGContext(data: buffer.baseAddress, width: 192, height: 48,
+                                                  bitsPerComponent: 8, bytesPerRow: 192,
+                                                  space: CGColorSpaceCreateDeviceGray(),
+                                                  bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+                    // 角の丸みと周囲の色を拾わないよう左右の1/8ずつを除く。
+                    context.draw(image, in: CGRect(x: -32, y: 0, width: 256, height: 48))
+                    return true
+                }
+                guard sampled else { return false }
+                // ライトとダークの両方で背景と文字を確認する。
+                let dark = pixels.filter { $0 < 96 }.count
+                let light = pixels.filter { $0 > 160 }.count
+                print("カード追加ボタンの描画 dark=\(dark) light=\(light)")
+                return dark >= 24 && light >= 24
+            }
+            func tapWhenReady(_ label: String, timeout: TimeInterval = 15, checkTitle: Bool = false) {
                 let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
                 XCTAssertTrue(button.waitForExistence(timeout: timeout), app.debugDescription)
                 // Expo Goの起動中は、名前が現れてもタップ位置を計算できないことがある。
@@ -397,7 +417,8 @@ final class SmokeTests: XCTestCase {
                     if app.state == .runningForeground && button.exists {
                         let frame = button.frame
                         if !frame.isEmpty && frame == previous && app.frame.contains(frame)
-                            && button.isEnabled && button.isHittable {
+                            && button.isEnabled && button.isHittable
+                            && (!checkTitle || titleIsVisible(button)) {
                             button.tap()
                             return
                         }
@@ -412,7 +433,7 @@ final class SmokeTests: XCTestCase {
             find("最初のカードを追加", timeout: 120)
             find("＋ カードを追加")
             // 一覧内と画面下部の両方の入口を試す。
-            tapWhenReady(expoGo ? "最初のカードを追加" : "＋ カードを追加")
+            tapWhenReady(expoGo ? "最初のカードを追加" : "＋ カードを追加", checkTitle: true)
             find("カードを追加")
             if !expoGo { find("PDFから読取") }
             let fields = [

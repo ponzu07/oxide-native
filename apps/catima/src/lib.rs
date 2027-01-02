@@ -105,6 +105,7 @@ struct State {
     scan_origin: Page,
     dark: bool,
     wide: bool,
+    large_text: bool,
     search_only: bool,
     today: String,
     now: i64,
