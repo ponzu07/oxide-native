@@ -1,14 +1,11 @@
-# v0.2.27の確認項目
+# v0.2.28の確認項目
 
-[v0.2.26の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.26)
+[v0.2.27の変更と配布物](https://github.com/ponzu07/oxide-native/releases/tag/v0.2.27)
 
-## ボタンの表示
+## キーボードの表示と操作
 
-- [x] [ボタンの余白の指定と解除](crates/oxide-native/src/tests.rs)
-
-## Catimaの一覧
-
-- [x] [大きな文字でのカードの表示と検索](apps/catima/test/app.test.js)
+- [x] [キーボードの高さが変わる間の追加と保存](examples/todo/test/converted.test.js)
+- [x] [ボタンを押してから表示が変わった場合の取り消し](crates/oxide-native/src/tests.rs)
 
 ## 継続して確認する項目
 
