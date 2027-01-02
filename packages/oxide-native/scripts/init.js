@@ -1,8 +1,9 @@
 'use strict';
 
 const {createHash} = require('node:crypto');
-const {lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync} = require('node:fs');
+const {lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync} = require('node:fs');
 const {basename, join, resolve} = require('node:path');
+const {crc32} = require('node:zlib');
 const {version} = require('../package.json');
 
 const json = data => JSON.stringify(data, null, 2) + '\n';
@@ -17,7 +18,37 @@ const reserved = new Set(`
   typeof val var void volatile when while
 `.trim().split(/\s+/));
 
-exports.init = function init(destination, example = 'counter', appId, displayName) {
+function readIcon(file) {
+  let png;
+  try {
+    if (statSync(file).isFile()) png = readFileSync(file);
+  } catch {
+    // 作成先にファイルを置く前に入力を確認する。
+  }
+  if (!png) throw new Error('Use --icon with a readable file.');
+  const invalid = new Error('Use --icon with a square PNG image.');
+  if (png.length < 33 || !png.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) ||
+      png.readUInt32BE(8) !== 13 || png.toString('latin1', 12, 16) !== 'IHDR' ||
+      png.readUInt32BE(16) === 0 || png.readUInt32BE(16) !== png.readUInt32BE(20)) throw invalid;
+
+  // 変換はExpoに任せ、コピー前に途中で切れたファイルや破損したチャンクを検出する。
+  let data = false;
+  for (let offset = 8; offset + 12 <= png.length;) {
+    const length = png.readUInt32BE(offset);
+    const end = offset + length + 8;
+    if (end + 4 > png.length || crc32(png.subarray(offset + 4, end)) !== png.readUInt32BE(end)) throw invalid;
+    const type = png.toString('latin1', offset + 4, offset + 8);
+    if (type === 'IDAT' && length) data = true;
+    if (type === 'IEND') {
+      if (data && length === 0 && end + 4 === png.length) return png;
+      throw invalid;
+    }
+    offset = end + 4;
+  }
+  throw invalid;
+}
+
+exports.init = function init(destination, example = 'counter', appId, displayName, iconPath) {
   if (!['counter', 'form', 'notes', 'todo'].includes(example)) {
     throw new Error('Choose --template counter, --template form, --template notes or --template todo.');
   }
@@ -42,6 +73,7 @@ exports.init = function init(destination, example = 'counter', appId, displayNam
     : words;
   const identifier = appId ?? 'com.example.app' + suffix;
   const storage = example === 'notes' || example === 'todo';
+  const icon = iconPath === undefined ? undefined : readIcon(iconPath);
   const files = {
     'package.json': json({
       name: slug,
@@ -66,6 +98,7 @@ exports.init = function init(destination, example = 'counter', appId, displayNam
     'app.json': json({
       expo: {
         name: displayName?.normalize('NFC') ?? name, slug, version: '0.1.0',
+        ...(icon && {icon: './assets/icon.png'}),
         ios: {bundleIdentifier: identifier},
         android: {package: identifier},
         plugins: ['oxide-native'],
@@ -102,6 +135,10 @@ strip = "debuginfo"
 
   if (!existing) mkdirSync(dir, {recursive: true});
   mkdirSync(join(dir, 'src'));
+  if (icon) {
+    mkdirSync(join(dir, 'assets'));
+    files['assets/icon.png'] = icon;
+  }
   for (const [path, data] of Object.entries(files)) {
     writeFileSync(join(dir, path), data, {flag: 'wx'});
   }

@@ -44,6 +44,9 @@ case "$1" in
 esac
 bundle_id=$(node -p 'require("./app.json").expo.ios.bundleIdentifier')
 npx expo prebuild --platform ios --no-clean --no-install
+if [[ $1 == notes ]]; then
+  scheme=$(node -p 'require("expo/config-plugins").IOSConfig.XcodeUtils.getProjectName(process.cwd())')
+fi
 (cd ios && pod install)
 
 # Expoのモジュール検出だけが時間切れになった場合に限り、同じビルドを1回だけやり直す。

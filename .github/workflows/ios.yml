@@ -40,6 +40,7 @@ jobs:
       CARGO_BUILD_JOBS: 2
       EXPO_NO_TELEMETRY: 1
       COCOAPODS_DISABLE_STATS: true
+      NOTES_NAME: 読書 / 第001章 📚
       OXIDE_IOS_SCREENSHOTS: '0'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -73,8 +74,12 @@ jobs:
                   cd apps/catima
                 else
                   dir=target/OxideForm
-                  if [[ $example == notes ]]; then dir=target/OxideNotes; fi
-                  node "$RUNNER_TEMP/package/scripts/cli.js" init "$dir" --template "$example"
+                  options=(--template "$example")
+                  if [[ $example == notes ]]; then
+                    dir=target/OxideNotes
+                    options+=(--name "$NOTES_NAME" --icon apps/catima/assets/icon.png)
+                  fi
+                  node "$RUNNER_TEMP/package/scripts/cli.js" init "$dir" "${options[@]}"
                   cd "$dir"
                 fi
                 nice -n 10 cargo add --path "$candidate"
@@ -109,7 +114,16 @@ jobs:
         timeout-minutes: ${{ inputs.intel && matrix.example == 'counter' && 75 || 30 }}
         env:
           OXIDE_IOS_SCREENSHOTS: ${{ github.event_name == 'pull_request' && 'export' || '0' }}
-        run: nice -n 10 bash scripts/test-ios.sh ${{ matrix.second }} release
+        run: |
+          nice -n 10 bash scripts/test-ios.sh ${{ matrix.second }} release
+          if [[ "${{ matrix.second }}" == notes ]]; then
+            app=target/ios/notes/Build/Products/Release-iphonesimulator/001.app
+            cmp apps/catima/assets/icon.png target/OxideNotes/assets/icon.png
+            test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "$NOTES_NAME"
+            test "$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist")" = AppIcon
+            test -s "$app/Assets.car"
+            echo "Verified iOS app icon and display name: $NOTES_NAME"
+          fi
       - name: Save iPhone screenshots
         if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.dependencies.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
