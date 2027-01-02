@@ -145,3 +145,13 @@ linuxTest('識別子が長すぎる場合は出力先を作らず、Podmanを起
   const [, init] = run(['init', app, '--app-id', id]);
   assert.deepEqual(init.slice(-2), ['--app-id', id]);
 });
+
+linuxTest('表示名を1つの引数で渡し、不正な場合はコンテナを起動しない', t => {
+  const {run, app} = fixture(t);
+  const options = ['--template', 'notes', '--name', '図書館 / メモ📚', '--app-id', 'jp.example.library'];
+  const [, init] = run(['init', app, ...options]);
+  assert.deepEqual(init.slice(-options.length - 1), ['init', ...options]);
+  for (const args of [[], [''], ['  '], ['A\nB'], ['a', '--name', 'b'], ['--template', 'form']]) {
+    assert.deepEqual(run(['init', app, '--name', ...args], 2), []);
+  }
+});

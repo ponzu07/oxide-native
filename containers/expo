@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
   cat <<'HELP'
 Usage
-  containers/expo init <directory> [--template counter|form|notes|todo] [--app-id <id>]
+  containers/expo init <directory> [--template counter|form|notes|todo] [--app-id <id>] [--name <display-name>]
   containers/expo install <directory>
   containers/expo doctor <directory>
   containers/expo test <directory>
@@ -16,13 +16,16 @@ fail() { echo "$*" >&2; exit 1; }
 invalid() { usage >&2; exit 2; }
 
 check_init_options() {
-  local template= app_id=
+  local template= app_id= name=
   while (( $# )); do
     (( $# >= 2 )) || invalid
     case $1 in
       --template)
         [[ -z $template && ( $2 == counter || $2 == form || $2 == notes || $2 == todo ) ]] || invalid
         template=$2 ;;
+      --name)
+        [[ -z $name && $2 != -* && $2 == *[![:space:]]* && $2 != *[[:cntrl:]]* ]] || invalid
+        name=$2 ;;
       --app-id)
         (( ${#2} <= 223 )) || fail 'Use --app-id with at most 223 characters.'
         [[ -z $app_id && $2 =~ ^[a-zA-Z][a-zA-Z0-9]*(\.[a-zA-Z][a-zA-Z0-9]*)+$ ]] || invalid

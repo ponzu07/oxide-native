@@ -204,3 +204,37 @@ test('Androidの識別子は223文字まで作成し、上限を超えた場合�
   assert.match(invalid.stderr, /--app-id.*223/);
   assert.deepEqual(readdirSync(root), ['notes']);
 });
+
+test('表示名を指定してもアプリID、保存先、ビルド用の名前はディレクトリから決まる', t => {
+  const {run, read} = sandbox(t);
+  const name = '図書館 / お気に入り📚';
+  for (const [folder, options] of [['work', []], ['personal', ['--name', name]]]) {
+    const result = run(folder + '/reader', '--template', 'notes', ...options);
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const before = JSON.parse(read('work/reader/app.json'));
+  assert.equal(before.expo.name, 'reader');
+  before.expo.name = name;
+  assert.deepEqual(JSON.parse(read('personal/reader/app.json')), before);
+  for (const f of ['Cargo.toml', 'package.json', 'index.js', 'src/lib.rs']) {
+    assert.equal(read('personal/reader/' + f), read('work/reader/' + f));
+  }
+  const todo = run('tasks', '--name', name, '--app-id', 'jp.example.tasks', '--template', 'todo');
+  assert.equal(todo.status, 0, todo.stderr);
+  const {expo} = JSON.parse(read('tasks/app.json'));
+  assert.equal(expo.name, name);
+  assert.equal(expo.android.package, 'jp.example.tasks');
+  assert.equal(expo.ios.bundleIdentifier, 'jp.example.tasks');
+  assert.match(read('tasks/index.js'), /jp\.example\.tasks\./);
+});
+
+test('空の表示名、複数行、重複した指定は作成前に知らせる', t => {
+  const {root, run} = sandbox(t);
+  for (const args of [[], [''], ['   '], ['\u3000'], ['a\nb'], ['a\rb'], ['A\tB'], ['a', '--name', 'b']]) {
+    const result = run('invalid', '--name', ...args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--name/);
+    assert.deepEqual(readdirSync(root), []);
+  }
+  assert.match(run('--help').stdout, /--name/);
+});

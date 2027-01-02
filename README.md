@@ -15,7 +15,7 @@ Define views and handle input in Rust. Save a file to update a running app in **
 With Node.js, npm and rustup installed, create a counter in a new or empty directory.
 
 ```sh
-npx oxide-native@0.2.23 init my-app
+npx oxide-native@0.2.24 init my-app
 cd my-app
 npm install
 rustup target add wasm32-unknown-unknown
@@ -24,7 +24,9 @@ npm start
 
 Open the QR code in Expo Go. Tap +, edit the font size in `src/lib.rs` and save. The count stays the same.
 
-Append `--app-id org.example.notes` to the first command to set the same ID for Android and iOS. Use distinct IDs to install two apps with the same name on one device. If you omit the flag, change both example identifiers in `app.json` before distribution.
+Append `--name "Reading List 📚"` to the first command to choose the name shown on the device. The directory, app ID and storage key stay the same.
+
+Use `--app-id org.example.notes` to set the same ID for Android and iOS. Use distinct IDs to install two apps with the same name on one device. If you omit the flag, change both example identifiers in `app.json` before distribution.
 
 Run `npm test` in the new directory to check the Rust logic in `src/lib.rs` without a device or simulator.
 
@@ -48,7 +50,7 @@ containers/expo init ../my-app
 containers/expo start ../my-app 192.168.1.20
 ```
 
-The first command also accepts the templates above and `--app-id`. Connect your phone and computer to the same trusted network and replace `192.168.1.20` with your computer's IPv4 address. Scan the QR code in Expo Go and edit `../my-app/src/lib.rs`. Press Ctrl+C to stop. Use the second command to start again.
+The first command also accepts the templates above, `--name` and `--app-id`. Connect your phone and computer to the same trusted network and replace `192.168.1.20` with your computer's IPv4 address. Scan the QR code in Expo Go and edit `../my-app/src/lib.rs`. Press Ctrl+C to stop. Use the second command to start again.
 
 If port 8081 is busy, append `--port 8082` to the start command.
 
@@ -113,10 +115,10 @@ Stop Metro with Ctrl+C before switching apps. Run `npm run todo -- --ios` for To
 Use the same version from [npm](https://www.npmjs.com/package/oxide-native) and [crates.io](https://crates.io/crates/oxide-native) for Android and iOS. For an Expo SDK 58 app with React Native 0.88.2, run these commands beside `package.json`. Skip `cargo init` if the app already has a Rust library.
 
 ```sh
-npm install --save-exact oxide-native@0.2.23
+npm install --save-exact oxide-native@0.2.24
 rustup target add wasm32-unknown-unknown
 cargo init --lib --edition 2024
-cargo add oxide-native@=0.2.23
+cargo add oxide-native@=0.2.24
 cargo add serde --features derive
 ```
 
@@ -433,7 +435,7 @@ Use `.checked(task.done)` to expose a checkbox and its state, or `.selected(acti
 
 ## Catima Oxide
 
-The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.21 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
+The [unofficial Catima port](apps/catima/README.en.md) is a loyalty card wallet built with the published 0.2.22 packages. Rust handles [card management](apps/catima/src/wallet.rs) and [layout](apps/catima/src/ui.rs). JavaScript and native modules handle the camera and SQLite.
 
 <a href="apps/catima/docs/demo.mp4?raw=true">
   <img src="apps/catima/docs/dark.png" width="175" alt="Cards in dark mode">
