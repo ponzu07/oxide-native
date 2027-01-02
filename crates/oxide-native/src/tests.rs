@@ -2149,6 +2149,57 @@ fn button_spacing_can_be_overridden_or_removed() {
 }
 
 #[test]
+fn keyboard_height_changes_keep_the_pressed_action_when_the_screen_is_unchanged() {
+    let mut app = crate::responsive_runtime::<Vec<i32>, _, (), _>(
+        |saved, height| saved.push(height),
+        |_, window| button("保存", window.keyboard_height as i32),
+        None,
+    );
+    app.event(0, 13, 280., 0.);
+    app.start();
+    app.event(1, 0, 20., 20.);
+    for height in [302., 320., 0.] {
+        assert_eq!(app.event(0, 13, height, 0.), 0);
+    }
+    app.event(1, 2, 20., 20.);
+    app.event(1, 2, 20., 20.);
+    app.event(1, 0, 20., 20.);
+    app.event(1, 2, 20., 20.);
+    app.save();
+    assert_eq!(app.state(), b"[280,0]");
+}
+
+#[test]
+fn a_changed_button_or_cancelled_touch_is_not_activated_after_a_keyboard_change() {
+    let mut app = crate::responsive_runtime::<u32, _, (), _>(
+        |s, ()| *s += 1,
+        |_, window| {
+            button(
+                if window.keyboard_height > 0. {
+                    "保存"
+                } else {
+                    "削除"
+                },
+                (),
+            )
+        },
+        None,
+    );
+    app.start();
+    app.event(1, 0, 20., 20.);
+    assert!(app.event(0, 13, 320., 0.) > 0);
+    app.event(1, 2, 20., 20.);
+    for (phase, height) in [(3, 270.), (1, 240.)] {
+        app.event(1, 0, 20., 20.);
+        assert_eq!(app.event(0, 13, height, 0.), 0);
+        app.event(1, phase, 40., 20.);
+        app.event(1, 2, 20., 20.);
+    }
+    app.save();
+    assert_eq!(app.state(), b"0");
+}
+
+#[test]
 fn ignored_taps_leave_drafts_out_of_storage() {
     let mut app = runtime(
         |state: &mut String, msg: Option<String>| {

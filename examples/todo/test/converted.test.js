@@ -360,6 +360,35 @@ for (const platform of ['android', 'ios']) {
     assert.equal(ui.title('マイタスク').props.fontSize, 20);
   });
 
+  test(platform + 'で追加を押している間にキーボードの高さだけが変わっても1件だけ保存する', async t => {
+    const listeners = new Map();
+    const {ui, register, launch} = registeredScreen(t, undefined, {
+      get: () => ({width: 400, height: 880, fontScale: 1}),
+      addEventListener() { return {remove() {}}; },
+    }, {
+      metrics: () => ({height: 280, screenY: 600}),
+      addListener(key, fn) {
+        listeners.set(key, fn);
+        return {remove: () => listeners.delete(key)};
+      },
+    }, platform);
+    const writes = [];
+    register(await import('../generated/app.mjs?press-height-' + platform), {
+      key: 'press-height', read: () => '[]',
+      write: json => writes.push(JSON.parse(json)), onError: assert.fail,
+    }, {images: {empty: 42}});
+    launch({rootTag: 1});
+    ui.type('図書館');
+    const add = ui.press('追加');
+    const changed = platform === 'ios' ? 'keyboardDidChangeFrame' : 'keyboardDidShow';
+    listeners.get(changed)({endCoordinates: {height: 310, screenY: 570}});
+    assert.deepEqual(writes, []);
+    add();
+    assert.deepEqual(writes, [[{title: '図書館', done: false}]]);
+    assert.ok(ui.title('図書館'));
+    assert.equal(ui.field(), '');
+  });
+
   test(platform + 'のキーボードと横画面に合わせて入力欄を保ち、タスクの表示領域を確保する', async t => {
     let resize;
     const listeners = new Map();
