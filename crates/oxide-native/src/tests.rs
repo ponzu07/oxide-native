@@ -2200,6 +2200,133 @@ fn a_changed_button_or_cancelled_touch_is_not_activated_after_a_keyboard_change(
 }
 
 #[test]
+fn keyboard_closing_and_window_height_keep_the_touch_in_either_order() {
+    for hide_first in [false, true] {
+        let mut app = crate::responsive_runtime::<Vec<i32>, _, (), _>(
+            |seen, height| seen.push(height),
+            |_, window| button("保存", window.height as i32),
+            None,
+        );
+        app.event(1000, 10, 400., 864.);
+        app.event(0, 13, 280., 0.);
+        app.start();
+        app.event(1, 0, 20., 20.);
+        if hide_first {
+            assert_eq!(app.event(0, 13, 0., 0.), 0);
+        }
+        assert_eq!(app.event(1000, 10, 400., 880.), 0);
+        if !hide_first {
+            assert_eq!(app.event(0, 13, 0., 0.), 0);
+        }
+        app.event(1, 2, 20., 20.);
+        app.event(1, 2, 20., 20.);
+        app.event(1, 0, 20., 20.);
+        app.event(1000, 10, 400., 896.);
+        app.event(1, 2, 20., 20.);
+        app.event(1, 0, 20., 20.);
+        app.event(1, 2, 20., 20.);
+        app.save();
+        assert_eq!(app.state(), b"[864,896]", "hide_first={hide_first}");
+    }
+}
+
+#[test]
+fn keyboard_window_resize_preserves_an_unchanged_action() {
+    let mut app = crate::responsive_runtime::<Vec<i32>, _, (), _>(
+        |seen, height| seen.push(height),
+        |_, window| button("保存", window.height as i32),
+        None,
+    );
+    app.event(1000, 10, 400., 880.);
+    app.event(0, 13, 280., 0.);
+    app.start();
+    app.event(1, 0, 20., 20.);
+    assert_eq!(app.event(1000, 10, 400., 864.), 0);
+    assert_eq!(app.event(0, 13, 310., 0.), 0);
+    app.event(1, 2, 20., 20.);
+    app.event(1, 0, 20., 20.);
+    app.event(1, 2, 20., 20.);
+    app.save();
+    assert_eq!(app.state(), b"[880,864]");
+}
+
+#[test]
+fn resizing_after_keyboard_close_still_cancels_other_changes() {
+    for (scale, width, height) in [
+        (1000, 400., 850.),
+        (1000, 430., 880.),
+        (1200, 400., 880.),
+        (1000, 400., 960.),
+        (1000, 400., 320.),
+    ] {
+        let mut app = crate::responsive_runtime::<u32, _, (), _>(
+            |seen, ()| *seen += 1,
+            |_, window| {
+                let title = if window.height > 920. {
+                    "削除"
+                } else {
+                    "保存"
+                };
+                button(title, ())
+            },
+            None,
+        );
+        app.event(1000, 10, 400., 864.);
+        app.event(0, 13, 280., 0.);
+        app.start();
+        app.event(1, 0, 20., 20.);
+        app.event(0, 13, 0., 0.);
+        app.event(1000, 10, 400., 872.);
+        app.event(scale, 10, width, height);
+        app.event(1, 2, 20., 20.);
+        app.save();
+        assert_eq!(app.state(), b"0");
+    }
+}
+
+#[test]
+fn keyboard_window_resize_cancels_changed_and_interrupted_actions() {
+    let mut app = crate::responsive_runtime::<u32, _, (), _>(
+        |saved, ()| *saved += 1,
+        |_, window| {
+            button(
+                if window.height < 500. {
+                    "削除"
+                } else {
+                    "保存"
+                },
+                (),
+            )
+        },
+        None,
+    );
+    app.event(1000, 10, 400., 880.);
+    app.start();
+    app.event(1, 0, 20., 20.);
+    app.event(1000, 10, 400., 864.);
+    app.event(1, 2, 20., 20.);
+    app.event(0, 13, 280., 0.);
+    for (scale, width, height) in [
+        (1000, 432., 864.),
+        (1300, 432., 851.),
+        (1300, 432., 481.),
+        (1300, 432., 388.),
+    ] {
+        app.event(1, 0, 20., 20.);
+        app.event(scale, 10, width, height);
+        app.event(1, 2, 20., 20.);
+    }
+    for (phase, height) in [(3, 383.), (1, 366.)] {
+        app.event(1, 0, 20., 20.);
+        app.event(1300, 10, 432., height);
+        app.event(1, phase, 40., 20.);
+        app.event(1, 2, 20., 20.);
+    }
+    app.save();
+    assert_eq!(app.state(), b"0");
+}
+
+#[test]
 fn ignored_taps_leave_drafts_out_of_storage() {
     let mut app = runtime(
         |state: &mut String, msg: Option<String>| {

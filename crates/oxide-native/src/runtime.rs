@@ -129,6 +129,7 @@ impl Update {
 
 struct Press<M> {
     action: Option<M>,
+    keyboard_closed: bool,
     id: u32,
     x: f64,
     y: f64,
@@ -425,8 +426,19 @@ where
             if self.window == next {
                 return 0;
             }
-            // 変換候補の高さだけが変わり、画面が変わらなければ押し始めた操作を保つ。
-            if phase == KEYBOARD && self.press.is_some() {
+            // 閉じる通知の後に表示領域が広がる場合も、押している間だけ操作を保つ。
+            let expanding_after_hide = next.height > self.window.height
+                && self.press.as_ref().is_some_and(|p| p.keyboard_closed);
+            let height_only = phase == KEYBOARD
+                || (phase == WINDOW
+                    && (self.window.keyboard_height > 0. || expanding_after_hide)
+                    && next.width == self.window.width
+                    && next.font_scale == self.window.font_scale
+                    && (next.width > next.height) == (self.window.width > self.window.height));
+            if height_only && let Some(press) = &mut self.press {
+                if phase == KEYBOARD {
+                    press.keyboard_closed = next.keyboard_height == 0.;
+                }
                 self.remember_press(self.draft_actions().as_ref());
             }
             self.window = next;
@@ -435,7 +447,7 @@ where
                 return 0;
             }
             let changes = self.render(Cause::Other);
-            if phase != KEYBOARD || changes > 0 {
+            if !height_only || changes > 0 {
                 self.press = None;
             }
             return changes;
@@ -504,6 +516,7 @@ where
                 x,
                 y,
                 action: None,
+                keyboard_closed: false,
             });
         } else if let Some(start) = press.filter(|p| p.contains(id, x, y)) {
             match phase {
