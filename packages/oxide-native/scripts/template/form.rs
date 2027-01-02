@@ -199,7 +199,14 @@ fn preview_and_edit_with_the_form_controls() -> Result<(), oxide_native::testing
         ("card-number", "000314159"),
         ("card-note", "Books"),
     ];
-    assert!(find(&view(&state), "card-preview")?.tap().is_none());
+    let empty = view(&state);
+    let preview = find(&empty, "card-preview")?;
+    assert!(preview.accessibility().disabled);
+    assert!(preview.tap().is_none());
+    assert_eq!(
+        find(&empty, "card-number")?.accessibility().label,
+        Some("Card number")
+    );
     for (id, value) in fields {
         let change = find(&view(&state), id)?
             .change(value)
@@ -207,9 +214,9 @@ fn preview_and_edit_with_the_form_controls() -> Result<(), oxide_native::testing
         update(&mut state, change);
         assert_eq!(find(&view(&state), id)?.text(), Some(value), "{id}");
     }
-    let preview = find(&view(&state), "card-preview")?
-        .tap()
-        .expect("確認へ進む");
+    let form = view(&state);
+    assert!(!find(&form, "card-preview")?.accessibility().disabled);
+    let preview = find(&form, "card-preview")?.tap().expect("確認へ進む");
     update(&mut state, preview);
     let card = view(&state);
     assert_eq!(find(&card, "saved-number")?.text(), Some("000314159"));

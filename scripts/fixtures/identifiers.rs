@@ -26,6 +26,7 @@ fn view(state: &State) -> View<Msg> {
             .on_submit(state[2].trim().to_owned())
             .map(|s| (2, s)),
         button("商品コードを消去", (2, String::new())).disabled(state[2].is_empty()),
+        identifier_input("000012", "　 ", "控え番号", |s| (0, s)).disabled(true),
     ])
 }
 
