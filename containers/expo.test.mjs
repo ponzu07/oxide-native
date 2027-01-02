@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -154,4 +154,23 @@ linuxTest('表示名を1つの引数で渡し、不正な場合はコンテナ�
   for (const args of [[], [''], ['  '], ['A\nB'], ['a', '--name', 'b'], ['--template', 'form']]) {
     assert.deepEqual(run(['init', app, '--name', ...args], 2), []);
   }
+});
+
+linuxTest('指定したアイコンだけを読み取り専用で渡し、ほかの引数を保つ', t => {
+  const {run, app, path} = fixture(t);
+  const file = '本の 表紙 📚.png';
+  const icon = join(path, '..', file);
+  writeFileSync(icon, 'image');
+  for (const args of [[], [''], [file, '--icon', file], ['--template', 'todo']]) {
+    assert.deepEqual(run(['init', app, '--icon', ...args], 2), []);
+  }
+  for (const source of ['missing', '.']) assert.deepEqual(run(['init', app, '--icon', source], 1), []);
+  const alias = join(path, '..', 'link');
+  for (const special of [icon + '\n', icon + ':ro']) writeFileSync(special, 'other');
+  symlinkSync(icon + '\n', alias);
+  assert.deepEqual(run(['init', app, '--icon', alias], 2), []);
+  assert.deepEqual(run(['init', app, '--icon', file + ':ro'], 2), []);
+  const [, init] = run(['init', app, '--name', '読書', '--icon', file, '--template', 'todo']);
+  assert.ok(init.includes(icon + ':/opt/oxide-icon.png:ro'));
+  assert.deepEqual(init.slice(-7), ['init', '--name', '読書', '--icon', '/opt/oxide-icon.png', '--template', 'todo']);
 });

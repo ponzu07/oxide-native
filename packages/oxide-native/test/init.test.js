@@ -238,3 +238,47 @@ test('空の表示名、複数行、重複した指定は作成前に知らせ�
   }
   assert.match(run('--help').stdout, /--name/);
 });
+
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+test('アイコンをアプリ内にコピーし、元画像を移動しても同じファイルを参照する', t => {
+  const {root, run, read} = sandbox(t);
+  const file = '本の 表紙📚.png';
+  writeFileSync(join(root, file), pixel);
+  const result = run('本棚', '--name', '読書', '--icon', file, '--template', 'notes', '--app-id', 'jp.example.books');
+  assert.equal(result.status, 0, result.stderr);
+  const {expo} = JSON.parse(read('本棚/app.json'));
+  assert.equal(expo.name, '読書');
+  assert.equal(expo.android.package, 'jp.example.books');
+  assert.equal(expo.ios.bundleIdentifier, 'jp.example.books');
+  assert.match(read('本棚/index.js'), /jp\.example\.books/);
+  assert.equal(expo.icon, './assets/icon.png');
+  assert.deepEqual(readFileSync(join(root, file)), pixel);
+  rmSync(join(root, file));
+  assert.deepEqual(readFileSync(join(root, '本棚', expo.icon)), pixel);
+  assert.match(run('--help').stdout, /--icon/);
+});
+
+test('読めない画像や正方形でないPNG、アイコンの重複指定では何も作成しない', t => {
+  const {root, run} = sandbox(t);
+  const broken = Buffer.from(pixel);
+  broken[44] ^= 1;
+  const rectangle = Buffer.from(pixel);
+  rectangle.writeUInt32BE(2, 20);
+  rectangle.writeUInt32BE(require('node:zlib').crc32(rectangle.subarray(12, 29)), 29);
+  const file = join(root, 'test.png');
+  for (const data of [Buffer.from('wrong'), rectangle, pixel.subarray(0, -1), broken]) {
+    writeFileSync(file, data);
+    const result = run('app', '--icon', file);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--icon/);
+    assert.deepEqual(readdirSync(root), ['test.png']);
+  }
+  writeFileSync(file, pixel);
+  for (const args of [[], [''], ['missing'], ['.'], [file, '--icon', file]]) {
+    const result = run('app', '--icon', ...args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--icon/);
+    assert.deepEqual(readdirSync(root), ['test.png']);
+  }
+});

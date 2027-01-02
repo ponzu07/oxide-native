@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
   cat <<'HELP'
 Usage
-  containers/expo init <directory> [--template counter|form|notes|todo] [--app-id <id>] [--name <display-name>]
+  containers/expo init <directory> [--template counter|form|notes|todo] [--app-id <id>] [--name <display-name>] [--icon <file.png>]
   containers/expo install <directory>
   containers/expo doctor <directory>
   containers/expo test <directory>
@@ -16,9 +16,10 @@ fail() { echo "$*" >&2; exit 1; }
 invalid() { usage >&2; exit 2; }
 
 check_init_options() {
-  local template= app_id= name=
+  local template= app_id= name= icon= value
   while (( $# )); do
     (( $# >= 2 )) || invalid
+    value=$2
     case $1 in
       --template)
         [[ -z $template && ( $2 == counter || $2 == form || $2 == notes || $2 == todo ) ]] || invalid
@@ -26,12 +27,20 @@ check_init_options() {
       --name)
         [[ -z $name && $2 != -* && $2 == *[![:space:]]* && $2 != *[[:cntrl:]]* ]] || invalid
         name=$2 ;;
+      --icon)
+        [[ -z $icon && -n $2 && $2 != -* && $2 != *:* && $2 != *$'\n'* ]] || invalid
+        [[ -f $2 && -r $2 ]] || fail 'Use --icon with a readable file.'
+        icon=$(realpath -e -- "$2")
+        [[ $icon -ef $2 && $icon != *:* && $icon != *$'\n'* ]] || invalid
+        value=/opt/oxide-icon.png
+        extra+=(-v "$icon:$value:ro") ;;
       --app-id)
         (( ${#2} <= 223 )) || fail 'Use --app-id with at most 223 characters.'
         [[ -z $app_id && $2 =~ ^[a-zA-Z][a-zA-Z0-9]*(\.[a-zA-Z][a-zA-Z0-9]*)+$ ]] || invalid
         app_id=$2 ;;
       *) invalid ;;
     esac
+    init_args+=("$1" "$value")
     shift 2
   done
 }
@@ -46,6 +55,7 @@ extra=()
 
 case $action in
   init)
+    init_args=()
     check_init_options "${@:3}"
     # 既存アプリでnpxを実行する前に、隠しファイルも含めて確認する。
     if [[ -e $2 || -L $2 ]]; then
@@ -97,6 +107,7 @@ fi
 if [[ $action == init ]]; then mkdir -p -- "$dir"; fi
 
 shift 2
+if [[ $action == init ]]; then set -- "${init_args[@]}"; fi
 exec nice -n 10 podman run --rm --init --pull=never --cpus=2 --security-opt label=disable \
   -v "oxide-cargo-${key:0:16}:/cache" -e CARGO_HOME=/cache \
   -v "$mount" -w "$app" "${extra[@]}" \
