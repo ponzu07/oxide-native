@@ -1,4 +1,6 @@
+const {readFile, writeFile} = require('node:fs/promises');
 const {
+  IOSConfig, withDangerousMod,
   AndroidConfig, withAndroidManifest, withAndroidStyles, withAppBuildGradle,
   withSettingsGradle, withStringsXml, withXcodeProject,
 } = require('expo/config-plugins');
@@ -51,6 +53,21 @@ const withRustAndroid = (config) => withAppBuildGradle(config, (mod) => {
   return mod;
 });
 
+// Expoがアイコンの設定先を探す前に、数字だけの名前を文字列として残す。
+function withIosProjectName(config) {
+  return withDangerousMod(config, ['ios', async (mod) => {
+    const {projectRoot, projectName} = mod.modRequest;
+    if (!/^\d+$/.test(projectName)) return mod;
+    const file = IOSConfig.Paths.getPBXProjectPath(projectRoot);
+    const project = await readFile(file, 'utf8');
+    const keys = /^([ \t]*(?:name|productName|PRODUCT_NAME)[ \t]*=[ \t]*)(\d+)(?=[ \t]*;)/gm;
+    const quoted = project.replace(keys, (line, key, value) =>
+      value === projectName ? key + JSON.stringify(value) : line);
+    if (quoted !== project) await writeFile(file, quoted);
+    return mod;
+  }]);
+}
+
 function withAppName(config) {
   config = withSettingsGradle(config, (mod) => {
     const gradle = mod.modResults;
@@ -85,6 +102,7 @@ module.exports = (config) => {
   config = withSystemBars(config);
   config = withDisplayChanges(config);
   config = withAppName(config);
+  config = withIosProjectName(config);
   config = withRustAndroid(config);
   return withXcodeProject(config, (mod) => {
     configureProject(mod.modResults);

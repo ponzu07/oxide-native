@@ -1,7 +1,12 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} = require('node:fs');
+const {tmpdir} = require('node:os');
+const {join} = require('node:path');
 const test = require('node:test');
+const {IOSConfig} = require('expo/config-plugins');
+const plugin = require('../app.plugin');
 const {configureProject, rustTargets} = require('../scripts/ios');
 
 test('iOS実機とシミュレーターで同じarm64でもビルド先を分ける', () => {
@@ -45,4 +50,40 @@ test('Expoで再生成してもアプリのビルド処理とリンク指定は1
   assert.deepEqual(debug.OTHER_LDFLAGS, ['"$(inherited)"', '"-ObjC"', link]);
   assert.deepEqual(release.OTHER_LDFLAGS, ['"$(inherited)"', link]);
   assert.deepEqual(extension, {});
+});
+
+test('アイコンの設定先を数字だけの名前と先頭の0で識別する', async t => {
+  const projectRoot = mkdtempSync(join(tmpdir(), 'oxide ios '));
+  t.after(() => rmSync(projectRoot, {recursive: true, force: true}));
+  const dir = join(projectRoot, 'ios', '001.xcodeproj');
+  mkdirSync(dir, {recursive: true});
+  const file = join(dir, 'project.pbxproj');
+  const original = `// !$*UTF8*$!
+{
+  objects = {
+/* Begin PBXNativeTarget section */
+    13B07F861A680F5B00A75B9A = {
+      isa = PBXNativeTarget;
+      name = 001;
+      productName = 001;
+    };
+/* End PBXNativeTarget section */
+  };
+  PRODUCT_NAME = 001;
+  OTHER = 001;
+  name = 0012;
+}
+`;
+  writeFileSync(file, original);
+  const config = plugin({name: '第001章', slug: 'reader', icon: './assets/icon.png'});
+  const apply = projectName => config.mods.ios.dangerous?.({...config, modRequest: {projectRoot, projectName}});
+  await apply('Reader');
+  assert.equal(readFileSync(file, 'utf8'), original);
+  for (let pass = 0; pass < 2; pass++) {
+    await apply('001');
+    const project = IOSConfig.XcodeUtils.getPbxproj(projectRoot);
+    const [, target] = IOSConfig.Target.findNativeTargetByName(project, '001');
+    assert.equal(target.productName, '"001"');
+    assert.equal(readFileSync(file, 'utf8'), original.replace(/(name|productName|PRODUCT_NAME) = 001;/g, '$1 = "001";'));
+  }
 });

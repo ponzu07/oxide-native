@@ -40,7 +40,7 @@ jobs:
       CARGO_BUILD_JOBS: 2
       EXPO_NO_TELEMETRY: 1
       COCOAPODS_DISABLE_STATS: true
-      NOTES_NAME: 読書 / Oxide Notes 📚
+      NOTES_NAME: 読書 / 第001章 📚
       OXIDE_IOS_SCREENSHOTS: '0'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -117,7 +117,7 @@ jobs:
         run: |
           nice -n 10 bash scripts/test-ios.sh ${{ matrix.second }} release
           if [[ "${{ matrix.second }}" == notes ]]; then
-            app=target/ios/notes/Build/Products/Release-iphonesimulator/OxideNotes.app
+            app=target/ios/notes/Build/Products/Release-iphonesimulator/001.app
             cmp apps/catima/assets/icon.png target/OxideNotes/assets/icon.png
             test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "$NOTES_NAME"
             test "$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist")" = AppIcon
